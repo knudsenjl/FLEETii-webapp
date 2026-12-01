@@ -27,6 +27,7 @@ import { PageLoading } from "../components/PageLoading";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { HeadlightIcon } from "../components/HeadlightIcon";
 import { HornIcon } from "../components/HornIcon";
+import { SHOW_BLINK_HORN } from "../lib/featureFlags";
 import { InlinePopup } from "../components/InlinePopup";
 import { LeafletMap } from "../components/LeafletMap";
 import { VehicleLockToggle } from "../components/VehicleLockToggle";
@@ -358,7 +359,8 @@ export function BookingPage() {
               }
             />
 
-            {/* Blink/Horn are enabled only while Lås or Lås op is — the same rule 2hire-vehicle-command.mts enforces server-side for "locate" (see VehicleLockControlsRow). */}
+            {/* Blink/Horn are enabled only while Lås or Lås op is — the same rule 2hire-vehicle-command.mts enforces server-side for "locate" (see VehicleLockControlsRow). Hidden entirely while SHOW_BLINK_HORN is off (see featureFlags.ts). */}
+            {SHOW_BLINK_HORN && (
             <div className="flex w-full gap-2.5">
               <div className="group relative flex-1">
                 <Button
@@ -387,6 +389,7 @@ export function BookingPage() {
                 <InlinePopup visible={lockConfirmationKey === "horn"} message="Endnu ikke implementeret" />
               </div>
             </div>
+            )}
           </div>
 
           {/* Info chips: Periode keeps its natural content width, Anvendelse grows to fill the rest of the row so its right edge always lands on the hero card's right edge above. */}
