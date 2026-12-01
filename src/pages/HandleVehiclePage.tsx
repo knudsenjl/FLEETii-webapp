@@ -51,6 +51,8 @@ type VehicleProfileRow = {
   department_id: string | null;
   costumer_id: string | null;
   drivmiddel: string;
+  /** "P-plads" parking spot — optional free text, see vehicle_profiles_add_parking.sql. */
+  parking: string | null;
   /** The 2hire-board device's own identifier (its QR code, as scanned at registration — see 2hire-register-vehicle.mts). Editable here, sysadm only — see the "QR-kode/2hire-profil" section below. */
   iot_id: string | null;
   /** The human-readable label of the 2hire vehicle-configuration profile picked at registration (see vehicle_profiles_add_twohire_profile.sql) — a plain free-text label, not a live 2hire association, so editing it here only corrects OUR OWN record, it doesn't re-associate anything with 2hire itself. */
@@ -61,7 +63,7 @@ type VehicleProfileRow = {
 /**
  * Admin "edit vehicle" page ("/edit-vehicle", reached via
  * VehicleDetailsPage's "Rediger køretøj"). Køretøj-ID/Nummerplade/Mærke/Model/
- * Årgang are editable (they're the vehicle_profiles-backed fields an admin
+ * Årgang/Drivmiddel/P-plads are editable (they're the vehicle_profiles-backed fields an admin
  * actually manages) — loaded fresh from vehicle_profiles by vehicle_id on mount, then
  * saved back via an UPDATE (see supabase/applied/vehicle_profiles_update_policy.sql
  * and vehicle_profiles_update_allow_fleetii_admin.sql for the RLS scoping:
@@ -94,6 +96,8 @@ export function HandleVehiclePage() {
   const [model, setModel] = useState("");
   const [year, setYear] = useState("");
   const [drivmiddel, setDrivmiddel] = useState<string>("Benzin");
+  /** "P-plads" (vehicle_profiles.parking) — optional free text; saved as null when left empty. */
+  const [parking, setParking] = useState("");
   /** vehicle_profiles.iot_id/twohire_profile — sysadm-only editable fields, see the section near the bottom of the form below. */
   const [iotId, setIotId] = useState("");
   /** The raw label as currently stored in vehicle_profiles.twohire_profile, fetched once on load — used only as a fallback in handleSave (see profileLabel there) when the picker below couldn't resolve a selection back to a live profile, so an untouched or unmatched value round-trips unchanged rather than being silently cleared. */
@@ -141,7 +145,7 @@ export function HandleVehiclePage() {
 
     void supabase
       .from("vehicle_profiles")
-      .select("number_plate, vehicle_ident, brand, model, model_year, department_id, costumer_id, drivmiddel, iot_id, twohire_profile")
+      .select("number_plate, vehicle_ident, brand, model, model_year, department_id, costumer_id, drivmiddel, parking, iot_id, twohire_profile")
       .eq("vehicle_id", vehicle.vehicleId)
       .maybeSingle<VehicleProfileRow>()
       .then(({ data, error }) => {
@@ -159,6 +163,7 @@ export function HandleVehiclePage() {
         setHomeDepartmentId(data?.department_id ?? null);
         setVehicleCostumerId(data?.costumer_id ?? null);
         setDrivmiddel(data?.drivmiddel ?? "Benzin");
+        setParking(data?.parking ?? "");
         setIotId(data?.iot_id ?? "");
         setTwohireProfileOriginal(data?.twohire_profile ?? "");
         setLoading(false);
@@ -406,6 +411,7 @@ export function HandleVehiclePage() {
         model: trimmedModel,
         model_year: trimmedYear,
         drivmiddel,
+        parking: parking.trim() || null,
         department_id: homeDepartmentId,
         costumer_id: vehicleCostumerId,
         iot_id: trimmedIotId || null,
@@ -659,6 +665,17 @@ export function HandleVehiclePage() {
                           )}
                         </div>
                       </div>
+                    </div>
+                    {/* P-plads — placed right after Afdeling(er)/Hjemmeafdeling, same order as VehicleDetailsPage's read-only rows. */}
+                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
+                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">P-plads:</label>
+                      <input
+                        type="text"
+                        value={parking}
+                        onChange={(e) => setParking(e.target.value)}
+                        placeholder="valgfri"
+                        className={TEXT_INPUT_CLASSNAME}
+                      />
                     </div>
                     {/* sysadm-only — 2hire-board device internals, not fleet-management info a regular admin manages. Same box/picker as VehicleCreatePage.tsx's own "Registrér køretøj i 2hire" QR-kode/2hire-profil section (incl. the same QrScanButton and live 2hire-board-profiles fetch), but purely to correct OUR OWN already-stored twohire_profile label — saving via "Gem ændringer" never calls 2hire itself (see vehicle_profiles_add_twohire_profile.sql), it doesn't re-associate anything with 2hire. The "Registrér køretøj i 2hire" button below is a deliberate placeholder, not wired to any action yet — a REAL re-registration would call 2hire's registerVehicle again, which returns a brand-new vehicleId distinct from this vehicle's existing one (vehicle_profiles.vehicle_id IS 2hire's own real vehicleId, used everywhere — bookings, lock/unlock, webhook signals — and must never be regenerated independently of an actual 2hire registration), so what should happen to the vehicle's identity on a real re-registration needs resolving with 2hire first before this can be implemented. */}
                     {isSysadm && (
