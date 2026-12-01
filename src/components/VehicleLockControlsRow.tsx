@@ -3,6 +3,7 @@ import { Button } from "./Button";
 import { HeadlightIcon } from "./HeadlightIcon";
 import { HornIcon } from "./HornIcon";
 import { InlinePopup } from "./InlinePopup";
+import { SHOW_BLINK_HORN } from "../lib/featureFlags";
 
 interface VehicleLockControlsRowProps {
   lock: {
@@ -51,6 +52,9 @@ export function VehicleLockControlsRow({ lock, locate, honk }: VehicleLockContro
         cannotLockMessage="Du kan kun låse køretøjer, efter reservationen er startet, og indtil køretøjet er i brug af en anden"
         confirmationMessage={lock.confirmationMessage}
       />
+      {/* Blink/Horn hidden while SHOW_BLINK_HORN is off (see featureFlags.ts) — the lock toggle then fills the row alone. */}
+      {SHOW_BLINK_HORN && (
+      <>
       <div className="group relative flex-1">
         <Button
           variant="secondary"
@@ -77,6 +81,8 @@ export function VehicleLockControlsRow({ lock, locate, honk }: VehicleLockContro
         </Button>
         <InlinePopup visible={honk.confirmationVisible} message="Endnu ikke implementeret" />
       </div>
+      </>
+      )}
     </div>
   );
 }
