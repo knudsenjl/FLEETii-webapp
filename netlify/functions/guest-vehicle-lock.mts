@@ -20,11 +20,12 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { logGuestAccess, resolveGuestRequest } from "./_shared/guestAccess.js";
 import { anyOwnBookingAllows, loadLockContext, sendAndRecordLock } from "./_shared/vehicleLock.js";
 import { json as jsonResponse } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** Every answer from this public, token-authenticated endpoint is marked no-store — a guest's lock state must never be served from a cache. */
 const json = (body: unknown, status: number) => jsonResponse(body, status, { "Cache-Control": "no-store" });
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const adminClientResult = getAdminClient();
@@ -87,3 +88,6 @@ export default async (req: Request) => {
   await logGuestAccess(admin, booking.booking_id, locked ? "lock" : "unlock", ip);
   return json({ ok: true, locked }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("guest-vehicle-lock", functionHandler);

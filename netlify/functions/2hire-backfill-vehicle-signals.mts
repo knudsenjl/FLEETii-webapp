@@ -33,6 +33,7 @@ import {
 } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 const GENERIC_SIGNALS = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online"] as const;
 const SPECIFIC_SIGNALS = ["trip_detected"] as const;
@@ -62,7 +63,7 @@ async function fetchOne(target: SignalTarget, vehicleId: string, credentials: Tw
     : fetchSpecificVehicleSignal(vehicleId, target.signal, credentials);
 }
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -166,3 +167,6 @@ export default async (req: Request) => {
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-backfill-vehicle-signals", functionHandler);

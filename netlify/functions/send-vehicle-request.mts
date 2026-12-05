@@ -25,6 +25,7 @@ import { escapeHtml, sendMail } from "./_shared/mailer.js";
 import { DRIVMIDDEL_OPTIONS } from "../../src/lib/bookings.js";
 import { json } from "./_shared/http.js";
 import { siteBaseUrl } from "./_shared/siteUrl.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SendVehicleRequestBody = {
   afdeling?: string | null;
@@ -130,7 +131,7 @@ function buildHtmlBody(fields: {
  * below), then emails the request to MAIL_RECIEVER — via SMTP or Resend, see
  * sendMail.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -342,3 +343,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("send-vehicle-request", functionHandler);

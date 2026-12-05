@@ -20,13 +20,14 @@
 import { getAdminClient } from "./_shared/adminClient.js";
 import { requireUser } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** Same minimum as SetPasswordPage.tsx's own client-side check — re-checked here since the client check alone is bypassable. */
 const MIN_PASSWORD_LENGTH = 8;
 
 type CompletePasswordChangeBody = { password?: unknown };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -71,3 +72,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("complete-password-change", functionHandler);

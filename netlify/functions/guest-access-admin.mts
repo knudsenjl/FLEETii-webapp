@@ -16,6 +16,7 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
 import { evaluateGuestAccess, generateGuestToken, hashGuestToken, sendGuestEmail } from "./_shared/guestAccess.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type GuestAdminRow = {
   booking_id: string;
@@ -26,7 +27,7 @@ type GuestAdminRow = {
   bookings: { start: string; end: string | null; vehicle_profiles: { costumer_id: string | null } | null } | null;
 };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const authResult = await requireUser(req);
@@ -96,3 +97,6 @@ export default async (req: Request) => {
   if (!emailResult.ok) return json({ error: `Et nyt link blev lavet, men emailen kunne ikke sendes. Check om gæstens e-mail er korrekt. ${emailResult.error}` }, 502);
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("guest-access-admin", functionHandler);

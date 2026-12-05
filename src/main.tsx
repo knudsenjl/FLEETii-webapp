@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { reportClientError } from './lib/reportClientError'
 
 // Dev-only: remove any service worker (and its Workbox precache) left on this
 // origin by an earlier production build served on localhost (e.g. from dist/).
@@ -26,10 +28,34 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   }
 }
 
+// Uncaught script errors and unhandled promise rejections anywhere in the
+// app go to support (reportClientError; a no-op in dev). Errors from other
+// origins (browser extensions, injected scripts) only show up as the opaque
+// "Script error." with no detail, and the ResizeObserver loop warning is
+// harmless browser noise, so both are skipped.
+window.addEventListener('error', (event) => {
+  const message = event.message || String(event.error ?? '')
+  if (!message || message === 'Script error.' || message.includes('ResizeObserver loop')) return
+  if (event.filename && !event.filename.startsWith(window.location.origin)) return
+  reportClientError('window', message, {
+    fil: `${event.filename}:${event.lineno}:${event.colno}`,
+    stack: event.error instanceof Error ? event.error.stack?.split('\n').slice(0, 6).join('\n') : undefined,
+  })
+})
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason
+  const message = reason instanceof Error ? reason.message : String(reason)
+  reportClientError('unhandled-promise', message, {
+    stack: reason instanceof Error ? reason.stack?.split('\n').slice(0, 6).join('\n') : undefined,
+  })
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ErrorBoundary>
   </StrictMode>,
 )

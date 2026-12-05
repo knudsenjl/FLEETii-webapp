@@ -58,6 +58,7 @@ import {
 } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** The GENERIC signals read back right after a successful registration — see the post-registration signal-seeding step at the bottom of this function. "locked" replaced with "online" (2026-09-08: "locked" doesn't actually resolve against 2hire's real API, confirmed via the /2hire-command console). */
 const GENERIC_SIGNALS_TO_SEED = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online"] as const;
@@ -66,7 +67,7 @@ const SPECIFIC_SIGNALS_TO_SEED = ["trip_detected"] as const;
 
 type RegisterVehicleOrderBody = { orderId?: string; qrCode?: string; profileId?: string; profileLabel?: string | null };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -325,3 +326,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, vehicleId }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-register-vehicle", functionHandler);

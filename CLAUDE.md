@@ -39,6 +39,12 @@ Routine commits/pushes to `main` need no mention of `production` at all — most
 - Apply the same SQL to both staging and production, then diff `information_schema.role_table_grants` between them.
 Renaming or recreating (drop + create) an existing table counts as a new table.
 
+**Error alerts to support (since 2026-12-05).** Internal errors are emailed to `SUPPORT_ALERT_EMAIL` (Netlify env var per site; unset = only logged), at most one email per error type per hour (`public.error_alerts`, `supabase/error_alerts.sql`). See `netlify/functions/_shared/errorReport.ts`.
+- Every new Netlify Function ends with `export default withErrorReporting("<file name>", functionHandler);`. Throws and 5xx answers are then reported; 4xx are not. So return 5xx only for real server faults, never for user mistakes.
+- `sendMail` reports its own failures. `sendMailUnreported` is only for errorReport.ts itself.
+- Browser-side failures that never reach our server go through `reportClientError` (`src/lib/reportClientError.ts`). Never put passwords, tokens or full email addresses in its context.
+- Alerts use the same SMTP as all other mail, so an SMTP outage can't alert about itself (accepted by the user). Check the Netlify function logs for those.
+
 **Time handling: all times are UTC; Danish time only at the edges.** Every timestamp inside the app and in the database is a real UTC instant: an ISO string with `Z`/an offset, or epoch ms. Compare times as instants (`toUtcMs`/`Date.now()`), never as text. Danish time (Europe/Copenhagen) is used in exactly three places, always through `src/lib/time.ts`:
 - **Showing a time to the user:** `utcToDanishParts`, `formatDanishDateTime`, `splitIsoDateTime`.
 - **Reading a time the user typed:** `danishLocalToUtcIso`/`danishPartsToUtcMs`. Typed times are always Danish, even if the browser is set to another timezone.

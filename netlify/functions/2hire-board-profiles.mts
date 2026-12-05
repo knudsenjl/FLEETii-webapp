@@ -18,8 +18,9 @@ import { requireSysadm } from "./_shared/serverAuth.js";
 import { getTwoHireBoardProfiles } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "GET") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -50,3 +51,6 @@ export default async (req: Request) => {
     return json({ error: message }, twoHireErrorStatus(error));
   }
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-board-profiles", functionHandler);

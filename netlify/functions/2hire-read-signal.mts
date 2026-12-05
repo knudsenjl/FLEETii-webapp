@@ -16,6 +16,7 @@ import { requireSysadm } from "./_shared/serverAuth.js";
 import { fetchGenericVehicleSignal, fetchSpecificVehicleSignal, getVehicleSignalUrl } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** What a plate may contain — interpolated into an ilike filter, so no PostgREST filter syntax (see 2hire-raw-command.mts's PLATE_PATTERN). */
 const PLATE_PATTERN = /^[\p{L}\p{N} ]+$/u;
@@ -23,7 +24,7 @@ const PLATE_PATTERN = /^[\p{L}\p{N} ]+$/u;
 /** 2hire signal names are snake_case identifiers (distance_covered, trip_detected, …). */
 const SIGNAL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -99,3 +100,6 @@ export default async (req: Request) => {
     return json({ error: message, request }, twoHireErrorStatus(error));
   }
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-read-signal", functionHandler);

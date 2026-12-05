@@ -13,6 +13,7 @@ import { findRequestedDepartment } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { isAllowedRole } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type UpdateUserBody = {
   userId?: string;
@@ -39,7 +40,7 @@ type UpdateUserBody = {
  * too, so a hand-crafted request can't reassign a user into a different
  * costumer's department.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -223,3 +224,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("update-user", functionHandler);

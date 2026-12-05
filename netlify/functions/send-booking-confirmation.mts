@@ -23,6 +23,7 @@ import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.
 import { escapeHtml, sendMail } from "./_shared/mailer.js";
 import { json } from "./_shared/http.js";
 import { formatDanishDateTime } from "../../src/lib/time.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SendBookingConfirmationBody = {
   bookingId?: string;
@@ -77,7 +78,7 @@ function buildHtmlBody(fields: {
  * when booking for themselves, or "{caller navn} har oprettet en
  * reservation til dig:" when an admin booked it for someone else.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -188,3 +189,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("send-booking-confirmation", functionHandler);

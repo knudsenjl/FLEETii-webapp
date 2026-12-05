@@ -15,6 +15,7 @@ import { requireAdmin } from "./_shared/serverAuth.js";
 import { fetchWithTimeout } from "./_shared/fetchWithTimeout.js";
 import { stripNumberSpacing } from "../../src/lib/textNormalization.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 const MOTORAPI_BASE_URL = "https://v1.motorapi.dk";
 
@@ -47,7 +48,7 @@ async function fetchMotorApiSection(path: string, token: string): Promise<MotorA
  * Returns { vehicle, environment, equipment }, each independently either
  * { data } or { error } — see fetchMotorApiSection.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "GET") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -80,3 +81,6 @@ export default async (req: Request) => {
 
   return json({ vehicle, environment, equipment }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("motorapi-vehicle-lookup", functionHandler);

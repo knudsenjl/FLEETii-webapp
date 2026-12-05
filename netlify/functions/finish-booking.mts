@@ -23,9 +23,10 @@ import { nowUtcIso, toUtcMs } from "../../src/lib/time.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** POST { bookingId } as any logged-in user. Returns { ok: true, end }. */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const authResult = await requireUser(req);
@@ -86,3 +87,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, end }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("finish-booking", functionHandler);

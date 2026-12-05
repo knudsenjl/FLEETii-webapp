@@ -35,6 +35,7 @@ import {
 } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
 import { siteUrl } from "./_shared/siteUrl.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type CreateUserBody = {
   email?: string;
@@ -65,7 +66,7 @@ type CreateUserBody = {
  * home department; those columns are only their Data Filter pointer), and
  * any department sent along is ignored.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -246,3 +247,6 @@ export default async (req: Request) => {
 
   return json({ id: created.user.id, emailSent: emailResult.ok }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("create-user", functionHandler);

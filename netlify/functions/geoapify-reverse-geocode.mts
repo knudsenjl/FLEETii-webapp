@@ -45,6 +45,7 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { requireUser } from "./_shared/serverAuth.js";
 import { fetchWithTimeout } from "./_shared/fetchWithTimeout.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 const GEOAPIFY_BASE_URL = "https://api.geoapify.com/v1/geocode/reverse";
 
@@ -67,7 +68,7 @@ async function fetchGeoapifyAddress(lat: number, lng: number, apiKey: string): P
 }
 
 /** GET ?vehicleId=<uuid>, as a logged-in user. Returns { address: string | null }. */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "GET") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -134,3 +135,6 @@ export default async (req: Request) => {
 
   return json({ address }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("geoapify-reverse-geocode", functionHandler);

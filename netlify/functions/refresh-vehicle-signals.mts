@@ -17,6 +17,7 @@ import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { fetchGenericVehicleSignal, type TwoHireCredentials } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** The only signals the health rule judges by age — see src/lib/vehicleHealth.ts. All three are 2hire "generic" signals. */
 const REFRESHABLE_SIGNALS = new Set(["position", "distance_covered", "autonomy_percentage"]);
@@ -26,7 +27,7 @@ const CONCURRENT_REQUESTS = 10;
 
 type RefreshRequest = { vehicleId: string; signals: string[] };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -123,3 +124,6 @@ export default async (req: Request) => {
 
   return json({ requested: pairs.length, stored, noData, failed });
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("refresh-vehicle-signals", functionHandler);

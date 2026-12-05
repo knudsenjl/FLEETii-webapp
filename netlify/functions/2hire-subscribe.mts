@@ -54,6 +54,7 @@ import {
   type TwoHireCredentials,
 } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SubscribeBody = { costumerId?: string };
 
@@ -68,7 +69,7 @@ async function parseBody(req: Request): Promise<SubscribeBody> {
   }
 }
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -191,3 +192,6 @@ export default async (req: Request) => {
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-subscribe", functionHandler);

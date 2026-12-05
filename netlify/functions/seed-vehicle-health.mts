@@ -16,11 +16,12 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { requireSysadm } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { isConfirmedSeedRequest, testDataDatabaseBlocked, testDataEnvironmentBlocked } from "./_shared/testDataGuard.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** One row of staging_seed_health_scenarios()'s result: which vehicle got which scenario, and what the marker should show. */
 type SeededScenario = { vehicle: string; costumer: string; scenario: string; expected: string };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -55,3 +56,6 @@ export default async (req: Request) => {
 
   return json({ scenarios: (data ?? []) as SeededScenario[] });
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("seed-vehicle-health", functionHandler);

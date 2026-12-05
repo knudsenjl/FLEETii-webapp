@@ -27,6 +27,7 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, requireUser } from "./_shared/serverAuth.js";
 import { generateGuestToken, hashGuestToken, sendGuestEmail } from "./_shared/guestAccess.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type DropInGuestBody = {
   name?: unknown;
@@ -60,7 +61,7 @@ const isZonedIso = (value: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\
  * the booking exists AND the guest email went out; otherwise an error, with
  * nothing left behind.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const authResult = await requireUser(req);
@@ -172,3 +173,6 @@ export default async (req: Request) => {
 
   return json({ bookingId }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("create-drop-in-booking", functionHandler);

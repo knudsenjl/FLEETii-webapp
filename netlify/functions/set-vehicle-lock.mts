@@ -43,6 +43,7 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
 import { anyOwnBookingAllows, loadLockContext, sendAndRecordLock } from "./_shared/vehicleLock.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 // `command`, if present, overrides which real 2hire generic command is sent
 // (default: `locked ? "stop" : "start"`) while `locked` still controls what
@@ -53,7 +54,7 @@ import { json } from "./_shared/http.js";
 // available-vehicle resting state — see useVehicleLockState.ts's setLock).
 type SetVehicleLockBody = { vehicleId?: string; locked?: boolean; command?: "start" | "stop" };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -181,3 +182,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, locked }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("set-vehicle-lock", functionHandler);
