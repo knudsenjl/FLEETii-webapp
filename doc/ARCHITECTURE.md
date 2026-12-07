@@ -4,16 +4,21 @@ A living document for onboarding new contributors. Update it alongside the
 code as the architecture actually changes — this is a map, not a spec; if it
 drifts from reality, fix the map. Danish domain terms (Afdeling, Bruger,
 Reservation, etc.) are explained in [CLAUDE.md](../CLAUDE.md), which also has
-a running list of non-obvious gotchas worth reading before making changes.
+the working conventions (time handling, table grants, error alerts, home vs.
+active department) worth reading before making changes.
+
+*Last reviewed: 2026-12-07.*
 
 ## What this is
 
 A Danish-language fleet/vehicle-reservation admin tool: costumers (companies)
 register vehicles fitted with 2hire's telematics hardware, their employees
 book/end trips through the app, and admins manage users, departments, and the
-fleet. It's a single-page React app backed by Supabase (Postgres + Auth) and
-a set of Netlify Functions for anything that needs a privileged key or talks
-to an external API.
+fleet. Admins can also book a vehicle for a walk-in visitor with no account
+(a *drop-in* reservation), who then unlocks it through an emailed link. It's a
+single-page React app backed by Supabase (Postgres + Auth) and a set of
+Netlify Functions for anything that needs a privileged key or talks to an
+external API.
 
 ## System diagram
 
@@ -29,36 +34,40 @@ flowchart LR
     end
 
     DB[("Supabase\nPostgres + Auth + RLS")]
-    TwoHire["2hire Adapter API\n(telematics: lock/unlock, GPS, trips)"]
-    MotorAPI["MotorAPI\n(DK plate/stelnummer lookup)"]
-    SMTP["SMTP (Office 365)\nwelcome + request emails"]
+    TwoHire["2hire Adapter API\n(telematics: lock/unlock, GPS, signals)"]
+    Lookups["MotorAPI · cvrapi.dk · Geoapify\n(plate, CVR, address lookups)"]
+    SMTP["SMTP (DanDomain)\nsender admin@fleetii.dk"]
 
     SPA -->|static assets| CDN
     SPA -->|"supabase-js, anon key\n(RLS-scoped to the caller)"| DB
-    SPA -->|"fetch, bearer JWT"| FN
+    SPA -->|"fetch, bearer JWT\n(or guest token on /gaest)"| FN
     FN -->|"service-role key\n(bypasses RLS)"| DB
     FN -->|"OAuth2 client-credentials"| TwoHire
     TwoHire -->|"webhook, HMAC-signed"| FN
-    FN -->|"X-AUTH-TOKEN"| MotorAPI
+    FN --> Lookups
     FN -->|SMTP| SMTP
+    DB -->|"Auth emails\n(password reset)"| SMTP
 ```
 
 ## Frontend
 
 - **Stack**: React 19 + TypeScript, Vite build, Tailwind CSS v4, React
   Router v7 (client-side routing), Framer Motion (page transitions), Leaflet
-  (fleet map). No server-side rendering — plain SPA, `dist/` served as static
-  files by Netlify with a catch-all redirect to `index.html`
+  (fleet map), installable as a PWA (service worker via Workbox). No
+  server-side rendering — plain SPA, `dist/` served as static files by
+  Netlify with a catch-all redirect to `index.html`
   ([netlify.toml](../netlify.toml)) so deep links work.
 - **Entry point**: [src/App.tsx](../src/App.tsx) declares every route, each
   wrapped in `<ProtectedRoute>` (redirects unauthenticated users to `/`,
-  optionally gates by role — see Roles below). `/about` is the one
-  deliberately public route.
+  optionally gates by role — see Roles below). The only deliberately public
+  routes are `/about` and `/gaest` (the drop-in guest's page, authenticated
+  by the token in its emailed link instead of a login).
 - **App-wide state via React Context**, not a global store library:
   - [AuthContext](../src/contexts/AuthContext.tsx) — the Supabase Auth
-    session plus the app's own `user_profiles` row (role, department,
-    costumer). This is the source of truth for "who is logged in" and "are
-    they an admin" — pages read it via `useAuth()` rather than querying
+    session plus the app's own `user_profiles` row (role, home and active
+    department, costumer). This is the source of truth for "who is logged
+    in" and "which department are they working in" — pages read it via
+    `useAuth()` (`afdelingId` is the active department) rather than querying
     Supabase directly for identity. Also owns the idle-timeout logic and the
     "must change password" / password-recovery redirect.
   - [VehicleContext](../src/contexts/VehicleContext.tsx) — the fleet list and
@@ -68,63 +77,107 @@ flowchart LR
     `VITE_DATA_SOURCE` env var (`mockup-data` / `2hire-test-adaptor` /
     `2hire-production-adaptor`) — the one setting that decides which
     environment both the client *and* the Netlify Functions treat as "real".
-- **Pages** (`src/pages/`, ~30 files) are the routed screens;
-  **components**  (`src/components/`) are shared building blocks (`PageHeader`, popups,
-  glyphs, etc.);
-  **hooks** (`src/hooks/`) wrap small pieces of reusable
-  stateful logic (lock state, idle-flag popups, ident-column settings).
-- **`src/lib/bookings.ts`** deliberately compares reservation timestamps as
-  raw ISO string prefixes rather than parsing them into `Date` objects — see
-  its own doc comment and CLAUDE.md's gotchas section before touching it.
+- **Data Filter** ([PageHeader](../src/components/PageHeader.tsx)): the
+  header's Kunde/Afdeling selector. For an admin or user, switching it
+  updates `user_profiles.active_department_id` directly (RLS allows only
+  departments they hold a grant for); RLS then scopes everything to that
+  department. A sysadm, who has no grants, switches via
+  `switch-department.mts` instead. See CLAUDE.md's "Home department vs.
+  active department".
+- **Pages** (`src/pages/`, ~32 files) are the routed screens;
+  **components** (`src/components/`) are shared building blocks
+  (`PageHeader`, `PageShell`/`PageSection` layout, popups, glyphs,
+  `ErrorBoundary`, etc.); **hooks** (`src/hooks/`) wrap small pieces of
+  reusable stateful logic (lock state, booking lifecycle, scope switching,
+  stale-signal refresh, idle-flag popups).
+- **`src/lib/`** holds the pure logic, most of it unit-tested with Vitest
+  (`*.test.ts` next to the file). Notable pieces:
+  - `time.ts` — the only place Danish time is handled. All timestamps are
+    UTC instants; Danish time is used only for display, for reading typed
+    input, and for deciding the calendar day (rule in CLAUDE.md).
+  - `roles.ts` — the shared role checks (`isSysadm`, `isAnyAdmin`, …).
+  - `appVersion.ts` / `versionNumber.ts` — the `MAJOR.PR` version on /about,
+    computed at build time by `vite.config.ts` (no release step).
+  - `featureFlags.ts` — build-time switches for unfinished features (e.g.
+    `SHOW_BLINK_HORN`).
+  - `reportClientError.ts` — sends browser-side failures to support (see
+    Error alerts below).
 
 ## Backend: Netlify Functions
 
 Anything that needs a privileged key (Supabase service-role, 2hire client
-secret, SMTP credentials, MotorAPI token) or must not be trusted to the
+secret, SMTP credentials, lookup API tokens) or must not be trusted to the
 browser lives in [netlify/functions/](../netlify/functions/) — small,
 single-purpose `.mts` files, not a general API layer. The client calls them
 with `fetch` + its own bearer JWT; each function re-verifies that JWT against
-Supabase itself (`_shared/serverAuth.ts`'s `requireUser`/`requireAdmin`)
-before doing anything privileged, since the service-role key alone proves
-nothing about who's calling.
+Supabase itself (`_shared/serverAuth.ts`'s `requireUser`/`requireAdmin`/
+`requireSysadm`) before doing anything privileged, since the service-role key
+alone proves nothing about who's calling. The two public guest functions
+verify the drop-in link token instead. Every function is wrapped in
+`withErrorReporting(...)` (see Error alerts below).
 
 | Function | Purpose |
 | --- | --- |
 | `create-user.mts`, `update-user.mts`, `delete-user.mts`, `unblock-user.mts` | User lifecycle (Supabase Auth user + `user_profiles` row + welcome email) |
-| `bulk-import-users.mts`, `bulk-import-vehicles.mts` | CSV import flows |
-| `switch-department.mts` | "Skift afdeling" — changes which department's data an admin is currently scoped to |
+| `bulk-import-users.mts`, `bulk-import-vehicles.mts` | CSV/JSON import flows |
+| `switch-department.mts` | The Data Filter for a sysadm — sets which costumer/department (or "Alle") they are working in; admins and users switch without a Function |
 | `complete-password-change.mts` | First-login / recovery password change (sets the password and clears `must_change_password` in one step) |
-| `2hire-register-vehicle.mts`, `2hire-vehicle-command.mts`, `2hire-board-profiles.mts`, `2hire-subscribe.mts`, `2hire-webhook.mts` | 2hire integration — see below |
+| `finish-booking.mts` | "Afslut" — ends a running booking now (a Function because a regular user's UPDATE RLS can't set this) |
+| `send-booking-confirmation.mts` | Emails the booked user when a new booking is confirmed |
+| `create-drop-in-booking.mts` | Drop-in: creates the guest booking + guest row + emailed link in one call, rolling back if any step fails |
+| `guest-access-admin.mts` | Drop-in: "Send email igen" (fresh token) / "Tilbagekald adgang" for a guest link |
+| `guest-booking-status.mts`, `guest-vehicle-lock.mts` | Drop-in, **public**: what `/gaest` shows, and the guest's Lås/Lås op — token-authenticated, same lock-window rules as a regular user |
+| `anonymize-drop-in-guests.mts` | **Scheduled** (daily 03:15 UTC): anonymises drop-in guest data 30 days after the booking ended |
 | `set-vehicle-lock.mts` | Sends the real 2hire lock/unlock command *and* persists the resulting state |
-| `delete-vehicle.mts`, `delete-costumer.mts`, `send-vehicle-deletion-request.mts`, `send-vehicle-request.mts` | Vehicle/costumer lifecycle + the email-based request flow to FLEETii staff |
+| `2hire-register-vehicle.mts`, `2hire-vehicle-command.mts`, `2hire-board-profiles.mts`, `2hire-subscribe.mts`, `2hire-webhook.mts` | 2hire integration — see below |
+| `refresh-vehicle-signals.mts` | Re-reads stale-looking signals from 2hire before the vehicle-health marker shows a warning |
+| `delete-vehicle.mts`, `send-vehicle-request.mts`, `send-vehicle-deletion-request.mts` | Vehicle lifecycle + the email-based Opret/Nedlæg order flow to FLEETii staff |
+| `delete-costumer.mts`, `delete-draft-costumer.mts` | Costumer deletion; the draft variant undoes a costumer whose 2hire registration was never finished |
 | `motorapi-vehicle-lookup.mts` | Danish plate/stelnummer lookup via MotorAPI |
-| `geoapify-reverse-geocode.mts` | GPS position → human-readable address via Geoapify (worldwide, unlike DAWA's Danish-only coverage) |
-| `seed-test-bookings.mts` | Test-data seeding: reservations (non-production tooling, /test-center) |
-| `seed-vehicle-health.mts` | Test-data seeding: fake vehicle-health signals (staging only, /test-center) |
+| `cvr-lookup.mts` | Company lookup by CVR number via cvrapi.dk (fills in the new-costumer form) |
+| `geoapify-reverse-geocode.mts` | GPS position → human-readable address via Geoapify |
+| `report-client-error.mts` | Receives browser-side errors and passes them to the support alert |
+| `2hire-raw-command.mts`, `2hire-read-signal.mts`, `2hire-backfill-vehicle-signals.mts` | Sysadm tools on `/test-center`: raw 2hire request, read one signal, one-off signal backfill |
+| `seed-test-bookings.mts`, `seed-vehicle-health.mts` | Test-data seeding on `/test-center` (refused on production) |
 
-`netlify/functions/_shared/` holds the reusable pieces:
-`serverAuth.ts` (identity/role checks), `twoHireClient.ts` +
-`twoHireCredentials.ts` (2hire HTTP client + per-costumer credential
-resolution — see below), `mailer.ts` (SMTP), `userAccount.ts`,
-`departmentLookup.ts`, `webhookSignature.ts` (HMAC verification for 2hire's
-webhook).
+`netlify/functions/_shared/` holds the reusable pieces: `serverAuth.ts`
+(identity/role checks), `adminClient.ts` (service-role client),
+`twoHireClient.ts` + `twoHireCredentials.ts` (2hire HTTP client +
+per-costumer credential resolution — see below), `vehicleLock.ts` (lock
+window rules + command, shared by users and guests), `guestAccess.ts`
+(drop-in tokens, access window, guest email), `persistVehicleSignal.ts`,
+`mailer.ts` (SMTP), `errorReport.ts` (support alerts), `userAccount.ts`,
+`departmentLookup.ts`, `siteUrl.ts`, `http.ts`, `fetchWithTimeout.ts`,
+`concurrency.ts`, `testDataGuard.ts` (blocks test-data seeding on
+production), `webhookSignature.ts` (HMAC verification for 2hire's webhook).
 
 ## Database: Supabase
 
 - **Postgres + Auth + Row-Level Security**, one project per environment (see
-  Environments below). `user_profiles.role` (`user` / `admin` / `FLEETii
-  admin`) plus `department_id`/`costumer_id` are the source of truth for
-  authorization; RLS policies scope most tables to "your own department" or
-  "your own costumer", with explicit FLEETii-admin-bypass policies where a
-  platform-wide view is needed (e.g. `user_profiles_select_allow_fleetii_admin.sql`).
-- **`supabase/applied/`** is an incremental migration log (121 files and
-  counting) — **not a full schema dump**. Core tables predate this
-  convention and only exist in the live databases; see CLAUDE.md for how to
-  actually clone a project's schema (`pg_dump --schema-only`, plus manually
-  recreating `auth.users` triggers that a public-schema-only dump drops).
-- A renamed table keeps its RLS policies but loses its `role_table_grants` —
-  a bare "permission denied" after a rename is usually that, not a missing
-  policy.
+  Environments below). `user_profiles.role` (`user` / `admin` / `sysadm`)
+  plus `department_id` (home department), `active_department_id` (Data
+  Filter choice) and `costumer_id` are the source of truth for
+  authorization. RLS policies scope most tables to "the department you are
+  working in" via `current_department_id()`, or to "your own costumer", with
+  `is_sysadm()` bypasses where a platform-wide view is needed.
+- **`supabase/applied/`** is an incremental migration log (160+ files) —
+  **not a full schema dump**. Core tables predate this convention and only
+  exist in the live databases; see CLAUDE.md for how to actually clone a
+  project's schema. Apply every new SQL file to both staging and production.
+- **Grants**: since 2026-10-30 Supabase no longer auto-grants new tables to
+  the API roles, so every SQL file that creates (or renames/recreates) a
+  table must grant explicitly in the same file — see CLAUDE.md. A bare
+  "permission denied" is usually a missing grant, not a missing policy.
+- **Notable data**:
+  - `bookings` — reservations; `start`/`end` are UTC `timestamptz`.
+    A drop-in booking has `is_guest = true` and `user_id` NULL.
+  - `booking_guests` — the drop-in guest's personal data + the link token's
+    hash. Readable only by admins/sysadm, never writable from the client.
+    `guest_access_log` is the audit trail and rate-limit counter
+    (service-role only).
+  - `vehicle_signals` — a view over `vehicle_signals_latest`; writes go
+    through `upsert_vehicle_signal_if_newer()`.
+  - `error_alerts` — throttle state for support alert emails.
 
 ## External integrations
 
@@ -153,53 +206,78 @@ credential configured, the operation fails with a `TwoHireNotConfiguredError`
 outage); there is no fallback to the global credential. The global
 `TWOHIRE_CLIENT_ID`/`SECRET` credential is used only by explicitly
 cross-costumer sysadm tooling (`2hire-raw-command.mts`, `2hire-subscribe.mts`).
-Vehicles registered with the global credential before 2026-09-23 are
-confirmed reachable with their costumer's sub-account credential (admins
-have successfully locked/unlocked them).
 
 2hire delivers webhook events (`2hire-webhook.mts`), HMAC-signed with
 `TWOHIRE_WEBHOOK_SECRET`. That secret is captured by 2hire at
 `2hire-subscribe.mts` call time, not read live on every delivery — rotating
 the env var alone breaks signature verification until `2hire-subscribe` is
-re-run.
+re-run. `2hire-subscribe` unsubscribes before resubscribing, because
+duplicate subscriptions caused signature failures.
 
-### MotorAPI
+### Lookups
 
-Danish vehicle-registry lookup by plate/stelnummer
-(`motorapi-vehicle-lookup.mts`), used by the "i" info button on
-VehicleCreatePage's Nummerplade field. Authenticated via `X-AUTH-TOKEN`.
+- **MotorAPI** (`motorapi-vehicle-lookup.mts`) — Danish vehicle registry by
+  plate/stelnummer, behind the "i" button on VehicleCreatePage's Nummerplade
+  field. Authenticated via `X-AUTH-TOKEN`.
+- **cvrapi.dk** (`cvr-lookup.mts`) — company details by CVR number on
+  CostumerNewPage.
+- **Geoapify** (`geoapify-reverse-geocode.mts`) — GPS position → address,
+  worldwide, Danish-language results.
 
-### SMTP (Office 365 or similar)
+### Email
 
-Plain SMTP, used for two things: the new-user welcome email
-(`create-user.mts`) and the "Send bestilling til FLEETii"
-vehicle-request/deletion-request emails. Configured via `SMTP_HOST`/`SMTP_USER`/
-`SMTP_PASS` — see `_shared/mailer.ts`.
+All app email goes out over plain SMTP from **`admin@fleetii.dk`** (DanDomain
+MailHotel, `asmtp.dandomain.dk:587`), configured via `SMTP_HOST`/`SMTP_PORT`/
+`SMTP_USER`/`SMTP_PASS`/`SMTP_FROM` and sent by `_shared/mailer.ts`:
+
+| Email | To | Sent by |
+| --- | --- | --- |
+| Welcome (with temporary password) | The new user | `create-user.mts`, `bulk-import-users.mts` |
+| Booking confirmation | The booked user | `send-booking-confirmation.mts` |
+| Drop-in link to `/gaest` | The guest | `create-drop-in-booking.mts`, `guest-access-admin.mts` |
+| Vehicle Opret/Nedlæg order | `MAIL_RECIEVER` (env var, spelled like that) | `send-vehicle-request.mts`, `send-vehicle-deletion-request.mts` |
+| Internal-error alert | `SUPPORT_ALERT_EMAIL` (env var) | `_shared/errorReport.ts` |
+
+Password-reset emails are different: Supabase Auth sends them itself, using
+its own copy of the same mailbox's credentials (Supabase Dashboard →
+Authentication → SMTP Settings). When SMTP login fails, check both places.
+
+### Error alerts to support
+
+Throws and 5xx answers from any Function, mail failures, and browser-side
+failures (through `report-client-error.mts`) are emailed to
+`SUPPORT_ALERT_EMAIL`, at most once per error type per hour (throttled in
+`error_alerts`). If the variable is unset, errors are only logged. Return 4xx,
+not 5xx, for user mistakes so they don't alert. Details in CLAUDE.md.
 
 ## Roles & authorization
 
 Three roles, checked both client-side (`ProtectedRoute`'s `requireAdmin` /
-`requireRole`, and per-page UI branching on `profile.role`) and server-side
-(RLS policies + `_shared/serverAuth.ts`'s `requireAdmin`/`requireFleetiiAdmin`
-in every privileged Function — the client-side check is UX only, never the
-actual security boundary):
+`requireRole`, and per-page UI branching via `src/lib/roles.ts`) and
+server-side (RLS policies + `_shared/serverAuth.ts`'s
+`requireAdmin`/`requireSysadm` in every privileged Function — the client-side
+check is UX only, never the actual security boundary):
 
-- **`user`** — books/ends its own reservations. Lands on `/booking`.
-- **`admin`** — manages one costumer's users/vehicles/departments. Lands on
+- **`user`** (Bruger) — books/ends its own reservations, within the
+  department's `Tillad_*` settings. Lands on `/booking`.
+- **`admin`** (Administrator) — manages one costumer's users, vehicles,
+  departments and bookings, and makes drop-in reservations. Lands on
   `/admin`.
-- **`FLEETii admin`** — platform-wide superset of `admin` (every `admin`
-  route also passes `requireAdmin`), plus its own routes for cross-costumer
-  administration (`/fleetii-admin`, `/costumer-details`, `/vehicle-create`,
-  `/vehicle-delete`, `/settings-superadmin`, etc.). Has no `costumer_id` of
-  its own — pages it visits either take a target costumer via router state
-  or offer their own "Kunde" filter (see `VehiclesPage.tsx`/
-  `DepartmentPage.tsx`).
+- **`sysadm`** (Systemadministrator) — platform-wide superset of `admin`
+  (every `requireAdmin` route also lets it in), plus its own routes for
+  cross-costumer administration (`/costumers`, `/costumer-details`,
+  `/sysadm-installations`, `/vehicle-create`, `/vehicle-delete`,
+  `/settings-superadmin`, `/test-center`). Has no home department; its
+  `department_id`/`costumer_id` are just the Data Filter's current scope,
+  reset to "Alle" on every login. Also lands on `/admin`.
+
+Drop-in guests are not a role: they have no account and only reach the two
+public guest Functions through their link token.
 
 ## Environments & deployment
 
 Two real deployments from the same codebase — see CLAUDE.md's "Environments"
-section for the full gotcha list (IPv6-only DB host, pooler connection
-strings, secret-scanner false positives, etc.):
+section for the details:
 
 | | Branch | Site | Supabase project | 2hire target |
 | --- | --- | --- | --- | --- |
@@ -208,19 +286,25 @@ strings, secret-scanner false positives, etc.):
 
 - Pushing to `main` deploys to staging automatically (Netlify auto-deploy) —
   this is where day-to-day development happens, no ceremony required.
+  /about shows "Testmiljø" on anything but production.
 - Promoting to production is a deliberate two-step, human-gated process:
   open a PR from `main` into `production`, wait for the required
   `build-and-test` GitHub Actions check ([ci.yml](../.github/workflows/ci.yml))
   to pass, then merge only after a *separate*, explicit go-ahead — never
   chained automatically off a green CI run, even for a trivial change.
+- The version shown on /about is `MAJOR.PR`: `MAJOR` from `package.json`,
+  `PR` the newest merged pull request in the build's history. It updates by
+  itself; there is no version bump when promoting.
 - `.env.example` documents every environment variable and which side (client
   build vs. Functions-only) reads it — `VITE_`-prefixed variables end up in
   the client bundle, so secrets never get that prefix.
 
 ## Where to go next
 
-- **CLAUDE.md** — domain glossary, non-obvious gotchas, working conventions.
+- **CLAUDE.md** — domain glossary, gotchas, working conventions.
 - **`supabase/applied/`** — migration history (read chronologically for how
   a given table/policy evolved).
 - **`netlify/functions/_shared/`** — the shared server-side building blocks
   most Functions are composed from.
+- **`public/manualer/`** — the three user manuals (Bruger, Administrator,
+  Systemadministrator), served from the app itself.
