@@ -169,7 +169,7 @@ export function AboutPage() {
                         <path d="m4 7 8 6 8-6" />
                       </svg>
                     </span>
-                    <a href="mailto:info@fleeti.dk" className="hover:underline">info@fleeti.dk</a>
+                    <a href="mailto:info@fleetii.dk" className="hover:underline">info@fleetii.dk</a>
                   </div>
                 </div>
               </div>

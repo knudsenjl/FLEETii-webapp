@@ -501,7 +501,7 @@ export function NewVehiclePage() {
                       <rect x="3" y="5" width="18" height="14" rx="2" />
                       <path d="m4 7 8 6 8-6" />
                     </svg>
-                    <a href="mailto:info@fleeti.dk" className="hover:underline">info@fleeti.dk</a>
+                    <a href="mailto:info@fleetii.dk" className="hover:underline">info@fleetii.dk</a>
                   </div>
                 </div>
               </div>
