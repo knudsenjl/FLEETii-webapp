@@ -2,7 +2,8 @@
 // guest link, used by BookingDetailsPage.tsx's Gæst panel. Admin/sysadm only;
 // a regular admin only for a booking whose vehicle belongs to their own
 // costumer (the same costumer-wide admin scope booking_guests' SELECT policy
-// uses).
+// uses). A receptionist (receptionist_role_add.sql) only for a booking in one
+// of their own departments (home department + user_departments grants).
 //
 // POST { bookingId, action }:
 //   - "resend": issues a FRESH token (only hashes are stored, so the old link
@@ -13,7 +14,8 @@
 //     no un-revoke — make a new drop-in instead.
 import { asTrimmedString } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
+import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { evaluateGuestAccess, generateGuestToken, hashGuestToken, sendGuestEmail } from "./_shared/guestAccess.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -24,7 +26,7 @@ type GuestAdminRow = {
   email: string | null;
   revoked_at: string | null;
   anonymized_at: string | null;
-  bookings: { start: string; end: string | null; vehicle_profiles: { costumer_id: string | null } | null } | null;
+  bookings: { start: string; end: string | null; department_id: string; vehicle_profiles: { costumer_id: string | null } | null } | null;
 };
 
 const functionHandler = async (req: Request) => {
@@ -51,25 +53,31 @@ const functionHandler = async (req: Request) => {
   const [{ data: caller, error: callerError }, { data: guest, error: guestError }] = await Promise.all([
     admin
       .from("user_profiles")
-      .select("role, costumer_id, deleted_at")
+      .select("role, costumer_id, department_id, deleted_at")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ role: string; costumer_id: string | null; deleted_at: string | null }>(),
+      .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null; deleted_at: string | null }>(),
     admin
       .from("booking_guests")
-      .select("booking_id, name, email, revoked_at, anonymized_at, bookings(start, end, vehicle_profiles(costumer_id))")
+      .select("booking_id, name, email, revoked_at, anonymized_at, bookings(start, end, department_id, vehicle_profiles(costumer_id))")
       .eq("booking_id", bookingId)
       .maybeSingle<GuestAdminRow>(),
   ]);
   if (callerError) return json({ error: `Kunne ikke slå brugeren op: ${callerError.message}` }, 500);
   if (guestError) return json({ error: `Kunne ikke slå gæsten op: ${guestError.message}` }, 500);
 
-  if (!caller || caller.deleted_at || !isAnyAdminRole(caller.role)) {
-    return json({ error: "Kun administratorer har adgang til denne handling." }, 403);
+  const isReceptionist = isReceptionistRole(caller?.role);
+  if (!caller || caller.deleted_at || !(isAnyAdminRole(caller.role) || isReceptionist)) {
+    return json({ error: "Kun administratorer og receptionister har adgang til denne handling." }, 403);
   }
-  // Same answer for "no such drop-in" and "not your costumer's" — an admin
-  // shouldn't be able to probe other costumers' booking ids.
+  // Same answer for "no such drop-in" and "not your costumer's/department's"
+  // — nobody should be able to probe other costumers' booking ids.
   const vehicleCostumerId = guest?.bookings?.vehicle_profiles?.costumer_id ?? null;
-  const inScope = isSysadmRole(caller.role) || (Boolean(caller.costumer_id) && caller.costumer_id === vehicleCostumerId);
+  const sameCostumer = Boolean(caller.costumer_id) && caller.costumer_id === vehicleCostumerId;
+  let inScope = isSysadmRole(caller.role) || sameCostumer;
+  if (isReceptionist && inScope && guest?.bookings) {
+    const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+    inScope = ownDepartments.has(guest.bookings.department_id);
+  }
   if (!guest?.bookings || !inScope) return json({ error: "Drop-in reservationen blev ikke fundet." }, 404);
 
   if (action === "revoke") {

@@ -100,3 +100,8 @@ export function isSysadmRole(role?: string | null): boolean {
 export function isAnyAdminRole(role?: string | null): boolean {
   return role === "admin" || role === "sysadm";
 }
+
+/** True if `role` is exactly "receptionist" — the front-desk role that may only make and manage drop-in reservations (supabase/receptionist_role_add.sql). Deliberately NOT part of isAnyAdminRole: every Function that lets a receptionist in does so explicitly, scoped to drop-in bookings in the caller's own departments (see departmentLookup.ts's findOwnDepartmentIds). */
+export function isReceptionistRole(role?: string | null): boolean {
+  return role === "receptionist";
+}

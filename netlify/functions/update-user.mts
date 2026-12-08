@@ -115,11 +115,11 @@ const functionHandler = async (req: Request) => {
   // value equal to the current role is accepted as "unchanged" — including
   // "sysadm", so a sysadm's own name/phone can be saved (the form sends the
   // role it shows, and "sysadm" used to be rejected outright). An actual
-  // CHANGE may only be to "user" or "admin": nobody can be promoted to
+  // CHANGE may only be to "user", "admin" or "receptionist": nobody can be promoted to
   // sysadm here (code review 2026-09-26).
   const role = asTrimmedString(body.role) || target.role;
   if (role !== target.role && !isAllowedRole(role)) {
-    return json({ error: 'Rolle skal være "user" eller "admin".' }, 400);
+    return json({ error: 'Rolle skal være "user", "admin" eller "receptionist".' }, 400);
   }
   // A regular admin must never be able to touch a sysadm's account —
   // in particular never change their login email (see the updateUserById

@@ -99,9 +99,9 @@ const functionHandler = async (req: Request) => {
   // sysadm callers below, once the caller's own role is known.
   const creatingSysadm = isSysadmRole(rawRole);
   if (!creatingSysadm && !isAllowedRole(rawRole)) {
-    return json({ error: 'Rolle skal være "user" eller "admin".' }, 400);
+    return json({ error: 'Rolle skal være "user", "admin" eller "receptionist".' }, 400);
   }
-  const role = creatingSysadm ? ("sysadm" as const) : (rawRole as "user" | "admin");
+  const role = creatingSysadm ? ("sysadm" as const) : (rawRole as "user" | "admin" | "receptionist");
 
   // An admin may only create users within their own costumer — mirrors
   // update-user.mts's identical check (broadened from an earlier, stricter
@@ -238,7 +238,7 @@ const functionHandler = async (req: Request) => {
   const emailResult = await sendMail({
     to: email,
     subject: "Din FLEETii-konto er oprettet",
-    // Manuals by role (user: Bruger; admin: + Administrator; sysadm: all three) — see welcomeManualLinks.
+    // Manuals by role (user: Bruger; admin: + Administrator; sysadm: all three; receptionist: Administrator) — see welcomeManualLinks.
     html: buildWelcomeEmailHtml({ role, email, password: temporaryPassword, loginUrl, manuals: welcomeManualLinks(role, loginUrl) }),
   });
   if (!emailResult.ok) {

@@ -14,14 +14,17 @@
 //   - sysadm: any booking;
 //   - admin: a booking on a vehicle of their own costumer;
 //   - user: only their OWN booking (user_id = caller), on a vehicle of their
-//     own costumer.
+//     own costumer;
+//   - receptionist: a drop-in booking (is_guest) in one of their own
+//     departments, on a vehicle of their own costumer.
 // And in every case the booking must be running right now (started, not yet
 // ended) — the same window useBookingLifecycle's canFinishBooking enables
 // the button for.
 import { asTrimmedString } from "../../src/lib/requestValidation.js";
 import { nowUtcIso, toUtcMs } from "../../src/lib/time.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
+import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
@@ -48,16 +51,18 @@ const functionHandler = async (req: Request) => {
   const [{ data: caller, error: callerError }, { data: booking, error: bookingError }] = await Promise.all([
     admin
       .from("user_profiles")
-      .select("role, costumer_id, deleted_at")
+      .select("role, costumer_id, department_id, deleted_at")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ role: string; costumer_id: string | null; deleted_at: string | null }>(),
+      .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null; deleted_at: string | null }>(),
     admin
       .from("bookings")
-      .select("booking_id, user_id, start, end, vehicle_profiles(costumer_id)")
+      .select("booking_id, user_id, start, end, is_guest, department_id, vehicle_profiles(costumer_id)")
       .eq("booking_id", bookingId)
       .maybeSingle<{
         booking_id: string;
         user_id: string | null;
+        is_guest: boolean;
+        department_id: string;
         start: string;
         end: string | null;
         vehicle_profiles: { costumer_id: string | null } | null;
@@ -70,11 +75,15 @@ const functionHandler = async (req: Request) => {
 
   const vehicleCostumerId = booking.vehicle_profiles?.costumer_id ?? null;
   const sameCostumer = Boolean(caller.costumer_id) && caller.costumer_id === vehicleCostumerId;
-  const allowed = isSysadmRole(caller.role)
-    ? true
-    : isAnyAdminRole(caller.role)
-      ? sameCostumer
-      : sameCostumer && booking.user_id === authResult.userId;
+  let allowed: boolean;
+  if (isSysadmRole(caller.role)) allowed = true;
+  else if (isAnyAdminRole(caller.role)) allowed = sameCostumer;
+  else if (isReceptionistRole(caller.role)) {
+    allowed =
+      sameCostumer &&
+      booking.is_guest &&
+      (await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id })).has(booking.department_id);
+  } else allowed = sameCostumer && booking.user_id === authResult.userId;
   if (!allowed) return json({ error: "Du har ikke adgang til at afslutte denne reservation." }, 403);
 
   const nowMs = Date.now();

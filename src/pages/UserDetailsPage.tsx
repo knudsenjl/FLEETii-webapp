@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { formatRoleLabel, useAuth } from "../contexts/AuthContext";
 import { CHECKBOX_CLASSNAME, TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
-import { isAnyAdmin, isDepartmentAdmin, isSysadm as isSysadmRole } from "../lib/roles";
+import { isAnyAdmin, isDepartmentAdmin, isSysadm as isSysadmRole, isReceptionist } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
@@ -1003,6 +1003,8 @@ export function UserDetailsPage() {
                         <option value="" className="bg-brand-100">Vælg rolle:</option>
                         <option value="user">Bruger</option>
                         <option value="admin">Administrator</option>
+                        {/* Drop-in reservations only (supabase/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
+                        <option value="receptionist">Receptionist</option>
                         {/* Shown only so a sysadm's own role displays (and is sent back unchanged — update-user.mts accepts an unchanged "sysadm"); it can't be picked for anyone else. */}
                         {role === "sysadm" && (
                           <option value="sysadm" disabled>
@@ -1221,7 +1223,8 @@ export function UserDetailsPage() {
                   only ever applies to editing an existing "user"-role
                   account. Mutually exclusive with it at runtime (isSelf vs.
                   "admin editing someone else"), so no shared state/ref. */}
-              {isSelf && user && (
+              {/* Not for a receptionist: the Tillad_* rights only govern ordinary bookings, which that role never makes. */}
+              {isSelf && user && !isReceptionist(user.role) && (
                 <RettighederSettings
                   table="user_settings"
                   scopeColumn="user_id"

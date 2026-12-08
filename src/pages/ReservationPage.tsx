@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin, isSysadm as isSysadmRole } from "../lib/roles";
+import { isAnyAdmin, isReceptionist, isSysadm as isSysadmRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { Button } from "../components/Button";
@@ -612,6 +612,13 @@ export function ReservationPage() {
     if (!editing) return;
     navigate(`/booking-details/${editing.bookingId}`);
   };
+
+  // A receptionist may only make or edit drop-in reservations — reaching this
+  // page any other way (a bookmark, typing the URL) sends them to the guest
+  // form instead. The DB refuses such a booking anyway (receptionist_role_add.sql).
+  if (isReceptionist(profile?.role) && dropInBrugerLabel === null) {
+    return <Navigate to="/drop-in" replace />;
+  }
 
   return (
     <PageShell>

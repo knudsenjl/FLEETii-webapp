@@ -1,11 +1,13 @@
 // The "Gæst" panel on BookingDetailsPage.tsx for a drop-in booking (admin/
-// sysadm only): the walk-in guest's details plus the receptionist's two
+// sysadm/receptionist only): the walk-in guest's details plus the receptionist's two
 // controls for the guest's emailed link — "Send email igen" (a fresh link;
 // the old one stops working) and "Tilbagekald adgang" (the link stops working
 // now, permanently). Both go through guest-access-admin.mts; the details
 // themselves are read straight from booking_guests, whose RLS only returns
-// the row to admins of the vehicle's costumer and sysadm (token_hash isn't
-// even column-granted, so it can't be selected here).
+// the row to admins of the vehicle's costumer, sysadm, and receptionists for
+// their own departments (token_hash isn't even column-granted, so it can't be
+// selected here). "Oprettet af" shows "—" to a receptionist when someone else
+// made the booking, since they can't read other users' profiles.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { formatDanishDateTime } from "../lib/time";
