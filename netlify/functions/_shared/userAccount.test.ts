@@ -29,6 +29,7 @@ describe("welcomeManualLinks", () => {
     VITE_BRUGERMANUAL_URL: "/manualer/bruger.html",
     VITE_ADMINMANUAL_URL: "/manualer/admin.html",
     VITE_FLEETIIMANUAL_URL: "/manualer/sysadm.html",
+    VITE_RECEPTIONISTMANUAL_URL: "/manualer/receptionist.html",
   };
   const site = "https://app.example";
   const urls = (role: "user" | "admin" | "sysadm" | "receptionist") => welcomeManualLinks(role, site, env).map((m) => m.url);
@@ -41,8 +42,8 @@ describe("welcomeManualLinks", () => {
     expect(urls("admin")).toEqual([`${site}/manualer/bruger.html`, `${site}/manualer/admin.html`]);
   });
 
-  it("gives a receptionist only the Administrator manual (where drop-in is described)", () => {
-    expect(urls("receptionist")).toEqual([`${site}/manualer/admin.html`]);
+  it("gives a receptionist only the Receptionist manual", () => {
+    expect(urls("receptionist")).toEqual([`${site}/manualer/receptionist.html`]);
   });
 
   it("gives a sysadm all three manuals", () => {

@@ -238,7 +238,7 @@ const functionHandler = async (req: Request) => {
   const emailResult = await sendMail({
     to: email,
     subject: "Din FLEETii-konto er oprettet",
-    // Manuals by role (user: Bruger; admin: + Administrator; sysadm: all three; receptionist: Administrator) — see welcomeManualLinks.
+    // Manuals by role (user: Bruger; admin: + Administrator; sysadm: all three; receptionist: Receptionist) — see welcomeManualLinks.
     html: buildWelcomeEmailHtml({ role, email, password: temporaryPassword, loginUrl, manuals: welcomeManualLinks(role, loginUrl) }),
   });
   if (!emailResult.ok) {

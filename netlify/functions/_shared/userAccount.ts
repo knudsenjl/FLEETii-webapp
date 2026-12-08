@@ -101,11 +101,11 @@ export type WelcomeManualLink = { label: string; url: string };
 /**
  * Which manuals a new account's welcome email links to, by role (user
  * decision 2026-10-05): a "user" gets the Bruger manual, an "admin" the
- * Bruger and Administrator manuals, a "sysadm" all three. A "receptionist"
- * gets only the Administrator manual, which is where drop-in reservations
- * are described (2026-12-08; there is no receptionist manual). Each comes from
- * the same env var AboutPage.tsx reads (VITE_BRUGERMANUAL_URL /
- * VITE_ADMINMANUAL_URL / VITE_FLEETIIMANUAL_URL) — a site-relative path to
+ * Bruger and Administrator manuals, a "sysadm" all three, and a
+ * "receptionist" only the Receptionist manual (user decision 2026-12-08).
+ * Each comes from the same env var AboutPage.tsx reads (VITE_BRUGERMANUAL_URL /
+ * VITE_ADMINMANUAL_URL / VITE_FLEETIIMANUAL_URL / VITE_RECEPTIONISTMANUAL_URL)
+ * — a site-relative path to
  * a self-hosted static file under public/manualer/, NOT an absolute URL, so
  * it's prefixed with loginUrl (the site's own base URL) here. A manual
  * whose env var is unset is simply left out, and with no loginUrl there are
@@ -120,8 +120,9 @@ export function welcomeManualLinks(
   if (!loginUrl) return [];
   const candidates: { label: string; path: string | undefined; show: boolean }[] = [
     { label: "brugermanualen", path: env.VITE_BRUGERMANUAL_URL, show: role !== "receptionist" },
-    { label: "administratormanualen", path: env.VITE_ADMINMANUAL_URL, show: role === "admin" || role === "sysadm" || role === "receptionist" },
+    { label: "administratormanualen", path: env.VITE_ADMINMANUAL_URL, show: role === "admin" || role === "sysadm" },
     { label: "systemadministratormanualen", path: env.VITE_FLEETIIMANUAL_URL, show: role === "sysadm" },
+    { label: "receptionistmanualen", path: env.VITE_RECEPTIONISTMANUAL_URL, show: role === "receptionist" },
   ];
   return candidates.flatMap(({ label, path, show }) => (show && path ? [{ label, url: `${loginUrl}${path}` }] : []));
 }
