@@ -235,7 +235,7 @@ MailHotel, `asmtp.dandomain.dk:587`), configured via `SMTP_HOST`/`SMTP_PORT`/
 | Welcome (with temporary password) | The new user | `create-user.mts`, `bulk-import-users.mts` |
 | Booking confirmation | The booked user | `send-booking-confirmation.mts` |
 | Drop-in link to `/gaest` | The guest | `create-drop-in-booking.mts`, `guest-access-admin.mts` |
-| Vehicle Opret/Nedlæg order | `MAIL_RECIEVER` (env var, spelled like that) | `send-vehicle-request.mts`, `send-vehicle-deletion-request.mts` |
+| Vehicle Opret/Nedlæg order | `MAIL_RECEIVER` (env var) | `send-vehicle-request.mts`, `send-vehicle-deletion-request.mts` |
 | Internal-error alert | `SUPPORT_ALERT_EMAIL` (env var) | `_shared/errorReport.ts` |
 
 Password-reset emails are different: Supabase Auth sends them itself, using

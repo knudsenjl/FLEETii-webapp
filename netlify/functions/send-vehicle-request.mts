@@ -15,7 +15,7 @@
 // create-user.mts's own costumer scoping.
 //
 // Mail transport (SMTP) lives in _shared/mailer.ts, shared with
-// create-user.mts's welcome email. MAIL_RECIEVER is this function's own
+// create-user.mts's welcome email. MAIL_RECEIVER is this function's own
 // recipient (FLEETii staff) — unrelated to who create-user.mts emails.
 import { getAdminClient } from "./_shared/adminClient.js";
 import { findActiveDepartmentId } from "./_shared/departmentLookup.js";
@@ -128,7 +128,7 @@ function buildHtmlBody(fields: {
  * costumer_orders_brand_model_year_nullable.sql). Inserts a matching
  * costumer_orders row (costumer_id/department_id from the caller's own
  * profile, or from the resolved departmentId for a sysadm — see
- * below), then emails the request to MAIL_RECIEVER — via SMTP or Resend, see
+ * below), then emails the request to MAIL_RECEIVER — via SMTP or Resend, see
  * sendMail.
  */
 const functionHandler = async (req: Request) => {
@@ -141,9 +141,9 @@ const functionHandler = async (req: Request) => {
     return json({ error: authResult.error }, authResult.status);
   }
 
-  const mailReceiver = process.env.MAIL_RECIEVER;
+  const mailReceiver = process.env.MAIL_RECEIVER;
   if (!mailReceiver) {
-    return json({ error: "Serveren mangler MAIL_RECIEVER." }, 500);
+    return json({ error: "Serveren mangler MAIL_RECEIVER." }, 500);
   }
 
   const adminClientResult = getAdminClient();
