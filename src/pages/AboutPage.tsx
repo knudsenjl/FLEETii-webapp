@@ -121,7 +121,7 @@ export function AboutPage() {
               </p>
 
               <p className="text-sm text-brand-700">
-                FLEETii understøtter flådeadministratorer og køretøjsbrugere i din organisation.
+                FLEETii understøtter flådeadministratorer, køretøjsbrugere og receptionister i din organisation.
               </p>
 
               <div className="flex flex-col gap-1.5">
@@ -141,6 +141,15 @@ export function AboutPage() {
                   bl.a. låse din reserverede bil op direkte fra din mobil uden adgang til den
                   fysiske bilnøgle, og låse den under brugen af bilen og ved afslutning af
                   reservationen.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-sm font-semibold text-brand-800">Receptionister</h3>
+                <p className="text-sm text-brand-700">
+                  Her kan du booke køretøjer til besøgende uden en FLEETii-bruger, fx til en
+                  prøvetur. Gæsten får en email med et link, hvor køretøjet kan låses op og låses i
+                  reservationens periode.
                 </p>
               </div>
 
