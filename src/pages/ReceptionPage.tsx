@@ -29,7 +29,7 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * The "receptionist" role's landing page ("/reception", 2026-12-08): their
  * department's drop-in reservations from today onwards — including ones that
  * already ended earlier today, so the front desk can see a car is back — and
- * a "NY DROP-IN RESERVATION" button into DropInGuestPage.tsx. Clicking a row
+ * a "NY DROP-IN RESERVATION" button (in its own pane below the list) into DropInGuestPage.tsx. Clicking a row
  * opens BookingDetailsPage, where a receptionist can edit or cancel the
  * drop-in, resend or revoke the guest's link, and lock/unlock within the
  * guest's window.
@@ -102,12 +102,6 @@ export function ReceptionPage() {
       <PageHeader />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-        <PageSection grow={false}>
-          <Button variant="secondary" type="button" onClick={() => navigate("/drop-in")} className="w-full">
-            NY DROP-IN RESERVATION
-          </Button>
-        </PageSection>
-
         <PageSection>
           <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
             <SectionHeading>Drop-in reservationer – i dag og fremover</SectionHeading>
@@ -180,6 +174,12 @@ export function ReceptionPage() {
               </table>
             </div>
           </div>
+        </PageSection>
+
+        <PageSection grow={false}>
+          <Button variant="secondary" type="button" onClick={() => navigate("/drop-in")} className="w-full">
+            NY DROP-IN RESERVATION
+          </Button>
         </PageSection>
       </div>
     </PageShell>
