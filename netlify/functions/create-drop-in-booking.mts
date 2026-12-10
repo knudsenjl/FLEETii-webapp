@@ -1,7 +1,7 @@
 // Netlify Function: creates a drop-in reservation — a booking for a walk-in
 // visitor with no FLEETii account (see the drop-in reservation plan and
 // supabase/applied/bookings_drop_in_guests.sql). Reached from ConfirmPage.tsx
-// in drop-in mode; admin/sysadm only (the receptionist).
+// in drop-in mode; admin/sysadm, or the receptionist role (receptionist_role_add.sql).
 //
 // One call does all three steps, so a half-made drop-in can't be left behind
 // by a closed browser tab:
@@ -24,7 +24,7 @@
 import { asTrimmedString } from "../../src/lib/requestValidation.js";
 import { toUtcMs } from "../../src/lib/time.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { isAnyAdminRole, requireUser } from "./_shared/serverAuth.js";
+import { isAnyAdminRole, isReceptionistRole, requireUser } from "./_shared/serverAuth.js";
 import { generateGuestToken, hashGuestToken, sendGuestEmail } from "./_shared/guestAccess.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -55,7 +55,7 @@ const isZonedIso = (value: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\
 
 /**
  * POST { vehicleId, departmentId, start, end, usage, guest: { name, email,
- * phone, address, licenseNo, idChecked } } as an admin/sysadm. All five
+ * phone, address, licenseNo, idChecked } } as an admin/sysadm/receptionist. All five
  * guest fields, idChecked (the receptionist has checked licence and ID) and
  * Slut are required (user decisions 2026-09-26). Returns { bookingId } once
  * the booking exists AND the guest email went out; otherwise an error, with
@@ -77,8 +77,10 @@ const functionHandler = async (req: Request) => {
     .eq("user_id", authResult.userId)
     .maybeSingle<{ role: string; deleted_at: string | null }>();
   if (callerError) return json({ error: `Kunne ikke slå brugeren op: ${callerError.message}` }, 500);
-  if (!caller || caller.deleted_at || !isAnyAdminRole(caller.role)) {
-    return json({ error: "Kun administratorer kan oprette drop-in reservationer." }, 403);
+  // The receptionist's department scoping is left to step 1's RLS insert
+  // (department_id = current_department_id(), drop-in only) — same as admins.
+  if (!caller || caller.deleted_at || !(isAnyAdminRole(caller.role) || isReceptionistRole(caller.role))) {
+    return json({ error: "Kun administratorer og receptionister kan oprette drop-in reservationer." }, 403);
   }
 
   let body: CreateDropInBookingBody;

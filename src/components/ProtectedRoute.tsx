@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin } from "../lib/roles";
+import { isAnyAdmin, isReceptionist } from "../lib/roles";
 import { AppLoadingScreen } from "./AppLoadingScreen";
 import { Modal } from "./Modal";
 
@@ -46,15 +46,19 @@ export function ForbiddenNotice() {
  * RootRoute) — or if `requireRole` is set and the role isn't exactly that
  * value (unlike requireAdmin, no superset here — e.g. requireRole="admin"
  * rejects "sysadm" too) — and otherwise renders `children` normally.
+ * `allowReceptionist` widens `requireAdmin` to also let the "receptionist"
+ * role in — only the drop-in routes use it (2026-12-08).
  */
 export function ProtectedRoute({
   children,
   requireAdmin = false,
   requireRole,
+  allowReceptionist = false,
 }: {
   children: ReactNode;
   requireAdmin?: boolean;
   requireRole?: string;
+  allowReceptionist?: boolean;
 }) {
   const { loading, isFullyAuthenticated, profile, mustChangePassword, isPasswordRecovery } = useAuth();
   const location = useLocation();
@@ -71,7 +75,7 @@ export function ProtectedRoute({
     return <Navigate to="/set-password" replace />;
   }
 
-  if (requireAdmin && !isAnyAdmin(profile?.role)) {
+  if (requireAdmin && !isAnyAdmin(profile?.role) && !(allowReceptionist && isReceptionist(profile?.role))) {
     return <ForbiddenNotice />;
   }
 

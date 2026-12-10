@@ -13,7 +13,7 @@ import { VehicleLockControlsRow } from "../components/VehicleLockControlsRow";
 import { BlockedBadge } from "../components/BlockedBadge";
 import { PageSection } from "../components/PageSection";
 import { SectionHeading } from "../components/SectionHeading";
-import { isAnyAdmin } from "../lib/roles";
+import { bookingsListPathForRole, isAnyAdmin, isReceptionist as isReceptionistRole } from "../lib/roles";
 import { use2hireGPS, use2hireVehicle, useRefreshVehicles, useSetLiveTracking } from "../contexts/VehicleContext";
 import {
   BOOKING_ID_COLUMN,
@@ -127,6 +127,9 @@ export function BookingDetailsPage() {
     [booking?.vehicle, Boolean(position)],
   );
   const isAdmin = isAnyAdmin(profile?.role);
+  /** The "receptionist" role (drop-in reservations only) sees only drop-in bookings here — anything else redirects to their list (see the effect below). On a drop-in booking they get the staff parts of this page: the Bruger row, the Gæst panel and Rediger/Slet. Lås/Lås op follows the guest's own window, not the admin override (set-vehicle-lock.mts checks the same). */
+  const isReceptionist = isReceptionistRole(profile?.role);
+  const isDropInStaff = isAdmin || (isReceptionist && Boolean(booking?.isGuest));
   /** admin/sysadm always see the map, regardless of the booking's own start/end window — only a regular user's own map is time-gated (see isMapVisible below) to the 15-minutes-before-start through 15-minutes-after-end window. */
   const mapVisible = isAdmin || (booking ? isMapVisible(nowUtcIso(), { start: booking.startIso, end: booking.endIso }) : false);
   /** Restores the map's pan/zoom across a browser refresh — see this hook's own doc comment for why that otherwise silently resets. Scoped to this booking's vehicle so refreshing on a different booking's page never shows a stale, unrelated vehicle's last-saved view. */
@@ -198,10 +201,10 @@ export function BookingDetailsPage() {
     userId: profile?.user_id,
     afdelingId: booking?.departmentId ?? null,
   });
-  /** "Slet reservation" is always shown for role=admin; for role=user, only when Tillad_slet_reservation is true for this department. */
-  const canShowDeleteButton = isAdmin || userMayDeleteBooking;
-  /** "Rediger reservation" is always shown for role=admin; for role=user, only when Tillad_rediger_reservation is true for this department. */
-  const canShowEditButton = isAdmin || userMayEditBooking;
+  /** "Slet reservation" is always shown for role=admin (and a receptionist on a drop-in booking); for role=user, only when Tillad_slet_reservation is true for this department. */
+  const canShowDeleteButton = isDropInStaff || (!isReceptionist && userMayDeleteBooking);
+  /** "Rediger reservation" is always shown for role=admin (and a receptionist on a drop-in booking); for role=user, only when Tillad_rediger_reservation is true for this department. */
+  const canShowEditButton = isDropInStaff || (!isReceptionist && userMayEditBooking);
 
   /** "Kunde/afdeling:" row's data — this booking's own department (booking.departmentId) plus its costumer's name, fetched fresh rather than trusted from router state (unlike ConfirmPage, which resolves it once at booking-creation time and passes it straight through — a booking viewed here may be old, or reached by direct fetch-by-id, with no such state at all). departments'/costumers' SELECT RLS is unrestricted for any authenticated user, same as PageHeader's own "Data Filter" list. */
   const [departmentInfo, setDepartmentInfo] = useState<{ name: string; costumerName: string | null } | null>(null);
@@ -263,11 +266,12 @@ export function BookingDetailsPage() {
   }, [bookingId, stateBooking]);
 
   useEffect(() => {
-    if (!booking && !bookingLoading) {
-      // "/bookings" is role "user" only — an admin/sysadm would get ForbiddenNotice there.
-      navigate(isAdmin ? "/allbookings" : "/bookings", { replace: true });
+    // "/bookings" is role "user" only — an admin/sysadm would get ForbiddenNotice there.
+    // A receptionist is also sent back from any booking that isn't a drop-in.
+    if ((!booking && !bookingLoading) || (booking && isReceptionist && !booking.isGuest)) {
+      navigate(bookingsListPathForRole(profile?.role), { replace: true });
     }
-  }, [booking, bookingLoading, navigate, isAdmin]);
+  }, [booking, bookingLoading, navigate, isReceptionist, profile?.role]);
 
   if (!booking) {
     return bookingLoading ? (
@@ -292,7 +296,7 @@ export function BookingDetailsPage() {
                   <FieldRow label="Kunde/afdeling:">
                     <span className="text-sm text-brand-800">{departmentLabel}</span>
                   </FieldRow>
-                  {isAdmin && (
+                  {isDropInStaff && (
                     <FieldRow label="Bruger:">
                       {booking.userId ? (
                         <button
@@ -351,8 +355,8 @@ export function BookingDetailsPage() {
               </FieldList>
             </PageSection>
 
-              {/* Drop-in booking: the guest's details + resend/revoke of their link — admins only (booking_guests' RLS wouldn't return the row to anyone else anyway). */}
-              {isAdmin && booking.isGuest && (
+              {/* Drop-in booking: the guest's details + resend/revoke of their link — admins and receptionists only (booking_guests' RLS wouldn't return the row to anyone else anyway, and only a receptionist's own departments' rows to them). */}
+              {isDropInStaff && booking.isGuest && (
                 <PageSection grow={false}>
                   <DropInGuestPanel
                     bookingId={booking.id}

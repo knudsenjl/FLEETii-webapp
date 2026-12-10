@@ -18,8 +18,8 @@ import { nowUtcIso } from "../../../src/lib/time.js";
 import { sendGenericCommand } from "./twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./twoHireCredentials.js";
 
-/** A vehicle's booking, as needed to re-run computeLockButtonState/findAdjacentBookings server-side. */
-export type VehicleBooking = { booking_id: string; start: string; end: string | null; user_id: string | null };
+/** A vehicle's booking, as needed to re-run computeLockButtonState/findAdjacentBookings server-side. is_guest/department_id let a receptionist's lock be scoped to drop-in bookings in their own departments (set-vehicle-lock.mts); optional so callers building a booking by hand needn't supply them. */
+export type VehicleBooking = { booking_id: string; start: string; end: string | null; user_id: string | null; is_guest?: boolean; department_id?: string };
 
 /** Everything the window rules need about one vehicle: all its bookings (to find a booking's neighbours) and its current persisted lock state. */
 export type LockContext = { bookings: VehicleBooking[]; currentLocked: boolean };
@@ -33,7 +33,7 @@ export type LockContext = { bookings: VehicleBooking[]; currentLocked: boolean }
 export async function loadLockContext(admin: SupabaseClient, vehicleId: string): Promise<LockContext> {
   const [{ data: signal, error: signalError }, { data: bookings, error: bookingsError }] = await Promise.all([
     admin.from("vehicle_signals").select("locked").eq("vehicle_id", vehicleId).maybeSingle<{ locked: boolean }>(),
-    admin.from("bookings").select("booking_id, start, end, user_id").eq("vehicle_id", vehicleId).returns<VehicleBooking[]>(),
+    admin.from("bookings").select("booking_id, start, end, user_id, is_guest, department_id").eq("vehicle_id", vehicleId).returns<VehicleBooking[]>(),
   ]);
   if (signalError) throw new Error(`Kunne ikke slå lås-status op: ${signalError.message}`);
   if (bookingsError) throw new Error(`Kunne ikke slå reservationer op: ${bookingsError.message}`);

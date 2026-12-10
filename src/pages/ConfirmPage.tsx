@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin } from "../lib/roles";
+import { bookingsListPathForRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { Button } from "../components/Button";
@@ -225,7 +225,7 @@ export function ConfirmPage() {
       });
     }
 
-    navigate(isAnyAdmin(profile?.role) ? "/allbookings" : "/bookings", { replace: true });
+    navigate(bookingsListPathForRole(profile?.role), { replace: true });
   };
 
   /**

@@ -252,7 +252,7 @@ not 5xx, for user mistakes so they don't alert. Details in CLAUDE.md.
 
 ## Roles & authorization
 
-Three roles, checked both client-side (`ProtectedRoute`'s `requireAdmin` /
+Four roles, checked both client-side (`ProtectedRoute`'s `requireAdmin` /
 `requireRole`, and per-page UI branching via `src/lib/roles.ts`) and
 server-side (RLS policies + `_shared/serverAuth.ts`'s
 `requireAdmin`/`requireSysadm` in every privileged Function — the client-side
@@ -270,6 +270,13 @@ check is UX only, never the actual security boundary):
   `/settings-superadmin`, `/test-center`). Has no home department; its
   `department_id`/`costumer_id` are just the Data Filter's current scope,
   reset to "Alle" on every login. Also lands on `/admin`.
+
+- **`receptionist`** (Receptionist, experimental since 2026-12-08) — makes
+  and manages drop-in reservations only, in their own department(s) (home
+  department + `user_departments` grants): edit, cancel, resend/revoke the
+  guest link, lock/unlock within the guest's window. Lands on `/reception`.
+  Database side in `supabase/receptionist_role_add.sql`, undone by
+  `receptionist_role_remove.sql`.
 
 Drop-in guests are not a role: they have no account and only reach the two
 public guest Functions through their link token.

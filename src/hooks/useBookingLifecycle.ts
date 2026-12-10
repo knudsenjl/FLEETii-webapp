@@ -21,7 +21,7 @@ import { BOOKING_ID_COLUMN, bookingUserLabel, toDisplayVehicle, type EditingBook
 import { toUtcMs } from "../lib/time";
 import { callFunction } from "../lib/callFunction";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin } from "../lib/roles";
+import { bookingsListPathForRole } from "../lib/roles";
 
 /** The fields BookingPage.tsx/BookingDetailsPage.tsx both need for the shared actions below — same shape each page's own fetch (fresh-on-mount for BookingPage, router-state-or-fetch-by-id for BookingDetailsPage) already produces. */
 export type LifecycleBooking = {
@@ -75,8 +75,9 @@ export function useBookingLifecycle(
   const { profile } = useAuth();
   // Where "Slet"/"Afslut" return to: "/bookings" is gated to role "user"
   // exactly, so an admin/sysadm sent there got ForbiddenNotice (2026-11-12) —
-  // they go back to their own list, "/allbookings", instead.
-  const bookingsListPath = isAnyAdmin(profile?.role) ? "/allbookings" : "/bookings";
+  // they go back to their own list, "/allbookings", and a receptionist to
+  // "/reception" (see bookingsListPathForRole).
+  const bookingsListPath = bookingsListPathForRole(profile?.role);
   const vehicles = use2hireVehicle();
   const twoHireVehicle = booking ? vehicles.find((v) => v.vehicleId === booking.vehicle) : undefined;
 
