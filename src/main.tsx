@@ -9,6 +9,7 @@ import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { reportClientError } from './lib/reportClientError'
+import { isStaleChunkError, reloadOnceForNewBuild } from './lib/staleChunkReload'
 
 // Dev-only: remove any service worker (and its Workbox precache) left on this
 // origin by an earlier production build served on localhost (e.g. from dist/).
@@ -44,10 +45,21 @@ window.addEventListener('error', (event) => {
 })
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event.reason
+  // A chunk from an older build that a deploy has removed: reload once instead
+  // of alerting support (see staleChunkReload.ts).
+  if (isStaleChunkError(reason) && reloadOnceForNewBuild()) return
   const message = reason instanceof Error ? reason.message : String(reason)
   reportClientError('unhandled-promise', message, {
     stack: reason instanceof Error ? reason.stack?.split('\n').slice(0, 6).join('\n') : undefined,
   })
+})
+
+// Vite fires this when preloading a chunk (JS or CSS) for a dynamic import
+// fails, typically because a deploy replaced the old hashed files. Reloading
+// picks up the new build; preventDefault stops Vite from re-throwing. If the
+// loop guard refuses, the error is left to the normal handlers above.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadOnceForNewBuild()) event.preventDefault()
 })
 
 createRoot(document.getElementById('root')!).render(

@@ -4,6 +4,7 @@
 // sees a short Danish message with a reload button. Wraps <App /> in main.tsx.
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportClientError } from "../lib/reportClientError";
+import { isStaleChunkError, reloadOnceForNewBuild } from "../lib/staleChunkReload";
 
 type Props = { children: ReactNode };
 type State = { crashed: boolean };
@@ -17,8 +18,13 @@ export class ErrorBoundary extends Component<Props, State> {
     return { crashed: true };
   }
 
-  /** Sends the crash (message, first stack lines, component stack) to support. */
+  /**
+   * Sends the crash (message, first stack lines, component stack) to support.
+   * A page file that no longer exists after a deploy is not a crash: reload
+   * once to get the new build instead (see staleChunkReload.ts).
+   */
   componentDidCatch(error: Error, info: ErrorInfo) {
+    if (isStaleChunkError(error) && reloadOnceForNewBuild()) return;
     reportClientError("render", error.message || String(error), {
       stack: error.stack?.split("\n").slice(0, 6).join("\n"),
       componentStack: info.componentStack?.split("\n").slice(0, 8).join("\n"),
