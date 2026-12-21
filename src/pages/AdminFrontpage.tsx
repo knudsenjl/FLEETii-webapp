@@ -292,6 +292,12 @@ export function AdminFrontpage() {
                 >
                   OPRET RESERVATION
                 </Button>
+              </div>
+            </PageSection>
+
+            {/* The overview lists: reservations first, then the fleet (map and list). */}
+            <PageSection grow={false}>
+              <div className="flex flex-col gap-3">
                 <Button
                   variant="secondary"
                   type="button"
@@ -300,11 +306,6 @@ export function AdminFrontpage() {
                 >
                   LISTE OVER RESERVATIONER
                 </Button>
-              </div>
-            </PageSection>
-
-            <PageSection grow={false}>
-              <div className="flex flex-col gap-3">
                 <Button
                   variant="secondary"
                   type="button"
