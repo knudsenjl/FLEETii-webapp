@@ -10,21 +10,22 @@
 interface CarGlyphProps {
   className?: string;
   /**
-   * Accessible name. When set, renders role="img" + <title> for standalone
-   * use (e.g. a table-cell status icon). Omit when the glyph sits inside an
-   * already-labeled control, same convention as PadlockGlyph.
+   * Accessible name. When set, renders role="img" + aria-label for
+   * standalone use (e.g. a table-cell status icon). Deliberately not an SVG
+   * <title>, which browsers also show as a hover tooltip (UI rules: no hover
+   * tooltips). Omit when the glyph sits inside an already-labeled control,
+   * same convention as PadlockGlyph.
    */
-  title?: string;
+  label?: string;
 }
 
-export function CarGlyph({ className = "h-6 w-9", title }: CarGlyphProps) {
+export function CarGlyph({ className = "h-6 w-9", label }: CarGlyphProps) {
   return (
     <svg
       viewBox="0 0 34 22"
       className={className}
-      {...(title ? { role: "img" as const, "aria-label": title } : { "aria-hidden": true })}
+      {...(label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": true })}
     >
-      {title && <title>{title}</title>}
       {/* Trailing motion bars — each one's near (right) edge follows the car's own rear contour a ~2.5-unit gap away (was too tight at ~1 unit), rather than sitting flush on one flat line: the bottom bar hugs the vertical rear-bumper edge (x=13), the middle bar hugs the sloped rear-window edge, and the top bar continues that same rake past the roof corner. The top bar is also vertically centered on y=9 — the roof's own height — so it reads as a continuation of the roofline rather than floating above it. Longest on top tapering to shortest on bottom, same "sort icon" taper as before. */}
       <rect x="2.5" y="7.8" width="10" height="2.4" rx="1.2" fill="currentColor" opacity={0.6} />
       <rect x="4" y="11.4" width="7" height="2.4" rx="1.2" fill="currentColor" opacity={0.6} />

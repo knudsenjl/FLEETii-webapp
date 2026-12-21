@@ -558,7 +558,7 @@ export function VehicleDetailsPage() {
                 {/* Driving-vehicle icon (only while 2hire's trip_detected is currently true) + red "!" health button — both admin/sysadm-only, right-aligned next to this heading. Replaces the old standalone Status row (removed 2026-09-11) as the header-level admin health summary for this vehicle — see lib/vehicleHealth.ts, shared with VehiclesPage.tsx's fleet table. */}
                 {isAdmin && (
                   <span className="flex items-center gap-1.5">
-                    {isDriving && <CarGlyph className="h-6 w-9 text-green-600" title="Kører" />}
+                    {isDriving && <CarGlyph className="h-6 w-9 text-green-600" label="Kører" />}
                     <VehicleHealthIndicator issues={healthIssues} />
                   </span>
                 )}
@@ -706,7 +706,7 @@ export function VehicleDetailsPage() {
                   markerLng={position?.lng ?? DENMARK_CENTER.lng}
                   hasPosition={Boolean(position)}
                   onViewChange={handleMapViewChange}
-                  markerTooltip={vehicle.plate}
+                  markerPopupTitle={vehicle.plate}
                   liveToggle={isAdmin ? { active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) } : undefined}
                   addressLoading={addressLoading}
                   liveEnabled={liveEnabled}

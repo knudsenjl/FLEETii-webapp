@@ -11,7 +11,8 @@ interface VehicleMapCardProps {
    * position" overlay, and whether the address row below renders at all. */
   hasPosition: boolean;
   onViewChange?: (view: { lat: number; lng: number; zoom: number }) => void;
-  markerTooltip: string;
+  /** Shown in a tap pop-up on the vehicle's marker (e.g. its number plate); a tap, not a hover tooltip (UI rules). */
+  markerPopupTitle: string;
   onMarkerClick?: () => void;
   liveToggle?: { active: boolean; onToggle: () => void };
   addressLoading: boolean;
@@ -41,7 +42,7 @@ export function VehicleMapCard({
   markerLng,
   hasPosition,
   onViewChange,
-  markerTooltip,
+  markerPopupTitle,
   onMarkerClick,
   liveToggle,
   addressLoading,
@@ -59,7 +60,7 @@ export function VehicleMapCard({
           markerLng={markerLng}
           onViewChange={onViewChange}
           showMarker={hasPosition}
-          markerTooltip={markerTooltip}
+          markerPopupTitle={markerPopupTitle}
           onMarkerClick={onMarkerClick}
           className="absolute inset-0"
           liveToggle={liveToggle}

@@ -693,15 +693,16 @@ export function HandleVehiclePage() {
                           />
                         </div>
                         <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                          <div className="flex items-center justify-between gap-2 border-r border-brand-100 pr-1">
+                          <div className="flex flex-col items-start border-r border-brand-100 pr-1">
                             <label className="whitespace-nowrap font-medium">2hire-profil:</label>
-                            <div className="flex items-center gap-1">
+                            {/* The i/funnel buttons get their own 44 px line under the label, 24 px apart (gap-6) and 12 px in (pl-3), so each 20 px button's 44 px tap area (tap-target-44, UI rules) fits without covering its neighbour. */}
+                            <div className="flex h-11 items-center gap-6 pl-3">
                               <div className="relative" ref={profileJsonRef}>
                                 <button
                                   type="button"
                                   onClick={() => setShowProfileJson((prev) => !prev)}
                                   aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
-                                  className="flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
+                                  className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
                                 >
                                   i
                                 </button>
@@ -726,8 +727,7 @@ export function HandleVehiclePage() {
                                 type="button"
                                 onClick={() => setFilterProfilesByVehicle((prev) => !prev)}
                                 aria-label={filterProfilesByVehicle ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                                title={filterProfilesByVehicle ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                                className={`flex h-5 w-5 items-center justify-center rounded-full border transition ${
+                                className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
                                   filterProfilesByVehicle
                                     ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
                                     : "border-brand-300 text-brand-600 hover:bg-brand-50"
@@ -739,7 +739,8 @@ export function HandleVehiclePage() {
                               </button>
                               {visibleProfiles.length > 1 && (
                                 <span
-                                  title={`${visibleProfiles.length} profiler i listen`}
+                                  aria-label={`${visibleProfiles.length} profiler i listen`}
+                                  role="img"
                                   className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
                                 >
                                   {visibleProfiles.length}
@@ -776,11 +777,14 @@ export function HandleVehiclePage() {
                           <button
                             type="button"
                             disabled
-                            title="Endnu ikke implementeret — kræver afklaring med 2hire af hvordan køretøjets vehicle_id håndteres ved en reel gen-registrering."
                             className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             Registrér køretøj i 2hire
                           </button>
+                          {/* Why it's disabled, as visible text (UI rules: no hover tooltips). */}
+                          <p className="mt-1 text-xs text-brand-500">
+                            Endnu ikke implementeret — kræver afklaring med 2hire af hvordan køretøjets vehicle_id håndteres ved en reel gen-registrering.
+                          </p>
                         </div>
                       </div>
                     )}

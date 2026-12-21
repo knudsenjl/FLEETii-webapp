@@ -25,8 +25,7 @@ export function MotorApiLookupButton({ lookup, onClick, ariaLabel, disabled = fa
         onClick={onClick}
         disabled={disabled}
         aria-label={ariaLabel}
-        title="Slå op i MotorAPI"
-        className="flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+        className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
       >
         {lookup.loading ? (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3 w-3 animate-spin">

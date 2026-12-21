@@ -32,6 +32,7 @@ import { SectionHeading } from "../components/SectionHeading";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { callFunction } from "../lib/callFunction";
 import { formatDanishDateTime } from "../lib/time";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** True unless VITE_DATA_SOURCE is explicitly the real production adaptor — same "anything else is the safe/test default" convention as twoHireClient.ts's own reading of this var server-side. Only decides whether the Testdata buttons are shown; the Functions re-check server-side. */
 const isTestMode =
@@ -93,7 +94,10 @@ type BackfillResult = {
   }[];
 };
 
+/** The sysadm test center ("/test-center"): see the comment at the top of this file. */
 export function TestCenterPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen layout details from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const navigate = useNavigate();
   const [command, setCommand] = useState(
     "POST /api/v1/vehicle/{AB12345}/command/generic/locate",
@@ -412,7 +416,7 @@ export function TestCenterPage() {
             type="button"
             onClick={() => void handleExecute()}
             disabled={isExecuting || !command.trim()}
-            className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            className={`w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 ${wide ? "sm:w-auto" : ""}`}
           >
             {isExecuting ? "Udfører…" : "Udfør"}
           </button>
@@ -450,7 +454,7 @@ export function TestCenterPage() {
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className={`flex flex-col gap-3 ${wide ? "sm:flex-row sm:items-end" : ""}`}>
             <div className="flex flex-col gap-1">
               <label
                 htmlFor="signal-plate"

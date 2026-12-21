@@ -60,8 +60,6 @@ export type BulkImportPageProps = {
   introExtra?: ReactNode;
   /** Formats "{n} {noun} oprettet." for the result summary — the two pages pluralize their own noun differently ("bruger"/"brugere" vs. "køretøjsbestilling"/"køretøjsbestillinger"), so this is left to the caller rather than guessed from nounPlural. */
   formatResultNoun: (count: number) => string;
-  /** Always mobile-first, as on an iPhone, on every screen size (PageShell `narrow`): set by ImportUsersPage (2026-12-21), not by ImportVehiclesPage. */
-  narrow?: boolean;
 };
 
 /**
@@ -78,11 +76,9 @@ export function BulkImportPage({
   nounPlural,
   introExtra,
   formatResultNoun,
-  narrow = false,
 }: BulkImportPageProps) {
-  /** The section's own padding follows the wide-format choice too, like PageShell's (useWideLayout.ts). */
+  /** The section keeps its phone padding unless wide format is on, like PageSection (useWideLayout.ts). */
   const wide = useWideLayoutActive();
-  const sectionNarrow = narrow && !wide;
   const { profile, costumerId } = useAuth();
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -139,10 +135,10 @@ export function BulkImportPage({
   };
 
   return (
-    <PageShell narrow={narrow}>
+    <PageShell>
       <PageHeader title={pageTitle} />
 
-          <section className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${sectionNarrow ? "" : "sm:p-6"}`}>
+          <section className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
             <SectionHeading>{pageTitle}</SectionHeading>
             <p className="text-sm text-brand-800">
               Her kan du oprette en række {nounPlural.toLowerCase()} på én gang ved at give oplysninger om de nye{" "}

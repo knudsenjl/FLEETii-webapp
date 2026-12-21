@@ -323,7 +323,7 @@ export function CostumerNewPage() {
               <>
                 <FieldList>
                     <FieldRow label={<>CVR: <RequiredMark /></>}>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-3">
                         <input
                           type="text"
                           required
@@ -336,8 +336,8 @@ export function CostumerNewPage() {
                           type="button"
                           onClick={() => void handleCvrLookup()}
                           disabled={cvrLookupLoading || !/^\d{8}$/.test(stripNumberSpacing(cvr))}
-                          title="Slå op i CVR-registret"
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                          aria-label="Slå op i CVR-registret"
+                          className="tap-target-44 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                         >
                           {cvrLookupLoading ? (
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3 w-3 animate-spin">

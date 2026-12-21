@@ -66,7 +66,7 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  * redesign spec in doc/reservationsdetaljer.md.
  *
  * Mobile-first, as on an iPhone, for every role and screen size (2026-12-21):
- * a phone-width column (PageShell `narrow`) with the page title bar; a 200 px map area; then a white panel overlapping the map by 24 px
+ * a phone-width column (PageShell) with the page title bar; a 200 px map area; then a white panel overlapping the map by 24 px
  * with a scrolling content area and a footer pinned to the bottom (hidden
  * when it has nothing to show).
  * - Content: title row (plate + online icon; make/model/km + startspærre
@@ -361,7 +361,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             showMarker={Boolean(position)}
             onMarkerClick={goToVehicleDetails}
             markerPopupTitle={twoHireVehicle?.plate ?? booking.vehicle}
-            markerPopupActionLabel="Vis køretøj"
+            markerPopupLinkLabel="Vis køretøj"
             className="absolute inset-0"
             followMarker
           />
@@ -515,7 +515,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
 
   return (
     <>
-      <PageShell narrow>
+      <PageShell>
         <PageHeader title={title} />
 
         {adminDesktop ? (

@@ -115,9 +115,6 @@ type ProfileRow = {
  * view-only rendering of that user's own Standard settings/Anvendelser
  * (see the readOnly StandardSettings instance below) — a capability admins
  * didn't have before this unification.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function UserDetailsPage() {
   const { profile, costumerId, costumerName, afdelingId, afdeling, availableDepartments, refreshProfile } = useAuth();
@@ -902,7 +899,7 @@ export function UserDetailsPage() {
 
   return (
     <>
-      <PageShell narrow>
+      <PageShell>
           <PageHeader title={isSelf ? "Mine indstillinger" : userId ? "Brugerdetaljer" : creatingSysadm ? "Opret systemadministrator" : "Opret bruger"} />
 
           <PageSection>
@@ -1090,11 +1087,11 @@ export function UserDetailsPage() {
                                     onChange={departmentReadOnly ? undefined : (e) => toggleUserDepartment(option, e.target.checked)}
                                     className={CHECKBOX_CLASSNAME}
                                   />
-                                  {/* Always-visible, not a hover tooltip — explains why this one row's checkbox can't be unchecked, same "Blokeret" badge styling convention as VehicleDetailsPage.tsx/BookingDetailsPage.tsx. */}
+                                  {/* Always-visible, not a hover tooltip — explains why this one row's checkbox can't be unchecked ("Hjem": the user's home department, which can't be removed), same "Blokeret" badge styling convention as VehicleDetailsPage.tsx/BookingDetailsPage.tsx. */}
                                   {isHome && (
                                     <span
                                       className="rounded bg-brand-100 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-brand-700"
-                                      title="Kan ikke fjernes fra brugerens hjemmeafdeling"
+                                      aria-label="Hjemmeafdeling, kan ikke fjernes"
                                     >
                                       Hjem
                                     </span>

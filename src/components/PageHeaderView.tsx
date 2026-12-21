@@ -151,7 +151,7 @@ export interface PageHeaderProps {
   title?: string;
   /** Always mobile-first: keeps the title at its phone size (15 px) on wide screens too, instead of 18 px from md up. PageHeader sets it from the enclosing PageShell's `narrow`. */
   narrow?: boolean;
-  /** The wide-format switch for mobile-first pages: a button at the right end of the title row, shown on 768 px+ screens only (CSS md:). `wide` says which way it switches (WidenIcon, arrows out to the corners, to go wide; NarrowIcon, arrows in from the corners, to go back to the phone layout). PageHeader sets it on pages whose PageShell is `narrow` (see useWideLayout.ts). Needs `title`, since it lives in the title row. */
+  /** The wide-format switch: a round icon button in the top row, after Genindlæs, shown on 768 px+ screens only (CSS md:). `wide` says which way it switches (WidenIcon, arrows out to the corners, to go wide; NarrowIcon, arrows in from the corners, to go back to the phone layout). PageHeader sets it unless the PageShell has allowWide={false} (see useWideLayout.ts). */
   layoutToggle?: { wide: boolean; onToggle: () => void };
   rolleFilter?: PageHeaderFilterField;
   brugerFilter?: PageHeaderFilterField;
@@ -346,6 +346,7 @@ export function PageHeaderView({
           className={compact ? "h-6 w-auto shrink-0" : "h-8 w-auto shrink-0"}
           onClick={() => navigate(homePathForRole(profile?.role))}
         />
+        {/* The top icon row (Log ud, Tilbage, Genindlæs, wide format, Data Filter, Indstillinger, Om FLEETii). UI rules: each round 36 px button gets an invisible 44 px tap area (tap-target-44 in index.css; gap-3 keeps neighbours' areas from overlapping), and no hover tooltips (no title attribute; aria-label names the button). */}
         <div className="flex items-center justify-end gap-3">
           {isFullyAuthenticated && (
             <button
@@ -370,8 +371,7 @@ export function PageHeaderView({
                 })();
               }}
               aria-label="Log ud"
-              title="Log ud"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
+              className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -385,8 +385,7 @@ export function PageHeaderView({
               type="button"
               onClick={() => navigate(-1)}
               aria-label="Tilbage"
-              title="Tilbage"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
+              className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
                 <path d="M19 12H5" />
@@ -407,8 +406,7 @@ export function PageHeaderView({
             type="button"
             onClick={() => window.location.reload()}
             aria-label="Genindlæs siden"
-            title="Genindlæs siden"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
+            className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
               <path d="M3 12a9 9 0 0 1 15.3-6.4L21 8" />
@@ -417,6 +415,18 @@ export function PageHeaderView({
               <path d="M3 21v-5h5" />
             </svg>
           </button>
+          {/* Wide format on/off: an app-wide display choice, so it sits with the other app controls. Wide screens (768 px+) only — on a phone the pages are always the phone layout (useWideLayout.ts). */}
+          {layoutToggle && (
+            <button
+              type="button"
+              onClick={layoutToggle.onToggle}
+              aria-label={layoutToggle.wide ? "Vis som på mobil" : "Vis i bred visning"}
+              aria-pressed={layoutToggle.wide}
+              className="tap-target-44 hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100 md:flex"
+            >
+              {layoutToggle.wide ? <NarrowIcon className="h-4.5 w-4.5" /> : <WidenIcon className="h-4.5 w-4.5" />}
+            </button>
+          )}
           {isFullyAuthenticated && (
             // z-[1001] (not just the dropdown's own z-20 below) — Leaflet's
             // own controls/panes reach z-index 1000 on map pages
@@ -446,8 +456,7 @@ export function PageHeaderView({
                     : setSwitcherOpen((open) => !open)
                 }
                 aria-label="Data Filter"
-                title="Data Filter"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
+                className={`tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
                   hasActiveFilter
                     ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
                     : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"
@@ -673,8 +682,7 @@ export function PageHeaderView({
                     : setSettingsMenuOpen((open) => !open)
                 }
                 aria-label="Indstillinger"
-                title="Indstillinger"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
+                className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
                   <circle cx="12" cy="12" r="3" />
@@ -707,8 +715,7 @@ export function PageHeaderView({
             type="button"
             onClick={() => navigate("/about")}
             aria-label="Om FLEETii"
-            title="Om FLEETii"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 font-serif text-base font-bold italic text-brand-700 transition hover:bg-brand-100"
+            className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 font-serif text-base font-bold italic text-brand-700 transition hover:bg-brand-100"
           >
             i
           </button>
@@ -741,20 +748,8 @@ export function PageHeaderView({
         </div>
       )}
       {title && (
-        <div className="flex h-10 min-w-0 items-center justify-between gap-3 border-y border-brand-100 bg-white px-5">
+        <div className="flex h-10 min-w-0 items-center border-y border-brand-100 bg-white px-5">
           <h1 className={`min-w-0 truncate text-[15px] font-bold text-brand-800 ${narrow ? "" : "md:text-[18px]"}`}>{title}</h1>
-          {layoutToggle && (
-            /* 44 px touch target in the 40 px row: the negative margins let it overlap the row's borders/padding without growing the row. */
-            <button
-              type="button"
-              onClick={layoutToggle.onToggle}
-              aria-label={layoutToggle.wide ? "Vis som på mobil" : "Vis i bred visning"}
-              aria-pressed={layoutToggle.wide}
-              className="-my-0.5 -mr-3 hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg text-brand-700 transition hover:bg-brand-50 hover:text-brand-900 md:inline-flex"
-            >
-              {layoutToggle.wide ? <NarrowIcon /> : <WidenIcon />}
-            </button>
-          )}
         </div>
       )}
     </div>

@@ -1,8 +1,8 @@
 // The "wide format" choice for mobile-first pages (2026-12-21).
 //
-// Pages with <PageShell narrow> are shown as on an iPhone: a phone-width
-// column on every screen. On a wide screen (768 px and up: iPad, PC) the
-// header's title row offers a button that switches them back to the wide
+// Every page (PageShell) is shown as on an iPhone: a phone-width column on
+// every screen. On a wide screen (768 px and up: iPad, PC) the
+// header's top icon row offers a button that switches them back to the wide
 // layout they had before. The choice is one setting for all those pages,
 // remembered on this device (localStorage), and shared live between every
 // component that reads it: the header button and the page frame update

@@ -643,7 +643,7 @@ export function VehicleCreatePage() {
                   if (editableField && label === "Nummerplade:" && isEditingOrder && !vehicleRegistered) {
                     return (
                       <FieldRow key={label} label={label}>
-                        <div className="flex min-w-0 items-center gap-1">
+                        <div className="flex min-w-0 items-center gap-3">
                           <input
                             type="text"
                             value={editableField.value}
@@ -703,7 +703,7 @@ export function VehicleCreatePage() {
 
                   return label === "Nummerplade:" ? (
                     <FieldRow key={label} label={label}>
-                      <div className="flex min-w-0 items-center gap-1">
+                      <div className="flex min-w-0 items-center gap-3">
                         {/* Plain text, same transparent-border look as Kunde/Afdeling/every other genuinely non-editable row below — a bordered input-shaped box here would visually claim this field is editable when it isn't. */}
                         <span className="min-w-0 flex-1 truncate rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">{value}</span>
                         {/* Right-aligned in the value column, not the label column. On the transition into "open", this ALSO autofills Mærke/Model/Årgang/Drivmiddel below from the same lookup (see ensureMotorApiDataLoaded/autofillFromMotorApi) — there's no separate per-field fill button anymore. */}
@@ -762,15 +762,16 @@ export function VehicleCreatePage() {
                         />
                       </div>
                       <div className="grid grid-cols-2 items-center gap-2">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-col items-start">
                           <label className="text-sm font-medium text-brand-700">2hire-profil:</label>
-                          <div className="flex items-center gap-1">
+                          {/* The i/funnel buttons get their own 44 px line under the label, 24 px apart (gap-6) and 12 px in (pl-3), so each 20 px button's 44 px tap area (tap-target-44, UI rules) fits without covering its neighbour. */}
+                          <div className="flex h-11 items-center gap-6 pl-3">
                             <div className="relative" ref={profileJsonRef}>
                               <button
                                 type="button"
                                 onClick={() => setShowProfileJson((prev) => !prev)}
                                 aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
-                                className="flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
+                                className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
                               >
                                 i
                               </button>
@@ -798,8 +799,7 @@ export function VehicleCreatePage() {
                                 setSelectedProfileId("");
                               }}
                               aria-label={filterProfilesByOrder ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                              title={filterProfilesByOrder ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                              className={`flex h-5 w-5 items-center justify-center rounded-full border transition ${
+                              className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
                                 filterProfilesByOrder
                                   ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
                                   : "border-brand-300 text-brand-600 hover:bg-brand-50"
@@ -811,7 +811,8 @@ export function VehicleCreatePage() {
                             </button>
                             {visibleProfiles.length > 1 && (
                               <span
-                                title={`${visibleProfiles.length} profiler i listen`}
+                                aria-label={`${visibleProfiles.length} profiler i listen`}
+                                role="img"
                                 className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
                               >
                                 {visibleProfiles.length}

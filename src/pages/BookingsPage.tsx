@@ -51,9 +51,6 @@ type Booking = {
  * cross-department equivalent (still the original table layout) —
  * admin/sysadm are routed there instead (see ConfirmPage.tsx), never
  * here, so this page no longer needs its own admin branch.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function BookingsPage() {
   const { session, profile, afdelingId, afdelingScopedToAllGrants, availableDepartments } = useAuth();
@@ -164,7 +161,7 @@ export function BookingsPage() {
   };
 
   return (
-    <PageShell narrow allowWide={false}>
+    <PageShell allowWide={false}>
       <PageHeader compact title="Alle dine reservationer" />
 
       <SectionHeading className="shrink-0 pb-1">Reservationer i {scopeName}</SectionHeading>

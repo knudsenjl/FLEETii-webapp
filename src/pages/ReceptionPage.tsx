@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { use2hireVehicle } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { PageSection } from "../components/PageSection";
@@ -38,14 +37,10 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * department (afdelingId), or all of the receptionist's departments when they
  * picked "Alle" (afdelingScopedToAllGrants). The DB only returns guest names
  * for the receptionist's own departments anyway (booking_guests' RLS).
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function ReceptionPage() {
   const { afdelingId, availableDepartments, afdelingScopedToAllGrants } = useAuth();
   const navigate = useNavigate();
-  const vehicles = use2hireVehicle();
   const { useVehicleIdent } = useIdentSettings(afdelingId);
   const [bookings, setBookings] = useState<DropInBooking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,7 +96,7 @@ export function ReceptionPage() {
   const nowMs = Date.now();
 
   return (
-    <PageShell minWidth0 narrow>
+    <PageShell minWidth0>
       <PageHeader title="Drop-in reservationer" />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
@@ -134,7 +129,6 @@ export function ReceptionPage() {
                     !error &&
                     bookings.map((booking, index) => {
                       const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
-                      const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
                       const status = dropInStatus(booking, nowMs);
                       return (
                         <tr
@@ -152,12 +146,11 @@ export function ReceptionPage() {
                             index % 2 === 1 ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100" : "bg-white text-brand-700 hover:bg-brand-50"
                           } ${status === "Afsluttet" ? "text-brand-400" : ""}`}
                         >
-                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5" title={booking.guestName ?? undefined}>
+                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5">
                             {booking.guestName ?? "—"}
                           </td>
                           <td
                             className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium"
-                            title={twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : undefined}
                           >
                             {formatVehicleIdentLabel(
                               identByVehicleId[booking.vehicle]?.vehicleIdent,

@@ -119,7 +119,7 @@ export function BookingPage() {
   // own button; that one stays put there too, for creating an ADDITIONAL
   // reservation once the viewer already has one).
   return (
-    <PageShell narrow allowWide={false}>
+    <PageShell allowWide={false}>
       <PageHeader compact title="Din reservation" />
       <SectionHeading className="shrink-0 pb-1">Reservation i {scopeName}</SectionHeading>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-2">

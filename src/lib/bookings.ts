@@ -142,10 +142,11 @@ export function splitIsoDateTime(iso: string): { date: string; time: string } {
 
 /**
  * "dd.mm.yyyy" -> "dd/mm" (drops the year). Used app-wide to show a compact
- * date in constrained spaces (table columns) while the full date (with year)
- * is kept available as a hover tooltip — never shown as the only copy of the
- * date, since the year is genuinely useful information, just not always
- * space-affordable.
+ * date in constrained spaces (table columns). Use it only where the full
+ * date (with year) is also shown somewhere the user can reach by tapping,
+ * e.g. the booking's details page — not as a hover tooltip (UI rules), and
+ * never as the only copy of the date, since the year is genuinely useful
+ * information, just not always space-affordable.
  */
 export function shortDanishDate(danishDate: string): string {
   return danishDate.slice(0, 5).replace(".", "/");

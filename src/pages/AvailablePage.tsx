@@ -53,9 +53,6 @@ function formatDanishTime(iso: string): string {
  * "Kunde/afdeling" pick) for a sysadm, who has no afdelingId of their
  * own. Carried through to ConfirmPage unchanged, which writes it as the
  * booking's department_id.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function AvailablePage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
@@ -166,7 +163,7 @@ export function AvailablePage() {
   const selectedVehicle = availableVehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null;
 
   return (
-    <PageShell minWidth0 narrow>
+    <PageShell minWidth0>
       <PageHeader title="Ledige køretøjer" />
 
           <PageSection>
@@ -238,7 +235,7 @@ export function AvailablePage() {
                                 useVehicleIdent,
                               )}
                             </td>
-                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium" title={vehicle.vehicle}>{vehicle.vehicle}</td>
+                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{vehicle.vehicle}</td>
                             <td className="whitespace-nowrap px-2 py-0.5 text-center">{vehicle.ledigPeriode}</td>
                           </tr>
                         );

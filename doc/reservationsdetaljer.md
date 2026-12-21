@@ -100,7 +100,7 @@ Same as Bruger, plus:
 - Must fit on one iPhone screen without the content area scrolling.
 
 ### Administrator (desktop / laptop): only in wide format (2026-12-21)
-By default the page is shown mobile-first, as on an iPhone, for every role and screen size: the phone layout in a phone-width column (max 448 px, centered). On a 768 px+ screen the header's title row has a button that switches to wide format (one choice for all mobile-first pages, remembered on the device). In wide format administrators get the layout below; other roles get the phone layout in a wide column.
+By default the page is shown mobile-first, as on an iPhone, for every role and screen size: the phone layout in a phone-width column (max 448 px, centered). On a 768 px+ screen the header's top icon row has a button that switches to wide format (one choice for all mobile-first pages, remembered on the device). In wide format administrators get the layout below; other roles get the phone layout in a wide column.
 - Same `PageHeaderView` with `title="Reservationsdetaljer"` (title renders 18 px from md up).
 - Below: two columns that wrap on narrow screens: **map** (flex 999 1 560px, min-height 640 px, radius 16 px, Live switch top-right) and **panel** (flex 1 1 380px; white, border, radius 16 px, padding 20 px).
 - Panel content in the same order as phone: title row, time card, tiles, Bruger row; then at the bottom `Rediger`/`Slet` and `Lås`/`Lås op` (min-height 48 px).

@@ -19,6 +19,7 @@ import { SectionHeading } from "../components/SectionHeading";
 import { useAuth } from "../contexts/AuthContext";
 import { useScopeSwitch } from "../hooks/useScopeSwitch";
 import { supabase } from "../lib/supabase";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** A row from the `costumers` table. Fetched in full (not just costumer_id/name/deactivated_at) so the object handed to CostumerDetailsPage via router state already has everything it displays — otherwise its view would show "—" for cvr/address fields/contact_person/phone/email until its own fetch-by-id fallback kicked in. The address is three separate lines (street+number, postal code+city, country) rather than one free-text field — see supabase/applied/costumers_split_address_into_three_fields.sql. */
 type Costumer = {
@@ -38,6 +39,8 @@ type Costumer = {
 
 /** sysadm's costumer list. Reachable only by role "sysadm" (see ProtectedRoute requireRole="sysadm" in App.tsx) — plain "admin" does not get in. */
 export function CostumerAdministrationPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore the card's wide-screen padding from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const navigate = useNavigate();
   const { costumerId, switchDepartment } = useAuth();
   /** The Afdeling quick-jump below sets the header's scope to the picked department BEFORE navigating (DepartmentDetailsPage now reads Kunde/Afdeling purely from context, not router state). */
@@ -110,7 +113,7 @@ export function CostumerAdministrationPage() {
             }}
           />
 
-          <section className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 sm:p-6">
+          <section className={`relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
             <SectionHeading>Administration af kunder</SectionHeading>
             <InlinePopup visible={Boolean(resetScopeError)} message={resetScopeError ?? ""} align="right" />
 

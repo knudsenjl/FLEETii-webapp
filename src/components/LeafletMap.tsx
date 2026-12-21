@@ -69,11 +69,12 @@ type LeafletMapProps = {
   extraMarkers?: ExtraMarker[];
   /** Whether to render a marker at lat/lng at all (false shows just the tiles, e.g. when no GPS fix exists). */
   showMarker?: boolean;
+  /** A label bound to the primary marker. Use it only with permanentTooltips (an always-visible label, e.g. the fleet map); without that, Leaflet shows it on hover only, which the UI rules don't allow: use markerPopupTitle (tap pop-up) instead. */
   markerTooltip?: string;
-  /** Tap-to-open pop-up on the primary marker instead of a hover tooltip (touch-first UI rule: no hover): a tap on the marker opens a small card with this title; a second tap on the marker, a tap anywhere outside it, or Escape closes it. When set, a marker tap opens the pop-up rather than calling onMarkerClick; onMarkerClick is then reached through the pop-up's markerPopupActionLabel button instead (if both are given). */
+  /** Tap-to-open pop-up on the primary marker instead of a hover tooltip (touch-first UI rule: no hover): a tap on the marker opens a small card with this title; a second tap on the marker, a tap anywhere outside it, or Escape closes it. When set, a marker tap opens the pop-up rather than calling onMarkerClick; with markerPopupLinkLabel (and onMarkerClick) the title itself is then a link that calls onMarkerClick. */
   markerPopupTitle?: string;
-  /** Label of the button inside the marker pop-up that calls onMarkerClick (e.g. "Vis køretøj"). Omitted: the pop-up shows only its title. */
-  markerPopupActionLabel?: string;
+  /** Makes the pop-up's title a link to onMarkerClick (e.g. the vehicle ID opening the vehicle's page), named for screen readers by this label (e.g. "Vis køretøj"). Omitted: the title is plain text. */
+  markerPopupLinkLabel?: string;
   /** Called when the primary marker is clicked; the marker just isn't clickable if omitted. */
   onMarkerClick?: () => void;
   /** Groups extraMarkers (and the primary marker) into a Leaflet marker cluster instead of showing them individually. */
@@ -107,7 +108,7 @@ export function LeafletMap({
   showMarker = true,
   markerTooltip,
   markerPopupTitle,
-  markerPopupActionLabel,
+  markerPopupLinkLabel,
   onMarkerClick,
   cluster = false,
   permanentTooltips = false,
@@ -269,20 +270,34 @@ export function LeafletMap({
         // Leaflet's own popup already toggles on a second tap on the marker
         // and closes on a tap on the map; the document listeners added while
         // it is open also close it on a tap outside the map and on Escape.
-        const content = L.DomUtil.create("div", "flex flex-col items-start gap-1");
-        const title = L.DomUtil.create("div", "text-[13px] font-semibold text-brand-900", content);
-        title.textContent = markerPopupTitle;
-        if (markerPopupActionLabel && onMarkerClickRef.current) {
-          const action = L.DomUtil.create("button", "min-h-11 text-[13px] font-medium text-accent-600", content);
-          action.type = "button";
-          action.textContent = markerPopupActionLabel;
-          L.DomEvent.on(action, "click", (event) => {
+        // One line: the title, which is itself the link when the pop-up
+        // leads somewhere (markerPopupLinkLabel + onMarkerClick), e.g. the
+        // vehicle ID opening the vehicle's page. Underlined accent text so it
+        // reads as a link; tap-target-44 keeps a 44 px tap area (UI rules).
+        const content = L.DomUtil.create("div", "flex items-center");
+        if (markerPopupLinkLabel && onMarkerClickRef.current) {
+          const link = L.DomUtil.create(
+            "button",
+            "tap-target-44 text-[13px] font-semibold text-accent-700 underline underline-offset-2",
+            content,
+          );
+          link.type = "button";
+          link.textContent = markerPopupTitle;
+          link.setAttribute("aria-label", `${markerPopupLinkLabel} ${markerPopupTitle}`);
+          L.DomEvent.on(link, "click", (event) => {
             L.DomEvent.stop(event);
             map.closePopup();
             handleClick();
           });
+        } else {
+          const title = L.DomUtil.create("div", "text-[13px] font-semibold text-brand-900", content);
+          title.textContent = markerPopupTitle;
         }
-        marker.bindPopup(content, { closeButton: false, autoPan: false, offset: showMarkerIcon ? [0, -24] : [0, -4] });
+        // No extra offset: the icon's own popupAnchor (top of the pin, or of
+        // the small triangle) already places the pop-up's tip on the marker.
+        // An extra offset here stacked on top of it and left the pop-up
+        // floating ~25 px above the pin.
+        marker.bindPopup(content, { closeButton: false, autoPan: false, className: "fleetii-marker-popup" });
         const closeOnOutsideTap = (event: PointerEvent) => {
           if (!containerRef.current?.contains(event.target as Node)) map.closePopup();
         };
@@ -491,7 +506,7 @@ export function LeafletMap({
     showMarker,
     markerTooltip,
     markerPopupTitle,
-    markerPopupActionLabel,
+    markerPopupLinkLabel,
     cluster,
     permanentTooltips,
     showMarkerIcon,

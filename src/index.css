@@ -82,6 +82,22 @@
   }
 }
 
+/* UI rules: every touch target is at least 44 × 44 px. For a button that
+   is drawn smaller (a 20 px lookup circle, the header's 36 px icons), this
+   adds an invisible 44 × 44 px tap area centered on it: the ::before's inset
+   is a percentage of the button's own size, so calc(50% - 22px) always
+   lands 22 px from the center, whatever the button's size. Leave enough
+   space around the button (at least 12 px from a 20 px button to the next
+   control) so the area doesn't cover a neighbour and steal its taps. */
+@utility tap-target-44 {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 22px);
+  }
+}
+
 @layer base {
   /* Chromium (Chrome/Edge) hides a number input's spin buttons at opacity:0
      until hovered/focused — this keeps them permanently visible wherever
@@ -160,4 +176,17 @@
 }
 .leaflet-tooltip.leaflet-tooltip-permanent::before {
   display: none;
+}
+
+/* The tap pop-up on a map marker (LeafletMap's markerPopupTitle): compact,
+   instead of Leaflet's default 13 px / 20–24 px content margins. Unlayered
+   with a two-class selector for the same reason as the tooltip override
+   above (Leaflet's own CSS is unlayered). The vehicle-ID link inside
+   keeps a 44 px tap area via tap-target-44 without taking 44 px of height. */
+.fleetii-marker-popup .leaflet-popup-content {
+  margin: 8px 12px;
+  line-height: 1.3;
+}
+.fleetii-marker-popup .leaflet-popup-content-wrapper {
+  border-radius: 10px;
 }

@@ -76,9 +76,6 @@ function isPageReload(): boolean {
  * filter stays page-local, narrowing the already-scoped vehicle list by
  * plate — same funnel-icon button/InlinePopup as before, just one field
  * instead of three.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function FleetManagementPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
@@ -255,7 +252,7 @@ export function FleetManagementPage() {
   };
 
   return (
-    <PageShell narrow>
+    <PageShell>
       <PageHeader
         title="Kort over flåden"
         koretoejFilter={{

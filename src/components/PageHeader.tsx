@@ -22,9 +22,9 @@ export type {
 export function PageHeader(props: PageHeaderProps = {}) {
   const auth = useAuth();
   const navigate = useNavigate();
-  /** Inside a `narrow` (mobile-first) PageShell the title keeps its phone size. */
+  /** While the PageShell shows its phone layout, the title keeps its phone size. */
   const narrow = usePageShellNarrow();
-  /** On a `narrow` PageShell (that allows it): the wide-format button in the title row, wide screens only. */
+  /** The wide-format button in the top icon row (wide screens only), unless the PageShell has allowWide={false}. */
   const wideToggle = usePageShellWideToggle();
   const [wide, setWide] = useWidePreference();
   return (

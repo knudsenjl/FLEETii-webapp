@@ -21,7 +21,7 @@ interface PageSectionProps {
  * second explicit prop here was pure duplication. */
 export function PageSection({ children, className = "", grow = true }: PageSectionProps) {
   const minWidth0 = usePageShellMinWidth0();
-  /** Inside a `narrow` (mobile-first) PageShell the padding stays at its phone value on wide screens too. */
+  /** While the PageShell shows its phone layout, the padding stays at its phone value on wide screens too. */
   const narrow = usePageShellNarrow();
   const minW0 = minWidth0 ? "min-w-0 " : "";
   return (

@@ -24,7 +24,7 @@ All tokens are CSS variables: `--color-brand-50` … `--color-brand-950`, `--col
 - **Every page passes its screen name to the top bar:** `title="…"` (e.g. "Reservationsdetaljer"). Use the full header, not `compact`, so the Bruger/Afdeling line is always visible.
 - **Destructive actions always confirm first** with `ConfirmDialog` (Fortryd/Ja): e.g. Slet, Annuller, Tilbagekald link.
 - **Lock state is unknown** (the car can be locked/unlocked outside the app). Lås and Lås op are always two identical buttons; never show a "Låst"/"Låst op" status.
-- **Touch targets are at least 44×44 px.** Primary actions (Lås/Lås op) sit at the bottom of the screen, within thumb reach.
+- **Touch targets are at least 44×44 px.** Primary actions (Lås/Lås op) sit at the bottom of the screen, within thumb reach. A button drawn smaller (a 20 px round icon) gets the `tap-target-44` class: an invisible 44×44 px tap area centered on it. Keep at least 12 px between it and the next control, so the area doesn't steal that control's taps.
 - **Red means attention:** icons turn red (#b91c1c) for problems (vehicle offline, startspærre active); otherwise neutral grey or accent teal.
 - **Show data age when it may be stale:** append "kl. HH:MM" (the time of the vehicle's last report) when the vehicle is offline, and always for administrators.
 - **Use the system's components** (`components/…`); never hand-build a control the system already provides.

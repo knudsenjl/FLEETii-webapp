@@ -40,9 +40,6 @@ const EMPTY_GUEST: DropInGuest = { name: "", email: "", phone: "", address: "", 
  * create-drop-in-booking.mts. Re-entered with the same guest pre-filled on a
  * browser back-navigation from ReservationPage (that page keeps
  * `dropInGuest` on its own history state).
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function DropInGuestPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
@@ -70,7 +67,7 @@ export function DropInGuestPage() {
   };
 
   return (
-    <PageShell narrow>
+    <PageShell>
       <PageHeader title="Drop-in reservation" />
 
       <PageSection>

@@ -139,9 +139,6 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * decision 2026-09-26; the receptionist can still switch it off), Slut
  * can't be switched off (a drop-in must end — the guest's link window is
  * derived from it), and the guest rides along to AvailablePage/ConfirmPage.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function ReservationPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
@@ -627,7 +624,7 @@ export function ReservationPage() {
   }
 
   return (
-    <PageShell narrow>
+    <PageShell>
       <PageHeader title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"} />
 
           <PageSection>

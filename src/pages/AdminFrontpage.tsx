@@ -82,9 +82,6 @@ type Costumer = {
  * PageHeaderNavigateField) — since this page shows no vehicle/user list of
  * its own to click a row on, picking one there navigates straight to that
  * specific vehicle's/user's own detail page instead.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function AdminFrontpage() {
   const navigate = useNavigate();
@@ -230,7 +227,7 @@ export function AdminFrontpage() {
   };
 
   return (
-    <PageShell narrow>
+    <PageShell>
       {/*
             hideAfdeling/kundeNavigate (sysadm only): the sysadm branch of
             this page (costumer list + pendingInstallationsCount above) has
@@ -357,15 +354,15 @@ export function AdminFrontpage() {
                     <table className={TABLE_CLASSNAME}>
                       <thead className={STICKY_THEAD_CLASSNAME}>
                         <tr>
-                          <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">
+                          {/* h-11 + pr-3: the row is 44 px tall and the + sits 12 px from the edge, so the +'s 44 px tap area (tap-target-44, UI rules) fits inside this header cell instead of covering the first customer row or widening the scroll box. */}
+                          <th className="h-11 whitespace-nowrap border-b border-brand-200 py-0 pr-3 pl-2 text-left">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-sm">Kunde</span>
                               <button
                                 type="button"
                                 onClick={() => navigate("/costumer-new")}
                                 aria-label="Opret kunde"
-                                title="Opret kunde"
-                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 transition hover:bg-brand-100"
+                                className="tap-target-44 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 transition hover:bg-brand-100"
                               >
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
                                   <path d="M12 5v14" />

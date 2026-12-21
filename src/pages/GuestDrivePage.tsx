@@ -246,7 +246,7 @@ export function GuestDrivePage() {
                     markerLat={status.position?.lat ?? DENMARK_CENTER.lat}
                     markerLng={status.position?.lng ?? DENMARK_CENTER.lng}
                     showMarker={Boolean(status.position)}
-                    markerTooltip={status.plate ?? vehicleTitle}
+                    markerPopupTitle={status.plate ?? vehicleTitle}
                     className="absolute inset-0"
                     followMarker
                   />

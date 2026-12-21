@@ -95,9 +95,6 @@ type SysadmRow = {
  * can edit their own Navn/E-mail/Telefon), and the Data Filter's
  * Afdeling/Rolle/Bruger/Navn don't apply to it. The "+" in its heading
  * opens UserDetailsPage's "Opret systemadministrator" form.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21).
  */
 export function DepartmentPage() {
   const { costumerId, costumerName, afdeling, profile } = useAuth();
@@ -277,7 +274,7 @@ export function DepartmentPage() {
   const hasActiveFilter = Boolean(filterBruger || filterNavn || filterRolle || targetDepartmentId);
 
   return (
-    <PageShell minWidth0 narrow>
+    <PageShell minWidth0>
       <PageHeader
             title="Brugeradministration"
             rolleFilter={{
@@ -405,7 +402,7 @@ export function DepartmentPage() {
                             <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">
                               {(useUserIdent ? user.user_ident || user.email : user.email) ?? "—"}
                             </td>
-                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium" title={user.full_name ?? undefined}>{user.full_name ?? "—"}</td>
+                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{user.full_name ?? "—"}</td>
                             <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">{user.department_name ?? "—"}</td>
                             <td className="whitespace-nowrap px-2 py-0.5">
                               {user.deleted_at ? (
@@ -442,8 +439,7 @@ export function DepartmentPage() {
                   type="button"
                   onClick={() => navigate("/user-details", { state: { createSysadm: true } })}
                   aria-label="Opret systemadministrator"
-                  title="Opret systemadministrator"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 transition hover:bg-brand-100"
+                  className="tap-target-44 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 transition hover:bg-brand-100"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
                     <path d="M12 5v14" />
@@ -508,7 +504,7 @@ export function DepartmentPage() {
                               {sysadm.deleted_at && <BlockedBadge />}
                             </span>
                           </td>
-                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium" title={sysadm.full_name ?? undefined}>{sysadm.full_name ?? "—"}</td>
+                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{sysadm.full_name ?? "—"}</td>
                           <td className="whitespace-nowrap px-2 py-0.5">{sysadm.phone ?? "—"}</td>
                         </tr>
                         );

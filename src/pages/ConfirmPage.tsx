@@ -60,9 +60,6 @@ type ReservationVehicle = {
  * doesn't insert the booking itself — create-drop-in-booking.mts does the
  * booking (still under this admin's own RLS), the guest row and the guest's
  * email in one call. Lands on the new booking's details page afterwards.
- *
- * Always mobile-first, as on an iPhone, on every screen size (PageShell
- * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function ConfirmPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
@@ -288,7 +285,7 @@ export function ConfirmPage() {
   ];
 
   return (
-    <PageShell narrow>
+    <PageShell>
       <PageHeader title={editingBookingId ? "Bekræft ændring" : "Bekræft reservation"} />
 
           <PageSection>
