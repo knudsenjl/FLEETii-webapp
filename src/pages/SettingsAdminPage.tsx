@@ -241,7 +241,7 @@ export function SettingsAdminPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Afdelingens indstillinger" />
 
           <PageSection className="gap-4 overflow-y-auto">
             {/* Afdelingsoplysninger — same rounded-2xl/bg-white + header-bar

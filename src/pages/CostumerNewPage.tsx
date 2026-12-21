@@ -262,7 +262,7 @@ export function CostumerNewPage() {
   return (
     <>
       <PageShell>
-          <PageHeader />
+          <PageHeader title="Opret kunde" />
 
           <PageSection className="gap-4 overflow-y-auto">
             <SectionHeading>

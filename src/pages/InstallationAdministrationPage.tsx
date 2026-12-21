@@ -134,7 +134,7 @@ export function InstallationAdministrationPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Administration af installationer" />
 
           <PageSection className="gap-4 overflow-y-auto">
             <SectionHeading>Bestilte installationer</SectionHeading>

@@ -266,7 +266,7 @@ export function BookingPage() {
           {...fadeInUp}
           className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col px-4 pt-4"
         >
-          <PageHeader compact />
+          <PageHeader compact title="Din reservation" />
           <SectionHeading className="shrink-0 pb-1">Reservation i {scopeName}</SectionHeading>
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-2">
             <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
@@ -302,7 +302,7 @@ export function BookingPage() {
         {...fadeInUp}
         className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col px-4 pt-4"
       >
-        <PageHeader compact />
+        <PageHeader compact title="Din reservation" />
         <SectionHeading className="shrink-0 pb-1">Reservation i {scopeName}</SectionHeading>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pb-4">

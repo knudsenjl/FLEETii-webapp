@@ -1,0 +1,135 @@
+{
+  "pkg": "fleetii-webapp",
+  "globalName": "FLEETii",
+  "shape": "package",
+  "entry": ".design-sync/entry.ts",
+  "buildCmd": "npx vite build && npx tsc -p .design-sync/tsconfig.dts.json && node .design-sync/build-css.mjs",
+  "tsconfig": "tsconfig.app.json",
+  "cssEntry": ".ds-sync/app-css/fleetii-app.css",
+  "componentSrcMap": {
+    "BlockedBadge": "src/components/BlockedBadge.tsx",
+    "Button": "src/components/Button.tsx",
+    "ButtonRow": "src/components/ButtonRow.tsx",
+    "CarGlyph": "src/components/CarGlyph.tsx",
+    "ConfirmDialog": "src/components/ConfirmDialog.tsx",
+    "CountBadge": "src/components/CountBadge.tsx",
+    "DashboardTile": "src/components/DashboardTile.tsx",
+    "EyeGlyph": "src/components/EyeGlyph.tsx",
+    "FieldInfoButton": "src/components/FieldInfoButton.tsx",
+    "FieldList": "src/components/FieldList.tsx",
+    "FieldRow": "src/components/FieldRow.tsx",
+    "FleetiiLogoView": "src/components/FleetiiLogoView.tsx",
+    "HeadlightIcon": "src/components/HeadlightIcon.tsx",
+    "HornIcon": "src/components/HornIcon.tsx",
+    "InfoCard": "src/components/InfoCard.tsx",
+    "InlinePopup": "src/components/InlinePopup.tsx",
+    "LeafletMap": "src/components/LeafletMap.tsx",
+    "MapOverlayMessage": "src/components/MapOverlayMessage.tsx",
+    "Modal": "src/components/Modal.tsx",
+    "PadlockGlyph": "src/components/PadlockGlyph.tsx",
+    "PageHeaderView": "src/components/PageHeaderView.tsx",
+    "PageLoading": "src/components/PageLoading.tsx",
+    "PageSection": "src/components/PageSection.tsx",
+    "PageSectionBody": "src/components/PageSectionBody.tsx",
+    "PageShell": "src/components/PageShell.tsx",
+    "RequiredFieldRow": "src/components/RequiredFieldRow.tsx",
+    "RequiredMark": "src/components/RequiredMark.tsx",
+    "SectionHeading": "src/components/SectionHeading.tsx",
+    "SettingsSectionHeading": "src/components/SettingsSectionHeading.tsx",
+    "TableMessageRow": "src/components/TableMessageRow.tsx",
+    "TimeSelect": "src/components/TimeSelect.tsx",
+    "TypingHeader": "src/components/TypingHeader.tsx",
+    "VehicleHealthIndicator": "src/components/VehicleHealthIndicator.tsx",
+    "VehicleLockControlsRow": "src/components/VehicleLockControlsRow.tsx",
+    "VehicleLockToggle": "src/components/VehicleLockToggle.tsx",
+    "VehicleMapCard": "src/components/VehicleMapCard.tsx"
+  },
+  "extraFonts": [
+    ".ds-sync/app-css/inter.css"
+  ],
+  "overrides": {
+    "ButtonRow": {
+      "cardMode": "column"
+    },
+    "FieldInfoButton": {
+      "cardMode": "column"
+    },
+    "FieldRow": {
+      "cardMode": "column"
+    },
+    "InfoCard": {
+      "cardMode": "column"
+    },
+    "LeafletMap": {
+      "cardMode": "column"
+    },
+    "PageSection": {
+      "cardMode": "column"
+    },
+    "RequiredFieldRow": {
+      "cardMode": "column"
+    },
+    "SectionHeading": {
+      "cardMode": "column"
+    },
+    "TableMessageRow": {
+      "cardMode": "column"
+    },
+    "VehicleLockControlsRow": {
+      "cardMode": "column"
+    },
+    "VehicleMapCard": {
+      "cardMode": "column"
+    },
+    "ConfirmDialog": {
+      "cardMode": "single",
+      "primaryStory": "DeleteVehicle"
+    },
+    "Modal": {
+      "cardMode": "single",
+      "primaryStory": "ForbiddenNotice"
+    },
+    "PageHeaderView": {
+      "cardMode": "column"
+    }
+  },
+  "docsMap": {
+    "Button": ".design-sync/groups/Actions.md",
+    "ButtonRow": ".design-sync/groups/Actions.md",
+    "DashboardTile": ".design-sync/groups/Actions.md",
+    "FieldRow": ".design-sync/groups/Forms.md",
+    "FieldList": ".design-sync/groups/Forms.md",
+    "RequiredFieldRow": ".design-sync/groups/Forms.md",
+    "RequiredMark": ".design-sync/groups/Forms.md",
+    "FieldInfoButton": ".design-sync/groups/Forms.md",
+    "TimeSelect": ".design-sync/groups/Forms.md",
+    "BlockedBadge": ".design-sync/groups/Feedback.md",
+    "CountBadge": ".design-sync/groups/Feedback.md",
+    "InlinePopup": ".design-sync/groups/Feedback.md",
+    "InfoCard": ".design-sync/groups/Feedback.md",
+    "TableMessageRow": ".design-sync/groups/Feedback.md",
+    "PageLoading": ".design-sync/groups/Feedback.md",
+    "VehicleHealthIndicator": ".design-sync/groups/Feedback.md",
+    "MapOverlayMessage": ".design-sync/groups/Feedback.md",
+    "Modal": ".design-sync/groups/Overlays.md",
+    "ConfirmDialog": ".design-sync/groups/Overlays.md",
+    "PageShell": ".design-sync/groups/Layout.md",
+    "PageSection": ".design-sync/groups/Layout.md",
+    "PageSectionBody": ".design-sync/groups/Layout.md",
+    "SectionHeading": ".design-sync/groups/Layout.md",
+    "SettingsSectionHeading": ".design-sync/groups/Layout.md",
+    "TypingHeader": ".design-sync/groups/Layout.md",
+    "VehicleLockToggle": ".design-sync/groups/Vehicle.md",
+    "VehicleLockControlsRow": ".design-sync/groups/Vehicle.md",
+    "LeafletMap": ".design-sync/groups/Vehicle.md",
+    "VehicleMapCard": ".design-sync/groups/Vehicle.md",
+    "CarGlyph": ".design-sync/groups/Icons.md",
+    "EyeGlyph": ".design-sync/groups/Icons.md",
+    "HeadlightIcon": ".design-sync/groups/Icons.md",
+    "HornIcon": ".design-sync/groups/Icons.md",
+    "PadlockGlyph": ".design-sync/groups/Icons.md",
+    "PageHeaderView": ".design-sync/groups/Layout.md",
+    "FleetiiLogoView": ".design-sync/groups/Layout.md"
+  },
+  "readmeHeader": ".design-sync/conventions.md"
+}

@@ -100,6 +100,7 @@ export function CostumerAdministrationPage() {
   return (
     <PageShell>
       <PageHeader
+            title="Kundeadministration"
             kundeNavigate={{ onSelect: (id) => navigate(`/costumer-details/${id}`) }}
             afdelingNavigate={{
               onSelect: (department) =>

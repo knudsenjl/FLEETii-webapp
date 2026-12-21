@@ -263,6 +263,7 @@ export function FleetManagementPage() {
             className="flex min-h-0 flex-1 flex-col"
           >
             <PageHeader
+              title="Kort over flåden"
               koretoejFilter={{
                 label: "Køretøj",
                 value: filterPlate,

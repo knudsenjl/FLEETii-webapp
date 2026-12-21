@@ -247,7 +247,7 @@ export function NewVehiclePage() {
   return (
     <>
       <PageShell>
-          <PageHeader />
+          <PageHeader title="Opret køretøj" />
 
           <PageSection>
             <PageSectionBody>

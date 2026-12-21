@@ -42,3 +42,10 @@ Getting Started with Claude and VSCode _ by Jeff P _ May, 2026 _ Medium.pdf
 # project is npm-only (package-lock.json); it just showed up modified after
 # every local run.
 deno.lock
+
+# design-sync scratch/build output
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules

@@ -70,6 +70,10 @@ type LeafletMapProps = {
   /** Whether to render a marker at lat/lng at all (false shows just the tiles, e.g. when no GPS fix exists). */
   showMarker?: boolean;
   markerTooltip?: string;
+  /** Tap-to-open pop-up on the primary marker instead of a hover tooltip (touch-first UI rule: no hover): a tap on the marker opens a small card with this title; a second tap on the marker, a tap anywhere outside it, or Escape closes it. When set, a marker tap opens the pop-up rather than calling onMarkerClick; onMarkerClick is then reached through the pop-up's markerPopupActionLabel button instead (if both are given). */
+  markerPopupTitle?: string;
+  /** Label of the button inside the marker pop-up that calls onMarkerClick (e.g. "Vis køretøj"). Omitted: the pop-up shows only its title. */
+  markerPopupActionLabel?: string;
   /** Called when the primary marker is clicked; the marker just isn't clickable if omitted. */
   onMarkerClick?: () => void;
   /** Groups extraMarkers (and the primary marker) into a Leaflet marker cluster instead of showing them individually. */
@@ -102,6 +106,8 @@ export function LeafletMap({
   extraMarkers = [],
   showMarker = true,
   markerTooltip,
+  markerPopupTitle,
+  markerPopupActionLabel,
   onMarkerClick,
   cluster = false,
   permanentTooltips = false,
@@ -259,7 +265,41 @@ export function LeafletMap({
         });
         if (permanentTooltips) marker.getTooltip()?.on("click", handleClick);
       }
-      marker.on("click", handleClick);
+      if (markerPopupTitle) {
+        // Leaflet's own popup already toggles on a second tap on the marker
+        // and closes on a tap on the map; the document listeners added while
+        // it is open also close it on a tap outside the map and on Escape.
+        const content = L.DomUtil.create("div", "flex flex-col items-start gap-1");
+        const title = L.DomUtil.create("div", "text-[13px] font-semibold text-brand-900", content);
+        title.textContent = markerPopupTitle;
+        if (markerPopupActionLabel && onMarkerClickRef.current) {
+          const action = L.DomUtil.create("button", "min-h-11 text-[13px] font-medium text-accent-600", content);
+          action.type = "button";
+          action.textContent = markerPopupActionLabel;
+          L.DomEvent.on(action, "click", (event) => {
+            L.DomEvent.stop(event);
+            map.closePopup();
+            handleClick();
+          });
+        }
+        marker.bindPopup(content, { closeButton: false, autoPan: false, offset: showMarkerIcon ? [0, -24] : [0, -4] });
+        const closeOnOutsideTap = (event: PointerEvent) => {
+          if (!containerRef.current?.contains(event.target as Node)) map.closePopup();
+        };
+        const closeOnEscape = (event: KeyboardEvent) => {
+          if (event.key === "Escape") map.closePopup();
+        };
+        marker.on("popupopen", () => {
+          document.addEventListener("pointerdown", closeOnOutsideTap);
+          document.addEventListener("keydown", closeOnEscape);
+        });
+        marker.on("popupclose", () => {
+          document.removeEventListener("pointerdown", closeOnOutsideTap);
+          document.removeEventListener("keydown", closeOnEscape);
+        });
+      } else {
+        marker.on("click", handleClick);
+      }
 
       // "Recenter" control, stacked directly below Leaflet's own zoom
       // buttons (same "topleft" corner, added after the map's own default
@@ -450,6 +490,8 @@ export function LeafletMap({
     zoom,
     showMarker,
     markerTooltip,
+    markerPopupTitle,
+    markerPopupActionLabel,
     cluster,
     permanentTooltips,
     showMarkerIcon,

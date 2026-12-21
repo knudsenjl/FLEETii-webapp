@@ -132,6 +132,53 @@ export function formatDanishLongDateTime(iso: string): string {
   return `${weekday} ${day}. ${DANISH_MONTHS[month - 1]} ${year} kl. ${time}`;
 }
 
+const DANISH_WEEKDAYS_SHORT = ["søn.", "man.", "tirs.", "ons.", "tors.", "fre.", "lør."];
+const DANISH_MONTHS_SHORT = ["jan.", "feb.", "mar.", "apr.", "maj", "jun.", "jul.", "aug.", "sep.", "okt.", "nov.", "dec."];
+
+/** The Danish calendar day of an instant as numbers, plus its weekday index (0 = søndag). */
+function danishDayNumbers(iso: string): { year: number; month: number; day: number; weekday: number } {
+  const [year, month, day] = danishDayKey(iso).split("-").map(Number);
+  return { year, month, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+}
+
+/** A short Danish day label — "fre. 19. dec." — for the day pill on BookingDetailsPage's time card. */
+export function formatDanishShortDay(iso: string): string {
+  const { month, day, weekday } = danishDayNumbers(iso);
+  return `${DANISH_WEEKDAYS_SHORT[weekday]} ${day}. ${DANISH_MONTHS_SHORT[month - 1]}`;
+}
+
+/** A Danish day written out without the year — "fredag 19. december" — for running text. */
+export function formatDanishWeekdayDate(iso: string): string {
+  const { month, day, weekday } = danishDayNumbers(iso);
+  return `${DANISH_WEEKDAYS[weekday]} ${day}. ${DANISH_MONTHS[month - 1]}`;
+}
+
+/** Whole Danish calendar days from fromIso's day to toIso's day (0 = same day, 1 = the next day, negative = before). */
+export function danishDaysBetween(fromIso: string, toIso: string): number {
+  const a = danishDayNumbers(fromIso);
+  const b = danishDayNumbers(toIso);
+  return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000);
+}
+
+/** A time of day in Danish time, with "kl." — "kl. 14:05" when it is on the same Danish day as nowIso, otherwise "18. dec. kl. 14:05" so an old reading isn't mistaken for today's. */
+export function formatDanishClock(iso: string, nowIso: string): string {
+  const { time } = utcToDanishParts(iso);
+  if (danishDayKey(iso) === danishDayKey(nowIso)) return `kl. ${time}`;
+  const { month, day } = danishDayNumbers(iso);
+  return `${day}. ${DANISH_MONTHS_SHORT[month - 1]} kl. ${time}`;
+}
+
+/** A length of time in Danish, rounded down to whole minutes — "45 min", "3 t 20 min", "2 dage 3 t" (a day count drops the minutes). Negative input counts as 0. */
+export function formatDanishDuration(ms: number): string {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return hours > 0 ? `${days} ${days === 1 ? "dag" : "dage"} ${hours} t` : `${days} ${days === 1 ? "dag" : "dage"}`;
+  if (hours > 0) return minutes > 0 ? `${hours} t ${minutes} min` : `${hours} t`;
+  return `${minutes} min`;
+}
+
 /** A UTC ISO timestamp shown as short Danish "dd/mm HH:mm" (no year) — for compact summaries (AvailablePage/ConfirmPage), which used to format this themselves. */
 export function formatDanishDateTimeShort(iso: string): string {
   const { date, time } = utcToDanishParts(iso);

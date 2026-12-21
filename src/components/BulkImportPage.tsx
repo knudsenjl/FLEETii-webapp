@@ -133,7 +133,7 @@ export function BulkImportPage({
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title={pageTitle} />
 
           <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 sm:p-6">
             <SectionHeading>{pageTitle}</SectionHeading>

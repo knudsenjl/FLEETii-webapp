@@ -490,7 +490,7 @@ export function HandleVehiclePage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Rediger køretøj" />
 
           <PageSection>
             <PageSectionBody>

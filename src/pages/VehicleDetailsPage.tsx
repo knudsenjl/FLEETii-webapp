@@ -549,7 +549,7 @@ export function VehicleDetailsPage() {
   return (
     <>
       <PageShell>
-          <PageHeader />
+          <PageHeader title="Køretøjsdetaljer" />
 
           <PageSection>
             <PageSectionBody>

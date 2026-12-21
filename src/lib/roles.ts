@@ -50,3 +50,10 @@ export function bookingsListPathForRole(role?: string | null): string {
   if (isReceptionist(role)) return "/reception";
   return "/bookings";
 }
+
+/** Renders a role string as the Danish label shown in page headers ("Sysadm" / "Receptionist" / "Administrator" / "Bruger"). Any other value (including null/undefined) is treated as a regular user. Lives here (not in AuthContext.tsx, which re-exports it) so presentational components like PageHeaderView can use it without loading the Supabase client. */
+export function formatRoleLabel(role?: string | null): string {
+  if (isSysadm(role)) return "Sysadm";
+  if (isReceptionist(role)) return "Receptionist";
+  return isDepartmentAdmin(role) ? "Administrator" : "Bruger";
+}

@@ -1,35 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { DropInGuestPanel } from "../components/DropInGuestPanel";
 import { Button } from "../components/Button";
-import { FieldRow } from "../components/FieldRow";
-import { FieldList } from "../components/FieldList";
 import { PageLoading } from "../components/PageLoading";
 import { PageShell } from "../components/PageShell";
-import { PageSectionBody } from "../components/PageSectionBody";
-import { VehicleMapCard } from "../components/VehicleMapCard";
-import { VehicleLockControlsRow } from "../components/VehicleLockControlsRow";
+import { LeafletMap } from "../components/LeafletMap";
+import { MapOverlayMessage } from "../components/MapOverlayMessage";
+import { VehicleLockButtons } from "../components/VehicleLockButtons";
 import { BlockedBadge } from "../components/BlockedBadge";
-import { PageSection } from "../components/PageSection";
-import { SectionHeading } from "../components/SectionHeading";
+import { BookingTimeCard } from "../components/BookingTimeCard";
+import { VehicleValueTile } from "../components/VehicleValueTile";
+import { IconPopupButton } from "../components/IconPopupButton";
+import { LiveSwitch } from "../components/LiveSwitch";
+import { PadlockGlyph } from "../components/PadlockGlyph";
+import {
+  BatteryIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FuelIcon,
+  ShieldCheckIcon,
+  WifiIcon,
+  WifiOffIcon,
+} from "../components/LineIcons";
 import { bookingsListPathForRole, isAnyAdmin, isReceptionist as isReceptionistRole } from "../lib/roles";
 import { use2hireGPS, use2hireVehicle, useRefreshVehicles, useSetLiveTracking } from "../contexts/VehicleContext";
 import {
   BOOKING_ID_COLUMN,
   BOOKINGS_SELECT_COLUMNS,
-  formatBookingPeriod,
   formatKilometerstand,
   formatVehicleIdentLabel,
-  formatVehicleLabel,
   isMapVisible,
   mapBookingRow,
   resolveVehicleGpsPosition,
-  shortSignalTimestamp,
   bookingUserLabel,
   type BookingRow,
 } from "../lib/bookings";
-import { nowUtcIso } from "../lib/time";
+import { bookingPhase, bookingTimeCardModel } from "../lib/bookingTimeCard";
+import { formatDanishClock, formatDanishWeekdayDate, utcToDanishParts } from "../lib/time";
+import { useNow } from "../hooks/useNow";
+import { useIsDesktop } from "../hooks/useMediaQuery";
+import { useDropInGuest } from "../hooks/useDropInGuest";
 import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useBookingLifecycle, type LifecycleBooking } from "../hooks/useBookingLifecycle";
@@ -51,32 +62,41 @@ type BookingDetails = LifecycleBooking & {
 const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
 
 /**
- * Reservation detail view ("/booking-details/:bookingId"): the booking's
- * period/usage, the vehicle's current fuel/mileage/status (looked up live
- * from VehicleContext by vehicleId, not stored on the booking itself), a map
- * of its last known position — for a regular user, only shown from 15
- * minutes before the booking's start to 15 minutes after its end (see
- * isMapVisible; outside that window it's not rendered at all), but always
- * shown to admin/sysadm regardless of that window — a "Slet
- * reservation" cancel flow,
- * an "Afslut reservation" flow (enabled only within the booking's own
- * period — locks the vehicle and shortens the booking to end now, without
- * deleting it), and a "Rediger reservation" flow that re-enters
- * ReservationPage/AvailablePage/ConfirmPage pre-filled with this booking's
- * data, updating it on confirm instead of creating a new one. Normally
- * reached with the
- * booking pre-filled via router state (BookingsPage/AllBookingsPage), which
- * skips a round-trip; a direct URL/refresh/bookmark (no router state) falls
- * back to fetching it by the :bookingId route param instead, redirecting to
- * the viewer's bookings list ("/allbookings" for admin/sysadm, "/bookings"
- * for a user) if it can't be found (deleted, or an invalid id).
+ * Reservation detail view ("/booking-details/:bookingId"), built to the
+ * redesign spec in doc/reservationsdetaljer.md.
  *
- * Shares its underlying booking actions (cancel/finish/edit/Blink/Horn/etc.)
- * with BookingPage.tsx (role "user"'s equivalent landing page) via
- * useBookingLifecycle — the two pages' layouts deliberately stay separate
- * (this one keeps the original table layout, plus admin-only Bruger/
- * Kilometerstand rows and a department lookup BookingPage has no need for),
- * only the handlers themselves are shared.
+ * Phone (every role, and admins below 768 px): the page title bar; a 200 px
+ * map area; then a white panel overlapping the map by 24 px with a
+ * scrolling content area and a footer pinned to the bottom (hidden when it
+ * has nothing to show).
+ * - Content: title row (plate + online icon; make/model/km + startspærre
+ *   icon; both icons open a tap pop-up), the time card (purpose, day pill,
+ *   start/progress/end), two value tiles (Drivmiddel, Batteri), then the
+ *   Bruger row (admins, normal booking) or the Gæst panel (staff, drop-in).
+ * - Footer: Send link igen / Tilbagekald link (staff, drop-in, while the
+ *   link works), Rediger · Afslut · Slet, an offline hint, Lås / Lås op.
+ * Admin desktop (768 px and wider): the map and the panel side by side, two
+ *   wrapping columns, with the same content and the buttons at the bottom.
+ *
+ * Roles and states (§2, §4):
+ * - A regular user and a receptionist see the map only from 15 minutes
+ *   before start to 15 minutes after end (isMapVisible); otherwise a
+ *   placeholder says when it starts, or that it has ended. Admins always see
+ *   the map, with a Live switch, and data ages ("kl. HH:MM") on every value.
+ * - Before start (non-admin): Lås/Lås op greyed out. After end: no Afslut,
+ *   no Lås/Lås op and no Rediger/Slet, except admins keep Lås/Lås op and
+ *   Rediger/Slet.
+ * - Offline (vehicle not online): red online icon, greyed map, data ages on
+ *   every value, and Lås/Lås op greyed out with a hint, for every role.
+ * - Startspærre and the 12 V battery aren't delivered by 2hire yet: they
+ *   show neutral placeholders.
+ *
+ * Normally reached with the booking pre-filled via router state
+ * (BookingsPage/AllBookingsPage/ReceptionPage), which skips a round-trip; a
+ * direct URL/refresh/bookmark falls back to fetching it by the :bookingId
+ * route param, redirecting to the viewer's bookings list if it can't be
+ * found. Booking actions (cancel, finish, edit, lock) are shared with
+ * BookingPage.tsx via useBookingLifecycle.
  */
 export function BookingDetailsPage() {
   const navigate = useNavigate();
@@ -126,12 +146,16 @@ export function BookingDetailsPage() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [booking?.vehicle, Boolean(position)],
   );
+  /** The current time, ticking every 30 s, so the time card and the before/active/ended state move on by themselves. */
+  const nowIso = useNow();
+  /** Admins on a 768 px+ screen get the two-column desktop layout (doc/reservationsdetaljer.md §2). */
+  const isDesktop = useIsDesktop();
   const isAdmin = isAnyAdmin(profile?.role);
   /** The "receptionist" role (drop-in reservations only) sees only drop-in bookings here — anything else redirects to their list (see the effect below). On a drop-in booking they get the staff parts of this page: the Bruger row, the Gæst panel and Rediger/Slet. Lås/Lås op follows the guest's own window, not the admin override (set-vehicle-lock.mts checks the same). */
   const isReceptionist = isReceptionistRole(profile?.role);
   const isDropInStaff = isAdmin || (isReceptionist && Boolean(booking?.isGuest));
   /** admin/sysadm always see the map, regardless of the booking's own start/end window — only a regular user's own map is time-gated (see isMapVisible below) to the 15-minutes-before-start through 15-minutes-after-end window. */
-  const mapVisible = isAdmin || (booking ? isMapVisible(nowUtcIso(), { start: booking.startIso, end: booking.endIso }) : false);
+  const mapVisible = isAdmin || (booking ? isMapVisible(nowIso, { start: booking.startIso, end: booking.endIso }) : false);
   /** Restores the map's pan/zoom across a browser refresh — see this hook's own doc comment for why that otherwise silently resets. Scoped to this booking's vehicle so refreshing on a different booking's page never shows a stale, unrelated vehicle's last-saved view. */
   const { savedView: savedMapView, onViewChange: handleMapViewChange } = useMapViewSnapshot(`booking-details-map:${booking?.vehicle ?? ""}`);
   /** Admin-only "Live" toggle on the map (see LeafletMap's liveToggle prop) — same push-based Realtime mechanism as FleetManagementPage.tsx's own Live toggle (see VehicleContext.tsx's useSetLiveTracking), just for this one vehicle: `position` above already re-derives live from gpsPositions on every render, so turning the shared broadcast listener on is all this page needs to do. Persisted across a genuine refresh via useReloadPersistedBoolean, same as FleetManagementPage's own liveEnabled — scoped to this booking's vehicle so refreshing on a different booking's page never inherits a stale on/off state. Defaults to ON when the vehicle is already mid-trip (2hire's live trip_detected signal, read from `liveVehicle` above rather than waiting on the `twoHireVehicle` destructured below since this hook call needs the value at mount, before that exists) — same reasoning as VehicleDetailsPage.tsx's identical default. Only evaluated once per mount (useState initializer), same caveat as there. */
@@ -140,7 +164,9 @@ export function BookingDetailsPage() {
     liveVehicle?.tripDetected === "TRUE",
   );
   const setLiveTracking = useSetLiveTracking();
+  /** Reverse-geocoded address of the vehicle's position, shown as a line at the bottom of the map area — see lib/geocode.ts's useReverseGeocode. Suppressed while Live is on: a driving vehicle's position changes on every broadcast tick, which would fire a lookup just as often; one fresh lookup fires automatically once Live turns off again. */
   const refreshVehicles = useRefreshVehicles();
+  const { address, addressLoading } = useReverseGeocode(booking?.vehicle, position, mapVisible && !liveEnabled);
   /** Forces a fresh fleet refetch every time this page is opened (or :bookingId changes without a remount) — VehicleContext's allVehicles/gpsPositions are otherwise only fetched once per login session by default (see useRefreshVehicles' own doc comment in VehicleContext.tsx), so twoHireVehicle's fields below (Kilometerstand/Drivmiddelniveau, and the Live-toggle default above) could otherwise stay stale for the rest of the session. Same fix as VehicleDetailsPage.tsx's identical mount effect. */
   useEffect(() => {
     void refreshVehicles();
@@ -160,8 +186,6 @@ export function BookingDetailsPage() {
     }
     prevTripDetectedRef.current = current;
   }, [liveVehicle?.tripDetected, liveEnabled, setLiveEnabled]);
-  /** Reverse-geocoded address of the map position below, shown in the row underneath it — see lib/geocode.ts's useReverseGeocode. Not admin-gated, unlike VehicleDetailsPage's own use of this hook: the map itself is shown to a regular user for their own booking, so the address is too. Suppressed entirely while Live is on (`!liveEnabled`) — see VehicleDetailsPage.tsx's identical change for why: a driving vehicle's position changes on every broadcast tick, which was firing a fresh reverse-geocode request just as often. useReverseGeocode's own `enabled` semantics already do exactly what's wanted for free: address clears to null the instant Live turns on, and one fresh lookup fires automatically the instant Live turns back off (manually, or via the auto-stop-when-parked effect above) for wherever the vehicle actually ended up. */
-  const { address, addressLoading } = useReverseGeocode(booking?.vehicle, position, mapVisible && !liveEnabled);
 
   const {
     twoHireVehicle,
@@ -174,8 +198,9 @@ export function BookingDetailsPage() {
     isFinishing,
     showFinishConfirm,
     setShowFinishConfirm,
+    canFinishBooking,
+    handleFinishBooking,
     error,
-    vehicleLocked,
     lockEnabled,
     unlockEnabled,
     lockStateLoading,
@@ -183,15 +208,9 @@ export function BookingDetailsPage() {
     lockError,
     lockConfirmationKey,
     triggerLockConfirmation,
-    isLocating,
-    locateError,
-    canFinishBooking,
     goToVehicleDetails,
     goToEditBooking,
     handleCancelBooking,
-    handleFinishBooking,
-    handleLocate,
-    handleHonk,
   } = useBookingLifecycle(booking, {
     // admin/sysadm always get both Lås/Lås op buttons enabled,
     // regardless of the booking's own window — unlike BookingPage.tsx
@@ -201,47 +220,25 @@ export function BookingDetailsPage() {
     userId: profile?.user_id,
     afdelingId: booking?.departmentId ?? null,
   });
-  /** "Slet reservation" is always shown for role=admin (and a receptionist on a drop-in booking); for role=user, only when Tillad_slet_reservation is true for this department. */
-  const canShowDeleteButton = isDropInStaff || (!isReceptionist && userMayDeleteBooking);
-  /** "Rediger reservation" is always shown for role=admin (and a receptionist on a drop-in booking); for role=user, only when Tillad_rediger_reservation is true for this department. */
-  const canShowEditButton = isDropInStaff || (!isReceptionist && userMayEditBooking);
-
-  /** "Kunde/afdeling:" row's data — this booking's own department (booking.departmentId) plus its costumer's name, fetched fresh rather than trusted from router state (unlike ConfirmPage, which resolves it once at booking-creation time and passes it straight through — a booking viewed here may be old, or reached by direct fetch-by-id, with no such state at all). departments'/costumers' SELECT RLS is unrestricted for any authenticated user, same as PageHeader's own "Data Filter" list. */
-  const [departmentInfo, setDepartmentInfo] = useState<{ name: string; costumerName: string | null } | null>(null);
-  useEffect(() => {
-    if (!booking?.departmentId) {
-      setDepartmentInfo(null);
-      return;
-    }
-
-    let cancelled = false;
-    void supabase
-      .from("departments")
-      .select("name, costumers(name)")
-      .eq("department_id", booking.departmentId)
-      .maybeSingle<{ name: string; costumers: { name: string } | null }>()
-      .then(({ data }) => {
-        if (cancelled) return;
-        setDepartmentInfo(data ? { name: data.name, costumerName: data.costumers?.name ?? null } : null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [booking?.departmentId]);
-  /** "Kunde/afdeling:" row's display text — "Kunde / Afdeling" (space-slash-space), same format as ConfirmPage's own read-only summary row and PageHeader's "Data Filter" dropdown. */
-  const departmentLabel = departmentInfo
-    ? departmentInfo.costumerName
-      ? `${departmentInfo.costumerName} / ${departmentInfo.name}`
-      : departmentInfo.name
-    : "—";
-  /** "Køretøj:" row's identifying text — "{ident} / {plate}: {brand} {model}" (see formatVehicleIdentLabel) when useVehicleIdent and vehicle_ident are both set, else just "{plate}: {brand} {model}". Falls back to formatVehicleLabel's own plate (which is itself ident-or-plate, ungated) while vehicle_profiles hasn't loaded yet, so the row doesn't flash blank. */
-  const vehicleLabel =
-    booking && vehicleIdentInfo && twoHireVehicle
-      ? `${formatVehicleIdentLabel(vehicleIdentInfo.vehicleIdent, vehicleIdentInfo.numberPlate, useVehicleIdent)}: ${twoHireVehicle.brand} ${twoHireVehicle.model}`
-      : booking
-        ? formatVehicleLabel(booking.vehicle, vehicles)
-        : "";
+  /** Where the booking is in time right now: before start, running, or ended (an open-ended booking never ends). */
+  const phase = booking ? bookingPhase(booking.startIso, booking.endIso, nowIso) : "before";
+  /** Rediger/Slet (doc/reservationsdetaljer.md §2): admins always; a receptionist on a drop-in booking until it ends; a regular user only when the department allows it (Tillad_rediger_reservation / Tillad_slet_reservation), and never after end. */
+  const canShowDeleteButton = isAdmin || (phase !== "ended" && (isDropInStaff || (!isReceptionist && userMayDeleteBooking)));
+  const canShowEditButton = isAdmin || (phase !== "ended" && (isDropInStaff || (!isReceptionist && userMayEditBooking)));
+  /** Which lock command is in flight ("Låser…"/"Låser op…" on that button; both ignore taps meanwhile). */
+  const [lockBusy, setLockBusy] = useState<"lock" | "unlock" | null>(null);
+  /** Sends Lås (true) or Lås op (false) and shows the confirmation pop-up on success; a failure shows lockError in the footer. */
+  const sendLock = async (nextLocked: boolean) => {
+    setLockBusy(nextLocked ? "lock" : "unlock");
+    const success = await setLock(nextLocked);
+    setLockBusy(null);
+    if (success) triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
+  };
+  /** The drop-in guest (staff only), for the Gæst panel and the Send link igen / Tilbagekald link buttons. */
+  const dropIn = useDropInGuest(booking?.id ?? "", booking?.endIso ?? null, Boolean(booking && isDropInStaff && booking.isGuest));
+  /** Which icon pop-up is open (only one at a time, §3). */
+  const [openPopup, setOpenPopup] = useState<"online" | "startspaerre" | null>(null);
+  const closePopup = useCallback(() => setOpenPopup(null), []);
 
   /** Fetch-by-id fallback for a direct URL/refresh/bookmark (no router state) — skipped entirely when stateBooking is already present, since that's the common, cheaper path. */
   useEffect(() => {
@@ -279,190 +276,252 @@ export function BookingDetailsPage() {
     ) : null;
   }
 
+  const timeCard = bookingTimeCardModel(booking.startIso, booking.endIso, nowIso);
+  /** Offline = the vehicle's last online signal says it isn't (no signal at all counts as offline, as on the fleet pages). Unknown, so not offline, until the vehicle data has loaded. */
+  const offline = twoHireVehicle?.online === "FALSE";
+  /** Data ages ("kl. HH:MM") go on every value for admins, and for everyone while the vehicle is offline (UI rules). */
+  const showTimes = isAdmin || offline;
+  /** A signal time as "kl. HH:MM" ("7. sep. kl. HH:MM" when it isn't today), or null when unknown. */
+  const clock = (iso: string | null | undefined) => (iso ? formatDanishClock(iso, nowIso) : null);
+
+  /** Title row line 1: Køretøj-ID / Nummerplade when the department uses Køretøj-ID, else the plate. */
+  const plate = vehicleIdentInfo
+    ? formatVehicleIdentLabel(vehicleIdentInfo.vehicleIdent, vehicleIdentInfo.numberPlate, useVehicleIdent)
+    : (twoHireVehicle?.plate ?? "—");
+  /** Title row line 2: "{make model} · {km}", plus the mileage's own time when data ages are shown. */
+  const subtitle = [
+    twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}`.trim() : "",
+    twoHireVehicle?.distanceCovered ? formatKilometerstand(twoHireVehicle.distanceCovered) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const subtitleTime = showTimes ? clock(twoHireVehicle?.distanceCoveredUpdatedAtIso) : null;
+  const offlineSince = clock(twoHireVehicle?.onlineFalseSinceIso ?? twoHireVehicle?.onlineUpdatedAtIso);
+  const onlineMessage = offline
+    ? offlineSince
+      ? `Køretøjet offline siden ${offlineSince}`
+      : "Køretøjet er offline"
+    : twoHireVehicle
+      ? `Online · opdateret ${clock(twoHireVehicle.onlineUpdatedAtIso) ?? "—"}`
+      : "Henter forbindelsesstatus…";
+  /** Drivmiddel tile: "El · 82 %". */
+  const fuelValue =
+    [vehicleIdentInfo?.drivmiddel, twoHireVehicle?.autonomyPercentage?.replace(/%$/, " %")].filter(Boolean).join(" · ") || "—";
+  const fuelTime = showTimes ? clock(twoHireVehicle?.autonomyPercentageUpdatedAtIso) : null;
+
+  /** Lås/Lås op: shown throughout, except after end for non-admins; greyed out while the vehicle is offline, or when the rules don't allow either command now (a non-admin before start). */
+  const showLockButtons = isAdmin || phase !== "ended";
+  const lockButtonsDisabled = lockStateLoading || offline || (!lockEnabled && !unlockEnabled);
+  const showOfflineHint = showLockButtons && offline;
+  /** Send link igen / Tilbagekald link: staff on a drop-in booking, while the guest's link still works. */
+  const showLinkRow = isDropInStaff && booking.isGuest && dropIn.canAct && phase !== "ended";
+  /** Afslut only while the booking is running. */
+  const showFinishButton = phase === "active";
+  const actionCount = (showFinishButton ? 1 : 0) + (canShowEditButton ? 1 : 0) + (canShowDeleteButton ? 1 : 0);
+  const showFooter = showLinkRow || actionCount > 0 || showLockButtons || Boolean(lockError);
+  const lockConfirmationMessage =
+    lockConfirmationKey === "unlocked" ? "Køretøjet er nu låst op. God tur" : lockConfirmationKey === "locked" ? "Køretøjet er nu låst" : null;
+
+  /** The map, or the placeholder when a non-admin's map window is closed (§4). Shared by the phone and desktop layouts; addressBottom lifts the address pill clear of the phone panel's overlap. */
+  const renderMapArea = (addressBottom: string) =>
+    mapVisible ? (
+      <>
+        {/* Offline: the map is greyed out (§4). */}
+        <div className={`absolute inset-0 ${offline ? "opacity-70 grayscale-[60%]" : ""}`}>
+          <LeafletMap
+            lat={savedMapView?.lat ?? stableCenter.lat}
+            lng={savedMapView?.lng ?? stableCenter.lng}
+            zoom={savedMapView?.zoom ?? (position ? 17 : 7)}
+            markerLat={position?.lat ?? DENMARK_CENTER.lat}
+            markerLng={position?.lng ?? DENMARK_CENTER.lng}
+            onViewChange={handleMapViewChange}
+            showMarker={Boolean(position)}
+            onMarkerClick={goToVehicleDetails}
+            markerPopupTitle={twoHireVehicle?.plate ?? booking.vehicle}
+            markerPopupActionLabel="Vis køretøj"
+            className="absolute inset-0"
+            followMarker
+          />
+        </div>
+        {!position && <MapOverlayMessage>Der er ingen GPS position tilgængelig for dette køretøj</MapOverlayMessage>}
+        {isAdmin && <LiveSwitch checked={liveEnabled} onChange={setLiveEnabled} className="absolute top-3 right-3 z-[1000]" />}
+        {/* Address line at the bottom of the map; empty while Live is on. */}
+        {position && !liveEnabled && (
+          <div className={`pointer-events-none absolute inset-x-0 ${addressBottom} z-[1000] flex justify-center px-4`}>
+            <span className="max-w-full truncate rounded-full bg-white/95 px-3 py-1 text-xs text-brand-600 shadow-sm">
+              {addressLoading ? "Henter adresse…" : (address ?? "Ingen adresse fundet")}
+            </span>
+          </div>
+        )}
+      </>
+    ) : (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#e9edf1] px-6 pb-7 text-center">
+        <ClockIcon className="h-6 w-6 text-brand-500" />
+        {phase === "before" ? (
+          <>
+            <p className="text-xl font-bold text-brand-900">{timeCard.caption}</p>
+            <p className="text-sm leading-relaxed font-bold text-brand-700">
+              <LockChip locked>Lås</LockChip> og <LockChip locked={false}>Lås op</LockChip> er først aktiv{" "}
+              {formatDanishWeekdayDate(booking.startIso)}{" "}
+              <span className="whitespace-nowrap">kl. {utcToDanishParts(booking.startIso).time}</span>
+            </p>
+          </>
+        ) : (
+          <p className="text-xl font-bold text-brand-900">Reservationen er afsluttet</p>
+        )}
+        <p className="text-xs text-brand-500">Kortet vises kun, mens reservationen er aktiv.</p>
+      </div>
+    );
+
+  /** Panel content (§1.1–1.3 and §2): title row, time card, tiles, then the Bruger row or the Gæst panel, then any messages. */
+  const content = (
+    <>
+      <div className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{plate}</h2>
+            {vehicleIdentInfo?.blocked && <BlockedBadge />}
+          </div>
+          <IconPopupButton
+            label="Forbindelse"
+            icon={offline ? <WifiOffIcon /> : <WifiIcon />}
+            tone={offline ? "problem" : twoHireVehicle ? "accent" : "neutral"}
+            message={onlineMessage}
+            open={openPopup === "online"}
+            onToggle={() => setOpenPopup((current) => (current === "online" ? null : "online"))}
+            onClose={closePopup}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm text-brand-500">
+            {subtitle || "—"}
+            {subtitleTime && <span className="text-xs"> · {subtitleTime}</span>}
+          </p>
+          {/* Startspærre isn't delivered by 2hire yet: a neutral icon with a placeholder text (doc/reservationsdetaljer.md, step 1 decision). */}
+          <IconPopupButton
+            label="Startspærre"
+            icon={<ShieldCheckIcon />}
+            message="Startspærre: ingen data endnu"
+            open={openPopup === "startspaerre"}
+            onToggle={() => setOpenPopup((current) => (current === "startspaerre" ? null : "startspaerre"))}
+            onClose={closePopup}
+          />
+        </div>
+      </div>
+
+      <BookingTimeCard purpose={booking.use} model={timeCard} />
+
+      <div className="grid grid-cols-2 gap-2">
+        <VehicleValueTile label={fuelTime ? `Drivmiddel · ${fuelTime}` : "Drivmiddel"} value={fuelValue} icon={<FuelIcon />} />
+        {/* The 12 V battery isn't delivered by 2hire yet: placeholder value. */}
+        <VehicleValueTile label="Batteri" value="—" icon={<BatteryIcon />} />
+      </div>
+
+      {isAdmin && !booking.isGuest && (
+        <BookingUserRow
+          name={booking.userFullName ?? bookingUserLabel(booking, useUserIdent) ?? "—"}
+          to={booking.userId ? `/user-details/${booking.userId}` : null}
+        />
+      )}
+      {isDropInStaff && booking.isGuest && dropIn.guest && (
+        <DropInGuestPanel
+          name={dropIn.guest.name}
+          phone={dropIn.guest.phone}
+          email={dropIn.guest.email}
+          linkSentIso={dropIn.guest.created_at}
+          revokedIso={dropIn.guest.revoked_at}
+          anonymized={Boolean(dropIn.guest.anonymized_at)}
+          nowIso={nowIso}
+        />
+      )}
+      {dropIn.loadError && <p className="text-sm text-red-700">Kunne ikke hente gæstens oplysninger: {dropIn.loadError}</p>}
+      {dropIn.message && <p className={`text-sm ${dropIn.message.error ? "text-red-700" : "text-accent-700"}`}>{dropIn.message.text}</p>}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </>
+  );
+
+  /** Footer rows (§1.4): link buttons, Rediger · Afslut · Slet, offline hint, Lås / Lås op. */
+  const footerRows = (
+    <>
+      {showLinkRow && (
+        <div className="grid grid-cols-2 gap-[10px]">
+          <Button variant="secondary" pill type="button" onClick={() => void dropIn.act("resend")} disabled={dropIn.busy !== null}>
+            {dropIn.busy === "resend" ? "Sender…" : "Send link igen"}
+          </Button>
+          <Button variant="danger" pill type="button" onClick={() => dropIn.setConfirmRevoke(true)} disabled={dropIn.busy !== null}>
+            Tilbagekald link
+          </Button>
+        </div>
+      )}
+      {actionCount > 0 && (
+        <div className={`grid gap-[10px] ${actionCount === 3 ? "grid-cols-3" : actionCount === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+          {canShowEditButton && (
+            <Button variant="secondary" pill type="button" onClick={goToEditBooking}>
+              Rediger
+            </Button>
+          )}
+          {showFinishButton && (
+            <Button variant="secondary" pill type="button" onClick={() => setShowFinishConfirm(true)} disabled={!canFinishBooking || isFinishing}>
+              {isFinishing ? "Afslutter…" : "Afslut"}
+            </Button>
+          )}
+          {canShowDeleteButton && (
+            <Button variant="danger" pill type="button" onClick={() => setShowCancelConfirm(true)} disabled={isCancelling}>
+              {isCancelling ? "Sletter…" : "Slet"}
+            </Button>
+          )}
+        </div>
+      )}
+      {showOfflineHint && <p className="text-center text-[13px] text-brand-500">Bilen er offline – Lås og Lås op virker ikke lige nu</p>}
+      {lockError && <p className="text-center text-[13px] text-red-700">{lockError}</p>}
+      {showLockButtons && (
+        <VehicleLockButtons
+          onLock={() => void sendLock(true)}
+          onUnlock={() => void sendLock(false)}
+          disabled={lockButtonsDisabled}
+          busy={lockBusy}
+          confirmationMessage={lockConfirmationMessage}
+          minHeight={isAdmin && isDesktop ? 48 : 52}
+        />
+      )}
+    </>
+  );
+
   return (
     <>
       <PageShell>
-          <PageHeader />
+        <PageHeader title="Reservationsdetaljer" />
 
-          {/* Three stacked panes in one scrolling column (PageSectionBody), same layout as AdminFrontpage.tsx/DepartmentDetailsPage.tsx: Reservationsdetaljer, then Gæst (drop-in bookings only), then the map + vehicle controls + Afslut/Rediger/Slet. */}
-          <PageSectionBody>
-            <PageSection grow={false} className="gap-4">
-              <SectionHeading className="shrink-0">Reservationsdetaljer</SectionHeading>
+        {isAdmin && isDesktop ? (
+          /* Admin desktop (§2): two wrapping columns, the map wide and tall, the panel beside it with the buttons at its bottom. */
+          <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-5 overflow-y-auto pt-5">
+            <div className="relative isolate z-0 min-h-[640px] flex-[999_1_560px] overflow-hidden rounded-2xl">{renderMapArea("bottom-3")}</div>
+            <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-[10px] rounded-2xl border border-brand-100 bg-white p-5">
+              {content}
+              <div className="mt-auto flex flex-col gap-2 pt-3">{footerRows}</div>
+            </div>
+          </div>
+        ) : (
+          /* Phone (§1): a 200 px map area, then a white panel overlapping it by 24 px with a scrolling content area and a footer pinned to the bottom. */
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
+            <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
 
-              <FieldList>
-                  <FieldRow label="Periode:">
-                    <span className="text-sm text-brand-800">{formatBookingPeriod(booking, true)}</span>
-                  </FieldRow>
-                  <FieldRow label="Kunde/afdeling:">
-                    <span className="text-sm text-brand-800">{departmentLabel}</span>
-                  </FieldRow>
-                  {isDropInStaff && (
-                    <FieldRow label="Bruger:">
-                      {booking.userId ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/user-details/${booking.userId}`)}
-                          className="text-left text-sm text-accent-600 hover:underline"
-                        >
-                          {bookingUserLabel(booking, useUserIdent) ?? "—"}
-                        </button>
-                      ) : (
-                        <span className="text-sm text-brand-800">{bookingUserLabel(booking, useUserIdent) ?? "—"}</span>
-                      )}
-                    </FieldRow>
-                  )}
-                  <FieldRow label="Anvendelse:">
-                    <span className="text-sm text-brand-800">{booking.use}</span>
-                  </FieldRow>
-                  <FieldRow label="Køretøj:">
-                    <span>
-                      {twoHireVehicle ? (
-                        <button
-                          type="button"
-                          onClick={goToVehicleDetails}
-                          className="text-left text-sm text-accent-600 hover:underline"
-                        >
-                          {vehicleLabel}
-                        </button>
-                      ) : (
-                        <span className="text-sm text-brand-800">{vehicleLabel}</span>
-                      )}
-                      {vehicleIdentInfo?.blocked && (
-                        <BlockedBadge className="ml-2" />
-                      )}
-                    </span>
-                  </FieldRow>
-                  {/* Kilometerstand is only shown to admin/sysadm — a regular user's own reservation doesn't need this level of vehicle-condition detail. */}
-                  {isAdmin && (
-                    <FieldRow label="Kilometerstand:">
-                      <span className="text-sm text-brand-800">
-                        {twoHireVehicle?.distanceCovered ? formatKilometerstand(twoHireVehicle.distanceCovered) : "—"}
-                        {twoHireVehicle?.distanceCoveredUpdatedAt
-                          ? ` (${shortSignalTimestamp(twoHireVehicle.distanceCoveredUpdatedAt)})`
-                          : ""}
-                      </span>
-                    </FieldRow>
-                  )}
-                  {/* Drivmiddelniveau (fuel/battery %) is appended onto this same row rather than shown as its own — the two are closely related enough not to need a separate label. */}
-                  <FieldRow label="Drivmiddel:">
-                    <span className="text-sm text-brand-800">
-                      {vehicleIdentInfo?.drivmiddel ?? "—"}
-                      {twoHireVehicle?.autonomyPercentage
-                        ? ` ${twoHireVehicle.autonomyPercentage}${isAdmin && twoHireVehicle.autonomyPercentageUpdatedAt ? ` (${shortSignalTimestamp(twoHireVehicle.autonomyPercentageUpdatedAt)})` : ""}`
-                        : ""}
-                    </span>
-                  </FieldRow>
-              </FieldList>
-            </PageSection>
-
-              {/* Drop-in booking: the guest's details + resend/revoke of their link — admins and receptionists only (booking_guests' RLS wouldn't return the row to anyone else anyway, and only a receptionist's own departments' rows to them). */}
-              {isDropInStaff && booking.isGuest && (
-                <PageSection grow={false}>
-                  <DropInGuestPanel
-                    bookingId={booking.id}
-                    endIso={booking.endIso}
-                  />
-                </PageSection>
-              )}
-
-            {/* grow={false} + "grow": never shrinks below its own content (the column scrolls instead), but still takes any height left over, so the map's flex-1 keeps filling the rest of the screen as it did in the old single card. */}
-            <PageSection grow={false} className="grow gap-4">
-              {mapVisible && (
-                <VehicleMapCard
-                  lat={savedMapView?.lat ?? stableCenter.lat}
-                  lng={savedMapView?.lng ?? stableCenter.lng}
-                  zoom={savedMapView?.zoom ?? (position ? 17 : 7)}
-                  markerLat={position?.lat ?? DENMARK_CENTER.lat}
-                  markerLng={position?.lng ?? DENMARK_CENTER.lng}
-                  hasPosition={Boolean(position)}
-                  onViewChange={handleMapViewChange}
-                  markerTooltip={twoHireVehicle?.plate ?? booking.vehicle}
-                  onMarkerClick={goToVehicleDetails}
-                  liveToggle={isAdmin ? { active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) } : undefined}
-                  addressLoading={addressLoading}
-                  liveEnabled={liveEnabled}
-                  address={address}
-                />
-              )}
-
-              <VehicleLockControlsRow
-                lock={{
-                  locked: vehicleLocked,
-                  lockEnabled,
-                  unlockEnabled,
-                  loading: lockStateLoading,
-                  onToggle: async (nextLocked) => {
-                    const success = await setLock(nextLocked);
-                    if (success) triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
-                    return success;
-                  },
-                  confirmationMessage:
-                    lockConfirmationKey === "unlocked"
-                      ? "Køretøjet er nu låst op. God tur"
-                      : lockConfirmationKey === "locked"
-                        ? "Køretøjet er nu låst"
-                        : null,
-                }}
-                locate={{
-                  isLocating,
-                  confirmationVisible: lockConfirmationKey === "located",
-                  onLocate: () => void handleLocate(),
-                }}
-                honk={{
-                  confirmationVisible: lockConfirmationKey === "horn",
-                  onHonk: handleHonk,
-                }}
-              />
-
-              {/* Afslut/Rediger/Slet, all on one row (labels shortened from "... reservation" since the section they're in already makes that context clear). shrink-0 for the same reason as the Lås/Blink/Horn row above. */}
-              <div className="flex shrink-0 gap-3">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => setShowFinishConfirm(true)}
-                  disabled={!canFinishBooking || isFinishing}
-                  className="flex-1"
-                >
-                  Afslut
-                </Button>
-                {canShowEditButton && (
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={goToEditBooking}
-                    className="flex-1"
-                  >
-                    Rediger
-                  </Button>
-                )}
-                {canShowDeleteButton && (
-                  <Button
-                    variant="danger"
-                    type="button"
-                    onClick={() => setShowCancelConfirm(true)}
-                    disabled={isCancelling}
-                    className="flex-1"
-                  >
-                    {isCancelling ? "Aflyser…" : "Slet"}
-                  </Button>
-                )}
-              </div>
-
-              {lockError && <p className="shrink-0 text-sm text-red-600">{lockError}</p>}
-              {locateError && <p className="shrink-0 text-sm text-red-600">{locateError}</p>}
-
-              {error && <p className="shrink-0 text-sm text-red-600">{error}</p>}
-            </PageSection>
-          </PageSectionBody>
+            <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-t-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
+              <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{content}</div>
+              {showFooter && <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footerRows}</div>}
+            </div>
+          </div>
+        )}
       </PageShell>
 
       {showCancelConfirm && (
         <ConfirmDialog
-          message="Er du sikker på, at du vil aflyse denne reservation?"
+          message="Er du sikker på, at du vil slette denne reservation?"
           onCancel={() => setShowCancelConfirm(false)}
           onConfirm={() => void handleCancelBooking()}
           isPending={isCancelling}
-          confirmPendingLabel="Aflyser…"
+          confirmPendingLabel="Sletter…"
         />
       )}
 
@@ -475,6 +534,47 @@ export function BookingDetailsPage() {
           confirmPendingLabel="Afslutter…"
         />
       )}
+
+      {dropIn.confirmRevoke && (
+        <ConfirmDialog
+          message="Gæstens link holder op med at virke med det samme, og det kan ikke genåbnes. Vil du tilbagekalde linket?"
+          onCancel={() => dropIn.setConfirmRevoke(false)}
+          onConfirm={() => void dropIn.act("revoke")}
+          isPending={dropIn.busy === "revoke"}
+          confirmPendingLabel="Tilbagekalder…"
+        />
+      )}
     </>
+  );
+}
+
+/** A small grey "[🔒 Lås]" chip in the before-start placeholder's text (§4). */
+function LockChip({ locked, children }: { locked: boolean; children: ReactNode }) {
+  return (
+    <span className="mx-0.5 inline-flex items-center gap-1 rounded-lg bg-brand-200 px-1.5 py-0.5 align-middle text-[13px] font-semibold text-brand-500">
+      <PadlockGlyph locked={locked} className="h-3 w-3" />
+      {children}
+    </span>
+  );
+}
+
+/** The admin's Bruger row (§2): "Bruger" + the user's name, opening the user's page; without a user it is plain text. */
+function BookingUserRow({ name, to }: { name: string; to: string | null }) {
+  const inner = (
+    <>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-xs text-brand-500">Bruger</span>
+        <span className="truncate text-[15px] font-semibold text-brand-900">{name}</span>
+      </span>
+      {to && <ChevronRightIcon className="h-5 w-5 shrink-0 text-brand-500" />}
+    </>
+  );
+  const className = "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-brand-100 px-[14px] py-[10px]";
+  return to ? (
+    <Link to={to} className={className}>
+      {inner}
+    </Link>
+  ) : (
+    <div className={className}>{inner}</div>
   );
 }

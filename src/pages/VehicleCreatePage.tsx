@@ -584,7 +584,7 @@ export function VehicleCreatePage() {
   return (
     <>
       <PageShell>
-          <PageHeader />
+          <PageHeader title="Opret køretøj" />
 
           <PageSection className="gap-4 overflow-y-auto">
             <SectionHeading>Opret køretøj</SectionHeading>

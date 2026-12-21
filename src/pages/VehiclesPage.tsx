@@ -173,6 +173,7 @@ export function VehiclesPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
+            title="Køretøjsadministration"
             koretoejFilter={{
               label: "Køretøj",
               value: filterPlate,

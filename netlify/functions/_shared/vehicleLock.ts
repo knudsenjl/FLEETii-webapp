@@ -21,7 +21,7 @@ import { resolveTwoHireCredentials, twoHireErrorStatus } from "./twoHireCredenti
 /** A vehicle's booking, as needed to re-run computeLockButtonState/findAdjacentBookings server-side. is_guest/department_id let a receptionist's lock be scoped to drop-in bookings in their own departments (set-vehicle-lock.mts); optional so callers building a booking by hand needn't supply them. */
 export type VehicleBooking = { booking_id: string; start: string; end: string | null; user_id: string | null; is_guest?: boolean; department_id?: string };
 
-/** Everything the window rules need about one vehicle: all its bookings (to find a booking's neighbours) and its current persisted lock state. */
+/** Everything the window rules need about one vehicle: all its bookings (to find a booking's neighbours), plus its last persisted lock state (the rules don't use it any more; guest-booking-status.mts shows it). */
 export type LockContext = { bookings: VehicleBooking[]; currentLocked: boolean };
 
 /**
@@ -48,7 +48,6 @@ export function lockStateForBooking(context: LockContext, booking: VehicleBookin
     { start: booking.start, end: booking.end },
     previous ? { end: previous.end } : null,
     next ? { start: next.start } : null,
-    context.currentLocked,
   );
 }
 

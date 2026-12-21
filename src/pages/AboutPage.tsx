@@ -64,7 +64,7 @@ export function AboutPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Om FLEETii" />
 
           <PageSection>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">

@@ -214,6 +214,7 @@ export function AllBookingsPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
+            title="Reservationsoverblik"
             brugerFilter={{
               label: useUserIdent ? "Bruger-ID" : "Bruger",
               value: filterUser,

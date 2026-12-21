@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  danishDaysBetween,
+  formatDanishClock,
+  formatDanishDuration,
+  formatDanishShortDay,
+  formatDanishWeekdayDate,
   formatDanishDateTimeShort,
   formatDanishLongDateTime,
   addDaysToDate,
@@ -156,5 +161,33 @@ describe("ceilToDanishInterval", () => {
 
   it("interval 0 means no rounding", () => {
     expect(ceilToDanishInterval(at("2026-07-01", "12:07"), 0)).toEqual({ date: "2026-07-01", time: "12:07" });
+  });
+});
+
+describe("booking-details labels", () => {
+  it("formats a short and a long Danish day in Danish time", () => {
+    // 23:30 UTC on Friday 18 Dec is already Saturday 19 Dec in Denmark.
+    expect(formatDanishShortDay("2026-12-18T23:30:00Z")).toBe("lør. 19. dec.");
+    expect(formatDanishWeekdayDate("2026-12-18T23:30:00Z")).toBe("lørdag 19. december");
+  });
+
+  it("counts Danish calendar days between two instants", () => {
+    expect(danishDaysBetween("2026-12-19T08:00:00Z", "2026-12-19T23:30:00Z")).toBe(1);
+    expect(danishDaysBetween("2026-12-19T08:00:00Z", "2026-12-19T09:00:00Z")).toBe(0);
+    expect(danishDaysBetween("2026-12-19T08:00:00Z", "2026-12-17T09:00:00Z")).toBe(-2);
+  });
+
+  it("shows only the clock for today, with the date for another day", () => {
+    expect(formatDanishClock("2026-12-19T13:05:00Z", "2026-12-19T15:00:00Z")).toBe("kl. 14:05");
+    expect(formatDanishClock("2026-12-18T13:05:00Z", "2026-12-19T15:00:00Z")).toBe("18. dec. kl. 14:05");
+  });
+
+  it("writes durations in minutes, hours and days", () => {
+    expect(formatDanishDuration(45 * 60_000 + 30_000)).toBe("45 min");
+    expect(formatDanishDuration(200 * 60_000)).toBe("3 t 20 min");
+    expect(formatDanishDuration(120 * 60_000)).toBe("2 t");
+    expect(formatDanishDuration((24 * 60 + 90) * 60_000)).toBe("1 dag 1 t");
+    expect(formatDanishDuration(3 * 24 * 60 * 60_000)).toBe("3 dage");
+    expect(formatDanishDuration(-5)).toBe("0 min");
   });
 });

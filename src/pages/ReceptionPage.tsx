@@ -99,7 +99,7 @@ export function ReceptionPage() {
 
   return (
     <PageShell minWidth0>
-      <PageHeader />
+      <PageHeader title="Drop-in reservationer" />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         <PageSection>

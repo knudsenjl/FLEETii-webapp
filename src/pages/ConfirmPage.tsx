@@ -283,7 +283,7 @@ export function ConfirmPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title={editingBookingId ? "Bekræft ændring" : "Bekræft reservation"} />
 
           <PageSection>
             <PageSectionBody>

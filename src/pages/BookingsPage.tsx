@@ -172,7 +172,7 @@ export function BookingsPage() {
         {...fadeInUp}
         className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col px-4 pt-4"
       >
-        <PageHeader compact />
+        <PageHeader compact title="Alle dine reservationer" />
 
         <SectionHeading className="shrink-0 pb-1">Reservationer i {scopeName}</SectionHeading>
 

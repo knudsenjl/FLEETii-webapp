@@ -622,7 +622,7 @@ export function ReservationPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"} />
 
           <PageSection>
             <PageSectionBody>

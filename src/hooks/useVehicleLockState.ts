@@ -114,7 +114,6 @@ export function useVehicleLockState(
       { start: bookingStartIso, end: bookingEndIso ?? null },
       previous ? { end: previous.end } : null,
       next ? { start: next.start } : null,
-      currentLocked,
     );
     setLockEnabled(state.lockEnabled);
     setUnlockEnabled(state.unlockEnabled);

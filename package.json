@@ -4,6 +4,7 @@
   "license": "UNLICENSED",
   "version": "1.0.0",
   "type": "module",
+  "types": "dist/types/.design-sync/entry.d.ts",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

@@ -65,7 +65,7 @@ export function DropInGuestPage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Drop-in reservation" />
 
       <PageSection>
         <PageSectionBody>

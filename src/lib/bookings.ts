@@ -26,13 +26,13 @@ export const USER_ID_COLUMN = "user_id";
 /** References departments.department_id (uuid) — NOT a department name. See supabase/bookings_department_to_department_id.sql. */
 export const DEPARTMENT_COLUMN = "department_id";
 
-/** Column list for a `.select(...)` that needs every field mapBookingRow() consumes — embeds user_profiles(email, user_ident) via the user_id FK (PostgREST resolves it automatically) so callers get display-ready email/Bruger-ID alongside the raw id in one round-trip, same idea as departments(name) would for department_id. */
+/** Column list for a `.select(...)` that needs every field mapBookingRow() consumes — embeds user_profiles(email, user_ident, full_name) via the user_id FK (PostgREST resolves it automatically) so callers get display-ready email/Bruger-ID alongside the raw id in one round-trip, same idea as departments(name) would for department_id. */
 // is_guest + booking_guests(name): a drop-in booking (see
 // supabase/applied/bookings_drop_in_guests.sql). booking_guests' RLS only
 // returns the row to admins of the vehicle's costumer and sysadm, so the
 // embedded name is simply null for a regular user — who then sees just
 // "Drop-in" (bookingUserLabel), never the guest's name.
-export const BOOKINGS_SELECT_COLUMNS = `${BOOKING_ID_COLUMN}, ${VEHICLE_ID_COLUMN}, start, end, usage, ${USER_ID_COLUMN}, user_profiles(email, user_ident), ${DEPARTMENT_COLUMN}, is_guest, booking_guests(name)`;
+export const BOOKINGS_SELECT_COLUMNS = `${BOOKING_ID_COLUMN}, ${VEHICLE_ID_COLUMN}, start, end, usage, ${USER_ID_COLUMN}, user_profiles(email, user_ident, full_name), ${DEPARTMENT_COLUMN}, is_guest, booking_guests(name)`;
 
 /** The propellant values vehicle_profiles.drivmiddel (and costumer_orders.drivmiddel) allow, per their shared CHECK constraint — see supabase/applied/vehicle_profiles_add_drivmiddel.sql / costumer_orders_add_drivmiddel.sql (plus vehicle_profiles_costumer_orders_drivmiddel_add_hybrid_variants.sql for the two Hybrid/* additions). Kept as a plain array (not an enum type) so every "Drivmiddel:" <select> (HandleVehiclePage.tsx, VehicleCreatePage.tsx) always matches the DB's own constraint from one shared source. */
 export const DRIVMIDDEL_OPTIONS = ["Benzin", "Diesel", "El", "Hybrid", "Hybrid/Benzin", "Hybrid/Diesel", "Brint"] as const;
@@ -64,7 +64,7 @@ export type BookingRow = {
   /** References user_profiles.user_id — NOT an email (see supabase/bookings_user_to_user_id.sql). */
   user_id: string | null;
   /** The user_id FK's embedded relation (see BOOKINGS_SELECT_COLUMNS) — a single object, not an array, since user_id -> user_profiles is many-to-one. Null if user_id itself is null. */
-  user_profiles: { email: string; user_ident: string | null } | null;
+  user_profiles: { email: string; user_ident: string | null; full_name?: string | null } | null;
   /** References departments.department_id — NOT a department name (see supabase/bookings_department_to_department_id.sql). */
   department_id: string | null;
   /** A drop-in booking (user_id is then always null) — see BOOKINGS_SELECT_COLUMNS. Optional so callers selecting fewer columns still type-check. */
@@ -90,6 +90,8 @@ export type MappedBooking = {
   userEmail: string | null;
   /** The booking's user's "Bruger-ID" (user_profiles.user_ident), resolved via the same embedded join as userEmail — the DISPLAY value wherever the app shows who a booking is for. Null if userId is null or that user has no user_ident set (callers should fall back to userEmail in that case). */
   userIdent: string | null;
+  /** The booking's user's full name (user_profiles.full_name), for the Bruger row on BookingDetailsPage; null when not set or no user. */
+  userFullName: string | null;
   /** References departments.department_id — NOT a department name. */
   departmentId: string | null;
   /** A drop-in booking (no FLEETii user — see BookingRow.is_guest). */
@@ -203,6 +205,7 @@ export function mapBookingRow(row: BookingRow): MappedBooking {
     userId: row.user_id,
     userEmail: row.user_profiles?.email ?? null,
     userIdent: row.user_profiles?.user_ident ?? null,
+    userFullName: row.user_profiles?.full_name?.trim() || null,
     departmentId: row.department_id,
     isGuest: row.is_guest ?? false,
     guestName: (Array.isArray(row.booking_guests) ? row.booking_guests[0] : row.booking_guests)?.name ?? null,
@@ -439,7 +442,10 @@ export type LockButtonState = { lockEnabled: boolean; unlockEnabled: boolean };
  * 1) both buttons are only active from the reservation's start time,
  * 2) unlock is only active while THIS reservation is still current (started
  *    and not yet expired) AND the previous reservation (if any) has expired
- *    AND the vehicle is currently locked — once this reservation itself has
+ *    — whatever the app last recorded about the car's lock state, since
+ *    that can't be known (the car can be locked/unlocked outside the app;
+ *    user decision 2026-12-19: Lås and Lås op are always available within
+ *    the reservation's timespan) — once this reservation itself has
  *    expired, unlock turns off immediately regardless of whether a next
  *    reservation has begun yet, so a former booking holder can't reclaim
  *    (unlock/locate) the vehicle after their own window closes,
@@ -461,7 +467,6 @@ export function computeLockButtonState(
   booking: { start: string; end: string | null },
   previous: { end: string | null } | null,
   next: { start: string } | null,
-  vehicleLocked: boolean,
 ): LockButtonState {
   const nowMs = toUtcMs(now);
   const started = nowMs >= toUtcMs(booking.start);
@@ -471,7 +476,7 @@ export function computeLockButtonState(
 
   return {
     lockEnabled: started && !(expired && nextBegun),
-    unlockEnabled: started && !expired && previousExpired && vehicleLocked,
+    unlockEnabled: started && !expired && previousExpired,
   };
 }
 

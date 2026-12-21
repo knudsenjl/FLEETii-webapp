@@ -276,6 +276,7 @@ export function DepartmentPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
+            title="Brugeradministration"
             rolleFilter={{
               label: "Rolle",
               value: filterRolle,

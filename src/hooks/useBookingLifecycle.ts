@@ -33,6 +33,8 @@ export type LifecycleBooking = {
   userId: string | null;
   userEmail: string | null;
   userIdent: string | null;
+  /** The user's full name, when the booking was loaded with it (see MappedBooking.userFullName). */
+  userFullName?: string | null;
   departmentId: string | null;
   /** Drop-in booking fields (see MappedBooking) — optional, since BookingPage.tsx only ever shows a user's own, never-drop-in booking. */
   isGuest?: boolean;

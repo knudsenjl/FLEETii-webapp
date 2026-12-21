@@ -381,6 +381,7 @@ export function DepartmentDetailsPage() {
     <>
       <PageShell>
           <PageHeader
+            title="Afdelingsadministration"
             hideAfdelingAlle
             koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
             brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}

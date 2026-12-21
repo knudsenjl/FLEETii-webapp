@@ -241,6 +241,7 @@ export function AdminFrontpage() {
             switch nothing on this page's sysadm view would ever read.
           */}
           <PageHeader
+            title={isSysadm(profile?.role) ? "Systemadministratorpanel" : "Administratorpanel"}
             koretoejNavigate={
               isDepartmentAdmin(profile?.role)
                 ? { label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }

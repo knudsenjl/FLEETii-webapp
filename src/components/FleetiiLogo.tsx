@@ -1,11 +1,13 @@
 // The FLEETii wordmark image, optionally clickable to jump to the user's
-// role-appropriate home page. Used in PageHeader (linkToHome) and standalone
-// on the loading/login screens (plain image).
+// role-appropriate home page. Used standalone on the loading/login screens
+// (plain image). The markup itself lives in FleetiiLogoView.tsx (props-only,
+// shipped in the design system library); this wrapper adds the router/auth
+// wiring for linkToHome.
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 // Same per-role start page as App.tsx's RootRoute (one shared helper since 2026-12-08).
 import { homePathForRole } from "../lib/roles";
-import logo from "../assets/fleetii-logo.png";
+import { FleetiiLogoView } from "./FleetiiLogoView";
 
 interface FleetiiLogoProps {
   className?: string;
@@ -17,17 +19,10 @@ interface FleetiiLogoProps {
 export function FleetiiLogo({ className = "h-10 w-auto", linkToHome = false }: FleetiiLogoProps) {
   const navigate = useNavigate();
   const { profile } = useAuth();
-  const img = <img src={logo} alt="FLEETii" className={className} draggable={false} />;
-
-  if (!linkToHome) return img;
-
   return (
-    <button
-      type="button"
-      onClick={() => navigate(homePathForRole(profile?.role))}
-      aria-label="Gå til forsiden"
-    >
-      {img}
-    </button>
+    <FleetiiLogoView
+      className={className}
+      onClick={linkToHome ? () => navigate(homePathForRole(profile?.role)) : undefined}
+    />
   );
 }

@@ -260,7 +260,7 @@ export function VehicleDeletePage() {
 
   return (
     <PageShell>
-      <PageHeader />
+      <PageHeader title="Slet køretøj" />
 
           <PageSection className="gap-4 overflow-y-auto">
             <SectionHeading>Slet køretøj</SectionHeading>

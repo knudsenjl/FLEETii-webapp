@@ -46,9 +46,9 @@ describe("DEPARTMENT_COLUMN", () => {
 });
 
 describe("BOOKINGS_SELECT_COLUMNS", () => {
-  it("selects booking_id, vehicle_id, user_id (with embedded user_profiles(email, user_ident)), department_id and the drop-in fields", () => {
+  it("selects booking_id, vehicle_id, user_id (with embedded user_profiles(email, user_ident, full_name)), department_id and the drop-in fields", () => {
     expect(BOOKINGS_SELECT_COLUMNS).toBe(
-      "booking_id, vehicle_id, start, end, usage, user_id, user_profiles(email, user_ident), department_id, is_guest, booking_guests(name)",
+      "booking_id, vehicle_id, start, end, usage, user_id, user_profiles(email, user_ident, full_name), department_id, is_guest, booking_guests(name)",
     );
   });
 });
@@ -101,6 +101,7 @@ describe("mapBookingRow", () => {
       userId: "c2d3e4f5-6789-01bc-defa-2345678901bc",
       userEmail: "user@example.com",
       userIdent: null,
+      userFullName: null,
       departmentId: "b1f2c3d4-5678-90ab-cdef-1234567890ab",
       isGuest: false,
       guestName: null,
@@ -110,6 +111,11 @@ describe("mapBookingRow", () => {
   it("maps a set user_ident onto userIdent", () => {
     const mapped = mapBookingRow({ ...row, user_profiles: { email: "user@example.com", user_ident: "A-1234" } });
     expect(mapped.userIdent).toBe("A-1234");
+  });
+
+  it("maps a set full_name onto userFullName, trimmed, and a blank one to null", () => {
+    expect(mapBookingRow({ ...row, user_profiles: { email: "user@example.com", user_ident: null, full_name: " Ida Holm " } }).userFullName).toBe("Ida Holm");
+    expect(mapBookingRow({ ...row, user_profiles: { email: "user@example.com", user_ident: null, full_name: "  " } }).userFullName).toBeNull();
   });
 
   it("passes through a null user_id (and its null embedded user_profiles) unchanged", () => {
@@ -137,6 +143,7 @@ describe("mapBookingRow", () => {
       userId: "c2d3e4f5-6789-01bc-defa-2345678901bc",
       userEmail: "user@example.com",
       userIdent: null,
+      userFullName: null,
       departmentId: "b1f2c3d4-5678-90ab-cdef-1234567890ab",
       isGuest: false,
       guestName: null,
@@ -569,14 +576,14 @@ describe("computeLockButtonState", () => {
   const booking = { start: "2026-07-09T09:00:00", end: "2026-07-09T12:00:00" };
 
   it("disables both buttons before the reservation's start time", () => {
-    expect(computeLockButtonState("2026-07-09T08:59:59", booking, null, null, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T08:59:59", booking, null, null)).toEqual({
       lockEnabled: false,
       unlockEnabled: false,
     });
   });
 
   it("enables both buttons once started, with no previous booking and the vehicle locked", () => {
-    expect(computeLockButtonState("2026-07-09T09:00:00", booking, null, null, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T09:00:00", booking, null, null)).toEqual({
       lockEnabled: true,
       unlockEnabled: true,
     });
@@ -584,7 +591,7 @@ describe("computeLockButtonState", () => {
 
   it("disables unlock when the previous booking hasn't expired yet", () => {
     const previous = { end: "2026-07-09T09:30:00" };
-    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null)).toEqual({
       lockEnabled: true,
       unlockEnabled: false,
     });
@@ -592,23 +599,23 @@ describe("computeLockButtonState", () => {
 
   it("enables unlock once the previous booking has expired", () => {
     const previous = { end: "2026-07-09T09:00:00" };
-    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null)).toEqual({
       lockEnabled: true,
       unlockEnabled: true,
     });
   });
 
-  it("disables unlock when the vehicle is already unlocked, even after the previous booking expired", () => {
+  it("keeps unlock enabled within the window whatever the last recorded lock state (it can't be known)", () => {
     const previous = { end: "2026-07-09T09:00:00" };
-    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null, false)).toEqual({
+    expect(computeLockButtonState("2026-07-09T09:15:00", booking, previous, null)).toEqual({
       lockEnabled: true,
-      unlockEnabled: false,
+      unlockEnabled: true,
     });
   });
 
   it("keeps lock enabled after this reservation expires when the next reservation hasn't begun, but disables unlock immediately on expiry regardless", () => {
     const next = { start: "2026-07-09T14:00:00" };
-    expect(computeLockButtonState("2026-07-09T13:00:00", booking, null, next, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T13:00:00", booking, null, next)).toEqual({
       lockEnabled: true,
       unlockEnabled: false,
     });
@@ -616,14 +623,14 @@ describe("computeLockButtonState", () => {
 
   it("disables lock once this reservation has expired and the next reservation has begun (unlock already off since expiry)", () => {
     const next = { start: "2026-07-09T12:00:00" };
-    expect(computeLockButtonState("2026-07-09T12:30:00", booking, null, next, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T12:30:00", booking, null, next)).toEqual({
       lockEnabled: false,
       unlockEnabled: false,
     });
   });
 
   it("disables unlock the instant this reservation expires, even with no next reservation at all (former booking holder can't reclaim the vehicle)", () => {
-    expect(computeLockButtonState("2026-07-09T12:00:00", booking, null, null, true)).toEqual({
+    expect(computeLockButtonState("2026-07-09T12:00:00", booking, null, null)).toEqual({
       lockEnabled: true,
       unlockEnabled: false,
     });
@@ -631,12 +638,12 @@ describe("computeLockButtonState", () => {
 
   it("keeps lock enabled at the exact expiry moment if the next reservation hasn't started yet", () => {
     const next = { start: "2026-07-09T12:30:00" };
-    expect(computeLockButtonState("2026-07-09T12:00:00", booking, null, next, true).lockEnabled).toBe(true);
+    expect(computeLockButtonState("2026-07-09T12:00:00", booking, null, next).lockEnabled).toBe(true);
   });
 
   it("never expires an open-ended booking, so lock stays enabled far past what would've been an expiry", () => {
     const openEnded = { start: "2026-07-09T09:00:00", end: null };
-    expect(computeLockButtonState("2027-01-01T00:00:00", openEnded, null, null, true)).toEqual({
+    expect(computeLockButtonState("2027-01-01T00:00:00", openEnded, null, null)).toEqual({
       lockEnabled: true,
       unlockEnabled: true,
     });
@@ -644,7 +651,7 @@ describe("computeLockButtonState", () => {
 
   it("permanently blocks unlock if the previous booking was itself open-ended (defensive — shouldn't occur in practice)", () => {
     const previous = { end: null };
-    expect(computeLockButtonState("2027-01-01T00:00:00", booking, previous, null, true).unlockEnabled).toBe(false);
+    expect(computeLockButtonState("2027-01-01T00:00:00", booking, previous, null).unlockEnabled).toBe(false);
   });
 });
 

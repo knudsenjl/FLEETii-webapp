@@ -30,6 +30,9 @@ Routine commits/pushes to `main` need no mention of `production` at all — most
 - So staging shows the last PR merged into `main`, and production shows its promotion PR.
 - It's fully automatic: there is no version bump or release step when promoting.
 
+## UI rules (since 2026-12-19)
+The UI rules belong to the design system: they live in `.design-sync/conventions.md` under **UI rules** (no hover/`title` tooltips, full `PageHeader` with `title`, ConfirmDialog for destructive actions, Lås + Lås op as two buttons with no lock status, 44 px touch targets, red #b91c1c only for problems, "kl. HH:MM" data age, design-system components only, specs in `docs/design/`). Read that section before changing any screen. Change the rules there, not here: `/design-sync` publishes that file to the "FLEETii Design System" artifact, so Claude Design and the code follow the same list. Older screens don't all follow the rules yet; fix them when you touch them, or when asked. Show "kl. HH:MM" in Danish time via `src/lib/time.ts`.
+
 ## Working conventions
 
 **New tables need explicit grants (since 2026-10-30).** Supabase no longer auto-grants Data API access to tables created in `public`. Without a grant, supabase-js/PostgREST return "permission denied" (see also the missing-grants-after-rename lesson). Every SQL file that creates a table must grant in that same file, and only what is needed:

@@ -900,7 +900,7 @@ export function UserDetailsPage() {
   return (
     <>
       <PageShell>
-          <PageHeader />
+          <PageHeader title={isSelf ? "Mine indstillinger" : userId ? "Brugerdetaljer" : creatingSysadm ? "Opret systemadministrator" : "Opret bruger"} />
 
           <PageSection>
             <PageSectionBody>

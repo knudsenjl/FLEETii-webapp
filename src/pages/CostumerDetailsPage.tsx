@@ -555,6 +555,7 @@ export function CostumerDetailsPage() {
     <>
       <PageShell>
           <PageHeader
+            title="Kundedetaljer"
             kundePage={
               costumerId
                 ? {

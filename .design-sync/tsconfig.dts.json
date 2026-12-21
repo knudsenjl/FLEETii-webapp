@@ -1,0 +1,16 @@
+{
+  // Emits the prop-type declarations the design-sync converter reads
+  // (package.json "types" -> dist/types/.design-sync/entry.d.ts).
+  "extends": "../tsconfig.app.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "allowImportingTsExtensions": false,
+    "rootDir": "..",
+    "outDir": "../dist/types",
+    "noUnusedLocals": false,
+    "tsBuildInfoFile": null
+  },
+  "include": ["entry.ts", "../src/vite-env.d.ts"]
+}

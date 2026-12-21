@@ -161,7 +161,7 @@ export function AvailablePage() {
 
   return (
     <PageShell minWidth0>
-      <PageHeader />
+      <PageHeader title="Ledige køretøjer" />
 
           <PageSection>
             <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
