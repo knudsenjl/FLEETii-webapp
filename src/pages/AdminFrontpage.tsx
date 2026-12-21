@@ -22,6 +22,13 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
 import { useScopeSwitch } from "../hooks/useScopeSwitch";
 
+/**
+ * The sysadm "TEST CENTER" button is hidden for now (2026-12-14, per user).
+ * The /test-center page and route still exist (sysadm-only) and work by
+ * typing the URL. Set back to true to show the button again.
+ */
+const SHOW_TEST_CENTER_BUTTON = false;
+
 /** A row from the `costumers` table, for the embedded list below — same fields CostumerAdministrationPage.tsx's own full-page version fetches, so the object handed to CostumerDetailsPage via router state already has everything it displays. */
 type Costumer = {
   costumer_id: string;
@@ -438,14 +445,16 @@ export function AdminFrontpage() {
                       )}
                     </Button>
 
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => navigate("/test-center")}
-                      className="w-full"
-                    >
-                      TEST CENTER
-                    </Button>
+                    {SHOW_TEST_CENTER_BUTTON && (
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        onClick={() => navigate("/test-center")}
+                        className="w-full"
+                      >
+                        TEST CENTER
+                      </Button>
+                    )}
                   </div>
                 </PageSection>
               </>
