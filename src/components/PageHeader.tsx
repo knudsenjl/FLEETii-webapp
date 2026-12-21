@@ -6,6 +6,8 @@
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { PageHeaderView, type PageHeaderProps } from "./PageHeaderView";
+import { usePageShellNarrow, usePageShellWideToggle } from "./PageShell";
+import { useWidePreference } from "../hooks/useWideLayout";
 
 // The page-supplied field types keep their old import path (pages import them from here).
 export type {
@@ -20,8 +22,15 @@ export type {
 export function PageHeader(props: PageHeaderProps = {}) {
   const auth = useAuth();
   const navigate = useNavigate();
+  /** Inside a `narrow` (mobile-first) PageShell the title keeps its phone size. */
+  const narrow = usePageShellNarrow();
+  /** On a `narrow` PageShell (that allows it): the wide-format button in the title row, wide screens only. */
+  const wideToggle = usePageShellWideToggle();
+  const [wide, setWide] = useWidePreference();
   return (
     <PageHeaderView
+      narrow={narrow}
+      layoutToggle={wideToggle ? { wide, onToggle: () => setWide(!wide) } : undefined}
       {...props}
       auth={auth}
       // useNavigate()'s overloads take either a delta (number) or a path + options.

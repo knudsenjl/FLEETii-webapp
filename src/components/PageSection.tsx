@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { usePageShellMinWidth0 } from "./PageShell";
+import { usePageShellMinWidth0, usePageShellNarrow } from "./PageShell";
 
 interface PageSectionProps {
   children: ReactNode;
@@ -21,10 +21,12 @@ interface PageSectionProps {
  * second explicit prop here was pure duplication. */
 export function PageSection({ children, className = "", grow = true }: PageSectionProps) {
   const minWidth0 = usePageShellMinWidth0();
+  /** Inside a `narrow` (mobile-first) PageShell the padding stays at its phone value on wide screens too. */
+  const narrow = usePageShellNarrow();
   const minW0 = minWidth0 ? "min-w-0 " : "";
   return (
     <section
-      className={`flex ${minW0}min-h-0 ${grow ? "flex-1" : "shrink-0"} flex-col rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 sm:p-6 ${className}`.trim()}
+      className={`flex ${minW0}min-h-0 ${grow ? "flex-1" : "shrink-0"} flex-col rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${narrow ? "" : "sm:p-6 "}${className}`.trim()}
     >
       {children}
     </section>

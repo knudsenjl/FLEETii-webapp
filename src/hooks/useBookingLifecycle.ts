@@ -1,14 +1,11 @@
-// Shared "act on one active booking" logic for BookingPage.tsx (role
-// "user"'s mobile landing page) and BookingDetailsPage.tsx (admin/FLEETii
-// admin's table-layout view of a single booking) — the two pages differ
-// substantially in layout and in what they show (BookingDetailsPage has
-// extra admin-only rows, its own department lookup, table layout vs.
-// BookingPage's mobile hero card), but both act on an identical "one active
-// booking" shape via identical handlers: fetch the vehicle's own
-// Køretøj-ID/Drivmiddel/blocked-state, cancel it, finish it early, re-enter
-// the edit flow, Blink/Horn, and the two Tillad_slet_reservation/
-// Tillad_rediger_reservation permission checks. Centralizing this avoids the
-// two pages' handlers drifting apart the way their layouts already have.
+// Shared "act on one active booking" logic for the reservation screen
+// (BookingDetailsView in BookingDetailsPage.tsx, which is also what role
+// "user"'s home page BookingPage.tsx shows since 2026-12-21): fetch the
+// vehicle's own Køretøj-ID/Drivmiddel/blocked-state, cancel the booking,
+// finish it early, re-enter the edit flow, Lås/Lås op, Blink/Horn, and the
+// two Tillad_slet_reservation/Tillad_rediger_reservation permission checks.
+// Kept as its own hook so the screen's layout code stays separate from the
+// booking actions.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { use2hireVehicle } from "../contexts/VehicleContext";
@@ -50,16 +47,15 @@ export type VehicleIdentInfo = {
 };
 
 /**
- * Bundles every action BookingPage.tsx/BookingDetailsPage.tsx take on their
- * one active booking: navigate to VehicleDetailsPage, re-enter the edit flow
- * (ReservationPage), cancel (with its own confirm-dialog state), finish
- * early (ditto), Blink, Horn, plus the vehicle's own Køretøj-ID/Drivmiddel/
- * blocked lookup and the two Tillad_slet_reservation/
- * Tillad_rediger_reservation permission checks. Each page still owns its own
- * layout/rendering and its own admin-only extras (BookingDetailsPage's
- * department lookup, Bruger/Kilometerstand/Status rows, isAdmin overrides
- * folded into canShowDeleteButton/canShowEditButton) — only the genuinely
- * identical mechanics live here.
+ * Bundles every action the reservation screen (BookingDetailsView, shown by
+ * both BookingDetailsPage.tsx and BookingPage.tsx) takes on its one booking:
+ * navigate to VehicleDetailsPage, re-enter the edit flow (ReservationPage),
+ * cancel (with its own confirm-dialog state), finish early (ditto), Blink,
+ * Horn, plus the vehicle's own Køretøj-ID/Drivmiddel/blocked lookup and the
+ * two Tillad_slet_reservation/Tillad_rediger_reservation permission checks.
+ * The screen owns its layout and the role rules on top (isAdmin overrides
+ * folded into canShowDeleteButton/canShowEditButton) — only the booking
+ * mechanics live here.
  */
 export function useBookingLifecycle(
   booking: LifecycleBooking | null,

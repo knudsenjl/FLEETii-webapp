@@ -96,7 +96,7 @@ export function VehicleProvider({ children }: { children: ReactNode }) {
    * broadcastToFleetTopics). A single channel kept open for the WHOLE
    * authenticated session — unlike before 2026-09-11, NOT gated on
    * liveTrackingEnabled — since trip_detected drives the driving-vehicle
-   * CarGlyph (VehicleDetailsPage's header, BookingPage's hero card,
+   * CarGlyph (VehicleDetailsPage's header,
    * VehiclesPage's fleet table) and VehicleDetailsPage/BookingDetailsPage's
    * Live-auto-stop-when-parked effect wherever they're shown, not just
    * while a map's own "Live" toggle happens to be on.

@@ -10,15 +10,15 @@ interface LineIconProps {
   className?: string;
 }
 
-/** Shared <svg> wrapper for every icon below. */
-function LineIcon({ className = "h-[22px] w-[22px]", children }: LineIconProps & { children: ReactNode }) {
+/** Shared <svg> wrapper for every icon below. strokeWidth defaults to the spec's 2 px; an icon may draw heavier to look balanced next to its pair (NarrowIcon). */
+function LineIcon({ className = "h-[22px] w-[22px]", strokeWidth = 2, children }: LineIconProps & { strokeWidth?: number; children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
       className={className}
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
@@ -113,6 +113,30 @@ export function ChevronRightIcon(props: LineIconProps) {
   return (
     <LineIcon {...props}>
       <path d="M9 6l6 6-6 6" />
+    </LineIcon>
+  );
+}
+
+/** Four arrows pointing out to the corners (the usual "full screen" icon): switch a mobile-first page to wide format. */
+export function WidenIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M9 3H3v6M3 3l7 7" />
+      <path d="M15 3h6v6M21 3l-7 7" />
+      <path d="M3 15v6h6M3 21l7-7" />
+      <path d="M21 15v6h-6M21 21l-7-7" />
+    </LineIcon>
+  );
+}
+
+/** Four arrows pointing in from the corners (the usual "exit full screen" icon): switch a page back to the phone layout. Drawn to the same outer edges (3–21) and arrowhead size (6) as WidenIcon, with a slightly heavier line (2.5), so the two look the same size: arrowheads in the middle otherwise read as smaller. */
+export function NarrowIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props} strokeWidth={2.5}>
+      <path d="M3 3l7 7M10 4v6H4" />
+      <path d="M21 3l-7 7M14 4v6h6" />
+      <path d="M3 21l7-7M4 14h6v6" />
+      <path d="M21 21l-7-7M20 14h-6v6" />
     </LineIcon>
   );
 }

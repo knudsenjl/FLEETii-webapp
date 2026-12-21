@@ -27,6 +27,7 @@ import {
   type BookingRow,
 } from "../lib/bookings";
 import { nowUtcIso } from "../lib/time";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** A booking as rendered on this page (see MappedBooking in lib/bookings.ts, which this mirrors). */
 type Booking = {
@@ -64,8 +65,13 @@ type Booking = {
  * (see PageHeaderFilterField) rather than a separate funnel popup of this
  * page's own — the state/option lists (departmentUsers/vehicleOptions
  * below) are still entirely this page's own, page-local and non-persisted.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function AllBookingsPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const { afdelingId, costumerId, availableDepartments, afdelingScopedToAllGrants, profile } = useAuth();
   /** A sysadm has no department of their own (platform-wide role) — for them alone, the Kunde/Afdeling filters below (not just the existing Bruger/Køretøj ones) actually narrow the list down, since departmentBookings otherwise shows every booking platform-wide. */
   const isSysadm = isSysadmRole(profile?.role);
@@ -212,7 +218,7 @@ export function AllBookingsPage() {
   const identByVehicleId = useVehicleIdentLookup(bookings.map((b) => b.vehicle));
 
   return (
-    <PageShell minWidth0>
+    <PageShell minWidth0 narrow>
       <PageHeader
             title="Reservationsoverblik"
             brugerFilter={{
@@ -341,7 +347,7 @@ export function AllBookingsPage() {
                 </table>
               </div>
 
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
+              <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
                 <Button
                   variant="secondary"
                   type="button"

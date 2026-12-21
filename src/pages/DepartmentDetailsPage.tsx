@@ -85,6 +85,9 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  * whole-costumer approximation) — so the quick-jump only ever offers
  * vehicles/users that actually belong to the row currently selected above,
  * not the whole costumer regardless of it.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function DepartmentDetailsPage() {
   const navigate = useNavigate();
@@ -379,7 +382,7 @@ export function DepartmentDetailsPage() {
 
   return (
     <>
-      <PageShell>
+      <PageShell narrow>
           <PageHeader
             title="Afdelingsadministration"
             hideAfdelingAlle

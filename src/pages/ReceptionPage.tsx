@@ -38,6 +38,9 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * department (afdelingId), or all of the receptionist's departments when they
  * picked "Alle" (afdelingScopedToAllGrants). The DB only returns guest names
  * for the receptionist's own departments anyway (booking_guests' RLS).
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function ReceptionPage() {
   const { afdelingId, availableDepartments, afdelingScopedToAllGrants } = useAuth();
@@ -98,7 +101,7 @@ export function ReceptionPage() {
   const nowMs = Date.now();
 
   return (
-    <PageShell minWidth0>
+    <PageShell minWidth0 narrow>
       <PageHeader title="Drop-in reservationer" />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">

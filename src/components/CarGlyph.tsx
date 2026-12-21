@@ -6,7 +6,7 @@
 // filter icon in VehiclesPage.tsx/DepartmentPage.tsx
 // (stroke="currentColor", strokeWidth 2, round caps/joins, fill="none") —
 // and was reworked to match a reference outline-car icon the user liked.
-// Used in BookingPage.tsx/BookingsPage.tsx's mobile-first hero/list cards.
+// Used in BookingsPage.tsx's mobile-first list cards and the fleet/vehicle pages.
 interface CarGlyphProps {
   className?: string;
   /**

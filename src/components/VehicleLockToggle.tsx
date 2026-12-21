@@ -30,7 +30,7 @@ interface VehicleLockToggleProps {
   confirmationMessage?: ReactNode | null;
   /** Extra classes on the root wrapper, e.g. `flex-1` to sit evenly alongside the "Blink"/"Horn" buttons in a shared row. */
   className?: string;
-  /** "pill" (default): the original red/green pill button. "circle" (BookingPage.tsx's mobile-first hero control): a large circular button with the "Låst"/"Låst op" label and a "Tryk for at låse/låse op" hint printed BELOW it instead of inside — same gating/popup/confirmation logic either way, only the markup differs. */
+  /** "pill" (default): the original red/green pill button. "circle" (GuestDrivePage.tsx's mobile-first control; BookingPage.tsx used it until 2026-12-21): a large circular button with the "Låst"/"Låst op" label and a "Tryk for at låse/låse op" hint printed BELOW it instead of inside — same gating/popup/confirmation logic either way, only the markup differs. */
   variant?: "pill" | "circle";
 }
 

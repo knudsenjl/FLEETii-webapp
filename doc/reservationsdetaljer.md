@@ -1,7 +1,7 @@
 # Reservationsdetaljer – redesign spec
 
 Design reference (canvas): https://claude.ai/artifact/H8X4T29TGx81Q1QZCidYJg
-Applies to: `BookingDetailsPage` (phone, all roles) plus a desktop layout for administrators.
+Applies to: `BookingDetailsPage` (phone, all roles), also shown by `BookingPage` (/booking, the user's home page). Mobile-first, as on an iPhone, on every screen size by default; wide format via the header button on 768 px+ screens (2026-12-21).
 All UI text is Danish and must be used exactly as written below.
 
 The canvas shows example data (CX 12 345, Volkswagen ID.3, times, guest Anna Holm). Use real data from the API.
@@ -99,7 +99,8 @@ Same as Bruger, plus:
 - `Rediger` + `Slet` always (except after end).
 - Must fit on one iPhone screen without the content area scrolling.
 
-### Administrator (desktop / laptop)
+### Administrator (desktop / laptop): only in wide format (2026-12-21)
+By default the page is shown mobile-first, as on an iPhone, for every role and screen size: the phone layout in a phone-width column (max 448 px, centered). On a 768 px+ screen the header's title row has a button that switches to wide format (one choice for all mobile-first pages, remembered on the device). In wide format administrators get the layout below; other roles get the phone layout in a wide column.
 - Same `PageHeaderView` with `title="Reservationsdetaljer"` (title renders 18 px from md up).
 - Below: two columns that wrap on narrow screens: **map** (flex 999 1 560px, min-height 640 px, radius 16 px, Live switch top-right) and **panel** (flex 1 1 380px; white, border, radius 16 px, padding 20 px).
 - Panel content in the same order as phone: title row, time card, tiles, Bruger row; then at the bottom `Rediger`/`Slet` and `Lås`/`Lås op` (min-height 48 px).
@@ -157,5 +158,5 @@ As described above.
 3. Title row with both icon pop-ups (§1.1, §3), time card (§1.2), tiles (§1.3).
 4. Roles (§2, phone).
 5. States (§4).
-6. Desktop layout for Administrator (§2).
+6. Desktop layout for Administrator (§2): only in wide format (header button), since 2026-12-21.
 7. Run `/design-sync`.

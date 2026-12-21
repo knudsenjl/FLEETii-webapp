@@ -1,7 +1,8 @@
 // The drop-in guest's page ("/gaest#‹token›", PUBLIC — no login): what the
 // "Åbn køretøjet" button in the guest's email opens (see
 // netlify/functions/_shared/guestAccess.ts's buildGuestEmailHtml). Looks like
-// the regular user's front-page hero card (BookingPage.tsx) — a
+// the regular user's old front-page hero card (BookingPage.tsx before
+// 2026-12-21) — a
 // "Kunde/Afdeling" line, the vehicle (its "Køretøj" identification in bold,
 // the model small below it,
 // labelled as on VehicleDetailsPage.tsx), the big circular Lås/Lås op control,

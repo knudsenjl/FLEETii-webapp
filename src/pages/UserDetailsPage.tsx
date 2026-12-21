@@ -115,6 +115,9 @@ type ProfileRow = {
  * view-only rendering of that user's own Standard settings/Anvendelser
  * (see the readOnly StandardSettings instance below) — a capability admins
  * didn't have before this unification.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function UserDetailsPage() {
   const { profile, costumerId, costumerName, afdelingId, afdeling, availableDepartments, refreshProfile } = useAuth();
@@ -899,7 +902,7 @@ export function UserDetailsPage() {
 
   return (
     <>
-      <PageShell>
+      <PageShell narrow>
           <PageHeader title={isSelf ? "Mine indstillinger" : userId ? "Brugerdetaljer" : creatingSysadm ? "Opret systemadministrator" : "Opret bruger"} />
 
           <PageSection>

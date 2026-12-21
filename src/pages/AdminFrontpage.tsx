@@ -82,6 +82,9 @@ type Costumer = {
  * PageHeaderNavigateField) — since this page shows no vehicle/user list of
  * its own to click a row on, picking one there navigates straight to that
  * specific vehicle's/user's own detail page instead.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function AdminFrontpage() {
   const navigate = useNavigate();
@@ -227,7 +230,7 @@ export function AdminFrontpage() {
   };
 
   return (
-    <PageShell>
+    <PageShell narrow>
       {/*
             hideAfdeling/kundeNavigate (sysadm only): the sysadm branch of
             this page (costumer list + pendingInstallationsCount above) has

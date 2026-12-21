@@ -21,6 +21,7 @@ import { fetchVehicleConflictWindows } from "../lib/bookingWindows";
 import { formatDanishDateTimeShort, nowUtcIso } from "../lib/time";
 import type { DropInGuest } from "../lib/dropIn";
 import { callFunction } from "../lib/callFunction";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** The selected vehicle, as passed in via router state from AvailablePage. */
 type ReservationVehicle = {
@@ -59,8 +60,13 @@ type ReservationVehicle = {
  * doesn't insert the booking itself — create-drop-in-booking.mts does the
  * booking (still under this admin's own RLS), the guest row and the guest's
  * email in one call. Lands on the new booking's details page afterwards.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function ConfirmPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const { session, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -282,7 +288,7 @@ export function ConfirmPage() {
   ];
 
   return (
-    <PageShell>
+    <PageShell narrow>
       <PageHeader title={editingBookingId ? "Bekræft ændring" : "Bekræft reservation"} />
 
           <PageSection>
@@ -304,7 +310,7 @@ export function ConfirmPage() {
 
               {error && <p className="text-sm text-red-600">{error}</p>}
 
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
+              <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
                 <Button
                   variant="secondary"
                   type="button"

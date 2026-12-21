@@ -95,6 +95,9 @@ type SysadmRow = {
  * can edit their own Navn/E-mail/Telefon), and the Data Filter's
  * Afdeling/Rolle/Bruger/Navn don't apply to it. The "+" in its heading
  * opens UserDetailsPage's "Opret systemadministrator" form.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function DepartmentPage() {
   const { costumerId, costumerName, afdeling, profile } = useAuth();
@@ -274,7 +277,7 @@ export function DepartmentPage() {
   const hasActiveFilter = Boolean(filterBruger || filterNavn || filterRolle || targetDepartmentId);
 
   return (
-    <PageShell minWidth0>
+    <PageShell minWidth0 narrow>
       <PageHeader
             title="Brugeradministration"
             rolleFilter={{

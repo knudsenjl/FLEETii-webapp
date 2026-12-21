@@ -39,7 +39,6 @@ import {
 import { bookingPhase, bookingTimeCardModel } from "../lib/bookingTimeCard";
 import { formatDanishClock, formatDanishWeekdayDate, utcToDanishParts } from "../lib/time";
 import { useNow } from "../hooks/useNow";
-import { useIsDesktop } from "../hooks/useMediaQuery";
 import { useDropInGuest } from "../hooks/useDropInGuest";
 import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -49,9 +48,10 @@ import { useMapViewSnapshot } from "../hooks/useMapViewSnapshot";
 import { useReloadPersistedBoolean } from "../hooks/useReloadPersistedBoolean";
 import { supabase } from "../lib/supabase";
 import { useReverseGeocode } from "../lib/geocode";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** A booking as passed in via router state from BookingsPage/AllBookingsPage, or fetched fresh by id below — a superset of useBookingLifecycle's own LifecycleBooking (the extra startDate/start/endDate/end fields are display strings this page's own formatBookingPeriod call below needs). */
-type BookingDetails = LifecycleBooking & {
+export type BookingDetails = LifecycleBooking & {
   startDate: string;
   start: string;
   endDate: string | null;
@@ -65,18 +65,19 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  * Reservation detail view ("/booking-details/:bookingId"), built to the
  * redesign spec in doc/reservationsdetaljer.md.
  *
- * Phone (every role, and admins below 768 px): the page title bar; a 200 px
- * map area; then a white panel overlapping the map by 24 px with a
- * scrolling content area and a footer pinned to the bottom (hidden when it
- * has nothing to show).
+ * Mobile-first, as on an iPhone, for every role and screen size (2026-12-21):
+ * a phone-width column (PageShell `narrow`) with the page title bar; a 200 px map area; then a white panel overlapping the map by 24 px
+ * with a scrolling content area and a footer pinned to the bottom (hidden
+ * when it has nothing to show).
  * - Content: title row (plate + online icon; make/model/km + startspærre
  *   icon; both icons open a tap pop-up), the time card (purpose, day pill,
  *   start/progress/end), two value tiles (Drivmiddel, Batteri), then the
  *   Bruger row (admins, normal booking) or the Gæst panel (staff, drop-in).
+ * Wide format (the header's button on 768 px+ screens, useWideLayout.ts):
+ *   admins get the map and the panel side by side, two wrapping columns, with
+ *   the buttons at the bottom; other roles get the phone layout, wide.
  * - Footer: Send link igen / Tilbagekald link (staff, drop-in, while the
  *   link works), Rediger · Afslut · Slet, an offline hint, Lås / Lås op.
- * Admin desktop (768 px and wider): the map and the panel side by side, two
- *   wrapping columns, with the same content and the buttons at the bottom.
  *
  * Roles and states (§2, §4):
  * - A regular user and a receptionist see the map only from 15 minutes
@@ -91,12 +92,17 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  * - Startspærre and the 12 V battery aren't delivered by 2hire yet: they
  *   show neutral placeholders.
  *
- * Normally reached with the booking pre-filled via router state
- * (BookingsPage/AllBookingsPage/ReceptionPage), which skips a round-trip; a
- * direct URL/refresh/bookmark falls back to fetching it by the :bookingId
- * route param, redirecting to the viewer's bookings list if it can't be
- * found. Booking actions (cancel, finish, edit, lock) are shared with
- * BookingPage.tsx via useBookingLifecycle.
+ * The screen itself is BookingDetailsView below. It is also the role "user"
+ * home page: BookingPage.tsx ("/booking") picks the user's current or next
+ * booking and shows it with this same view (one design for both, 2026-12-21).
+ * A regular user also gets an "Alle dine reservationer" row to /bookings.
+ *
+ * This route wrapper only finds the booking: normally passed in via router
+ * state (BookingsPage/AllBookingsPage/ReceptionPage), which skips a
+ * round-trip; a direct URL/refresh/bookmark falls back to fetching it by the
+ * :bookingId route param, redirecting to the viewer's bookings list if it
+ * can't be found. Booking actions (cancel, finish, edit, lock) come from
+ * useBookingLifecycle.
  */
 export function BookingDetailsPage() {
   const navigate = useNavigate();
@@ -113,6 +119,58 @@ export function BookingDetailsPage() {
   // commit aren't visible to a later effect until the next render).
   const [bookingLoading, setBookingLoading] = useState(!stateBooking);
   const booking = stateBooking ?? fetchedBooking;
+  /** A receptionist sees only drop-in bookings here; anything else redirects to their list (the effect below). */
+  const isReceptionist = isReceptionistRole(profile?.role);
+
+  /** Fetch-by-id fallback for a direct URL/refresh/bookmark (no router state) — skipped entirely when stateBooking is already present, since that's the common, cheaper path. */
+  useEffect(() => {
+    if (stateBooking || !bookingId) return;
+
+    let cancelled = false;
+    setBookingLoading(true);
+    void supabase
+      .from("bookings")
+      .select(BOOKINGS_SELECT_COLUMNS)
+      .eq(BOOKING_ID_COLUMN, bookingId)
+      .maybeSingle<BookingRow>()
+      .then(({ data }) => {
+        if (cancelled) return;
+        setFetchedBooking(data ? mapBookingRow(data) : null);
+        setBookingLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingId, stateBooking]);
+
+  useEffect(() => {
+    // "/bookings" is role "user" only — an admin/sysadm would get ForbiddenNotice there.
+    // A receptionist is also sent back from any booking that isn't a drop-in.
+    if ((!booking && !bookingLoading) || (booking && isReceptionist && !booking.isGuest)) {
+      navigate(bookingsListPathForRole(profile?.role), { replace: true });
+    }
+  }, [booking, bookingLoading, navigate, isReceptionist, profile?.role]);
+
+  if (!booking) {
+    return bookingLoading ? <PageLoading label="Indlæser reservation…" /> : null;
+  }
+  // The effect above is redirecting a receptionist away from a normal booking.
+  if (isReceptionist && !booking.isGuest) return null;
+
+  // key: a different booking gets a fresh view, so per-vehicle state (Live, map view) never carries over.
+  return <BookingDetailsView key={booking.id} booking={booking} title="Reservationsdetaljer" />;
+}
+
+/**
+ * The reservation screen for one booking (see the doc comment above for the
+ * layout, roles and states). Used by BookingDetailsPage
+ * ("/booking-details/:bookingId", title "Reservationsdetaljer") and by
+ * BookingPage ("/booking", the role "user" home page, title "Din
+ * reservation").
+ */
+export function BookingDetailsView({ booking, title }: { booking: BookingDetails; title: string }) {
+  const { profile } = useAuth();
   /** Whether the BOOKING's OWN department (not the admin viewer's ambient/header-selected afdelingId — an admin/sysadm viewing another department's booking would otherwise get that department's Bruger-ID/permission settings applied to this one) shows the Bruger-ID value (vs. plain E-mail) in the "Bruger:" row below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/DepartmentPage.tsx: the label is always "Bruger", only the value source swaps — who a booking belongs to is core information, not an optional extra. */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(booking?.departmentId ?? null);
 
@@ -148,9 +206,10 @@ export function BookingDetailsPage() {
   );
   /** The current time, ticking every 30 s, so the time card and the before/active/ended state move on by themselves. */
   const nowIso = useNow();
-  /** Admins on a 768 px+ screen get the two-column desktop layout (doc/reservationsdetaljer.md §2). */
-  const isDesktop = useIsDesktop();
   const isAdmin = isAnyAdmin(profile?.role);
+  /** Wide format (the header's button, 768 px+ screens): admins get the map and panel side by side, as before the mobile-first change (doc/reservationsdetaljer.md §2); everyone else gets the phone layout in a wide column. */
+  const wideLayout = useWideLayoutActive();
+  const adminDesktop = isAdmin && wideLayout;
   /** The "receptionist" role (drop-in reservations only) sees only drop-in bookings here — anything else redirects to their list (see the effect below). On a drop-in booking they get the staff parts of this page: the Bruger row, the Gæst panel and Rediger/Slet. Lås/Lås op follows the guest's own window, not the admin override (set-vehicle-lock.mts checks the same). */
   const isReceptionist = isReceptionistRole(profile?.role);
   const isDropInStaff = isAdmin || (isReceptionist && Boolean(booking?.isGuest));
@@ -170,7 +229,7 @@ export function BookingDetailsPage() {
   /** Forces a fresh fleet refetch every time this page is opened (or :bookingId changes without a remount) — VehicleContext's allVehicles/gpsPositions are otherwise only fetched once per login session by default (see useRefreshVehicles' own doc comment in VehicleContext.tsx), so twoHireVehicle's fields below (Kilometerstand/Drivmiddelniveau, and the Live-toggle default above) could otherwise stay stale for the rest of the session. Same fix as VehicleDetailsPage.tsx's identical mount effect. */
   useEffect(() => {
     void refreshVehicles();
-  }, [bookingId, refreshVehicles]);
+  }, [booking.id, refreshVehicles]);
   useEffect(() => {
     setLiveTracking(liveEnabled);
     if (liveEnabled) void refreshVehicles();
@@ -213,8 +272,8 @@ export function BookingDetailsPage() {
     handleCancelBooking,
   } = useBookingLifecycle(booking, {
     // admin/sysadm always get both Lås/Lås op buttons enabled,
-    // regardless of the booking's own window — unlike BookingPage.tsx
-    // (role "user" only), which never sets this.
+    // regardless of the booking's own window; everyone else follows the
+    // booking's own window.
     isAdminLock: isAdmin,
     useUserIdent,
     userId: profile?.user_id,
@@ -239,42 +298,6 @@ export function BookingDetailsPage() {
   /** Which icon pop-up is open (only one at a time, §3). */
   const [openPopup, setOpenPopup] = useState<"online" | "startspaerre" | null>(null);
   const closePopup = useCallback(() => setOpenPopup(null), []);
-
-  /** Fetch-by-id fallback for a direct URL/refresh/bookmark (no router state) — skipped entirely when stateBooking is already present, since that's the common, cheaper path. */
-  useEffect(() => {
-    if (stateBooking || !bookingId) return;
-
-    let cancelled = false;
-    setBookingLoading(true);
-    void supabase
-      .from("bookings")
-      .select(BOOKINGS_SELECT_COLUMNS)
-      .eq(BOOKING_ID_COLUMN, bookingId)
-      .maybeSingle<BookingRow>()
-      .then(({ data }) => {
-        if (cancelled) return;
-        setFetchedBooking(data ? mapBookingRow(data) : null);
-        setBookingLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [bookingId, stateBooking]);
-
-  useEffect(() => {
-    // "/bookings" is role "user" only — an admin/sysadm would get ForbiddenNotice there.
-    // A receptionist is also sent back from any booking that isn't a drop-in.
-    if ((!booking && !bookingLoading) || (booking && isReceptionist && !booking.isGuest)) {
-      navigate(bookingsListPathForRole(profile?.role), { replace: true });
-    }
-  }, [booking, bookingLoading, navigate, isReceptionist, profile?.role]);
-
-  if (!booking) {
-    return bookingLoading ? (
-      <PageLoading label="Indlæser reservation…" />
-    ) : null;
-  }
 
   const timeCard = bookingTimeCardModel(booking.startIso, booking.endIso, nowIso);
   /** Offline = the vehicle's last online signal says it isn't (no signal at all counts as offline, as on the fleet pages). Unknown, so not offline, until the vehicle data has loaded. */
@@ -322,7 +345,7 @@ export function BookingDetailsPage() {
   const lockConfirmationMessage =
     lockConfirmationKey === "unlocked" ? "Køretøjet er nu låst op. God tur" : lockConfirmationKey === "locked" ? "Køretøjet er nu låst" : null;
 
-  /** The map, or the placeholder when a non-admin's map window is closed (§4). Shared by the phone and desktop layouts; addressBottom lifts the address pill clear of the phone panel's overlap. */
+  /** The map, or the placeholder when a non-admin's map window is closed (§4). Shared by the phone and admin wide layouts; addressBottom lifts the address pill clear of the phone panel's overlap. */
   const renderMapArea = (addressBottom: string) =>
     mapVisible ? (
       <>
@@ -418,11 +441,14 @@ export function BookingDetailsPage() {
       </div>
 
       {isAdmin && !booking.isGuest && (
-        <BookingUserRow
-          name={booking.userFullName ?? bookingUserLabel(booking, useUserIdent) ?? "—"}
+        <PanelLinkRow
+          label="Bruger"
+          value={booking.userFullName ?? bookingUserLabel(booking, useUserIdent) ?? "—"}
           to={booking.userId ? `/user-details/${booking.userId}` : null}
         />
       )}
+      {/* A regular user's way to all their bookings (was the "Alle" button on the old home page). */}
+      {profile?.role === "user" && <PanelLinkRow value="Alle dine reservationer" to="/bookings" />}
       {isDropInStaff && booking.isGuest && dropIn.guest && (
         <DropInGuestPanel
           name={dropIn.guest.name}
@@ -481,7 +507,7 @@ export function BookingDetailsPage() {
           disabled={lockButtonsDisabled}
           busy={lockBusy}
           confirmationMessage={lockConfirmationMessage}
-          minHeight={isAdmin && isDesktop ? 48 : 52}
+          minHeight={adminDesktop ? 48 : 52}
         />
       )}
     </>
@@ -489,11 +515,11 @@ export function BookingDetailsPage() {
 
   return (
     <>
-      <PageShell>
-        <PageHeader title="Reservationsdetaljer" />
+      <PageShell narrow>
+        <PageHeader title={title} />
 
-        {isAdmin && isDesktop ? (
-          /* Admin desktop (§2): two wrapping columns, the map wide and tall, the panel beside it with the buttons at its bottom. */
+        {adminDesktop ? (
+          /* Admin wide format (§2): two wrapping columns, the map wide and tall, the panel beside it with the buttons at its bottom. */
           <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-5 overflow-y-auto pt-5">
             <div className="relative isolate z-0 min-h-[640px] flex-[999_1_560px] overflow-hidden rounded-2xl">{renderMapArea("bottom-3")}</div>
             <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-[10px] rounded-2xl border border-brand-100 bg-white p-5">
@@ -502,7 +528,7 @@ export function BookingDetailsPage() {
             </div>
           </div>
         ) : (
-          /* Phone (§1): a 200 px map area, then a white panel overlapping it by 24 px with a scrolling content area and a footer pinned to the bottom. */
+          /* Phone layout (§1): a 200 px map area, then a white panel overlapping it by 24 px with a scrolling content area and a footer pinned to the bottom. */
           <div className="flex min-h-0 flex-1 flex-col">
             {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
             <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
@@ -558,13 +584,18 @@ function LockChip({ locked, children }: { locked: boolean; children: ReactNode }
   );
 }
 
-/** The admin's Bruger row (§2): "Bruger" + the user's name, opening the user's page; without a user it is plain text. */
-function BookingUserRow({ name, to }: { name: string; to: string | null }) {
+/**
+ * A full-width tappable row in the panel: an optional small label, a value,
+ * and a chevron; without a link it is plain text. Used for the admin's Bruger
+ * row (§2: "Bruger" + the user's name, opening the user's page) and the
+ * regular user's "Alle dine reservationer" row.
+ */
+function PanelLinkRow({ label, value, to }: { label?: string; value: string; to: string | null }) {
   const inner = (
     <>
       <span className="flex min-w-0 flex-col">
-        <span className="text-xs text-brand-500">Bruger</span>
-        <span className="truncate text-[15px] font-semibold text-brand-900">{name}</span>
+        {label && <span className="text-xs text-brand-500">{label}</span>}
+        <span className="truncate text-[15px] font-semibold text-brand-900">{value}</span>
       </span>
       {to && <ChevronRightIcon className="h-5 w-5 shrink-0 text-brand-500" />}
     </>

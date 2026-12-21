@@ -55,7 +55,10 @@ import { supabase } from "../lib/supabase";
 /** Raw shape of the two use_*_ident rows as selected in the Afdelingsoplysninger fetch below. */
 type IdentRow = { name: string; value_bool: boolean | null };
 
-/** Settings page for role "admin". */
+/** Settings page for role "admin". *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
+ */
 export function SettingsAdminPage() {
   const { afdelingId } = useAuth();
   /** RettighederSettings' own exposed save()/revert() (see RettighederSettings.tsx's forwardRef) — wired into StandardSettings' onExtraCommit/onExtraRevert below so ONE "Opdater"/"Fortryd" governs every table together, rather than Tilladelser saving each toggle immediately regardless. */
@@ -240,7 +243,7 @@ export function SettingsAdminPage() {
   );
 
   return (
-    <PageShell>
+    <PageShell narrow>
       <PageHeader title="Afdelingens indstillinger" />
 
           <PageSection className="gap-4 overflow-y-auto">

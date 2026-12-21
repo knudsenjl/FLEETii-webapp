@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { use2hireVehicle } from "../contexts/VehicleContext";
@@ -9,7 +8,7 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { useScopeDisplayName } from "../hooks/useScopeDisplayName";
 import { supabase } from "../lib/supabase";
-import { fadeInUp } from "../lib/motionVariants";
+import { PageShell } from "../components/PageShell";
 import { InfoCard } from "../components/InfoCard";
 import { SectionHeading } from "../components/SectionHeading";
 import { isSettingTilladt } from "../lib/settings";
@@ -52,6 +51,9 @@ type Booking = {
  * cross-department equivalent (still the original table layout) —
  * admin/sysadm are routed there instead (see ConfirmPage.tsx), never
  * here, so this page no longer needs its own admin branch.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function BookingsPage() {
   const { session, profile, afdelingId, afdelingScopedToAllGrants, availableDepartments } = useAuth();
@@ -162,64 +164,54 @@ export function BookingsPage() {
   };
 
   return (
-    <div className="relative flex h-svh flex-col overflow-hidden bg-brand-50 text-brand-900">
-      <div
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_20%_0%,theme(colors.brand.100),transparent_45%)]"
-        aria-hidden="true"
-      />
+    <PageShell narrow allowWide={false}>
+      <PageHeader compact title="Alle dine reservationer" />
 
-      <motion.div
-        {...fadeInUp}
-        className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col px-4 pt-4"
-      >
-        <PageHeader compact title="Alle dine reservationer" />
+      <SectionHeading className="shrink-0 pb-1">Reservationer i {scopeName}</SectionHeading>
 
-        <SectionHeading className="shrink-0 pb-1">Reservationer i {scopeName}</SectionHeading>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {loading && <p className="py-3 text-center text-sm text-brand-500">Indlæser reservationer…</p>}
+        {!loading && error && <p className="py-3 text-center text-sm text-red-600">{error}</p>}
+        {!loading && !error && departmentBookings.length === 0 && (
+          // flex-1 + centered (unlike the plain top-aligned list below) —
+          // this empty state is a short, self-contained explanation, not a
+          // list, so it reads better centered in the available space
+          // rather than pinned to the top of the page. Same card styling
+          // as BookingPage.tsx's own identical empty state.
+          <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
+            <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
+            <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
+            <InfoCard>
+              {canShowNewBookingButton
+                ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"
+                : "Anmod din administrator om at lave en reservation til dig."}
+            </InfoCard>
+          </div>
+        )}
+        {!loading && !error && departmentBookings.length > 0 && (
+          <div className="flex flex-col gap-2.5 pb-4">
+            {departmentBookings.map((booking) =>
+              renderBookingCard(booking, () => navigate(`/booking-details/${booking.id}`, { state: { booking } })),
+            )}
+          </div>
+        )}
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {loading && <p className="py-3 text-center text-sm text-brand-500">Indlæser reservationer…</p>}
-          {!loading && error && <p className="py-3 text-center text-sm text-red-600">{error}</p>}
-          {!loading && !error && departmentBookings.length === 0 && (
-            // flex-1 + centered (unlike the plain top-aligned list below) —
-            // this empty state is a short, self-contained explanation, not a
-            // list, so it reads better centered in the available space
-            // rather than pinned to the top of the page. Same card styling
-            // as BookingPage.tsx's own identical empty state.
-            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
-              <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
-              <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
-              <InfoCard>
-                {canShowNewBookingButton
-                  ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"
-                  : "Anmod din administrator om at lave en reservation til dig."}
-              </InfoCard>
-            </div>
-          )}
-          {!loading && !error && departmentBookings.length > 0 && (
-            <div className="flex flex-col gap-2.5 pb-4">
-              {departmentBookings.map((booking) =>
-                renderBookingCard(booking, () => navigate(`/booking-details/${booking.id}`, { state: { booking } })),
-              )}
-            </div>
-          )}
-
-          {canShowNewBookingButton && (
-            // sticky (not shrink-0 outside the scroller): sits right after the list
-            // when everything fits, but pins to the viewport bottom — bg-brand-50
-            // matching the page background masks list items scrolling underneath —
-            // once the list overflows, so only the list itself scrolls.
-            <div className="sticky bottom-0 border-t border-brand-100 bg-brand-50 pb-5 pt-3">
-              <button
-                type="button"
-                onClick={() => navigate("/reservation")}
-                className="w-full rounded-full border border-brand-200 bg-white px-2 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-50"
-              >
-                Opret reservation
-              </button>
-            </div>
-          )}
-        </div>
-      </motion.div>
-    </div>
+        {canShowNewBookingButton && (
+          // sticky (not shrink-0 outside the scroller): sits right after the list
+          // when everything fits, but pins to the viewport bottom — bg-brand-50
+          // matching the page background masks list items scrolling underneath —
+          // once the list overflows, so only the list itself scrolls.
+          <div className="sticky bottom-0 border-t border-brand-100 bg-brand-50 pb-5 pt-3">
+            <button
+              type="button"
+              onClick={() => navigate("/reservation")}
+              className="w-full rounded-full border border-brand-200 bg-white px-2 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-50"
+            >
+              Opret reservation
+            </button>
+          </div>
+        )}
+      </div>
+    </PageShell>
   );
 }

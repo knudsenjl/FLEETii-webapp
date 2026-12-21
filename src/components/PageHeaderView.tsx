@@ -6,6 +6,7 @@
 // system library (.design-sync/entry.ts) can ship the real top pane without
 // AuthContext/Supabase/react-router. This is still the single source of truth
 // for that layout; changing it here changes it everywhere.
+import { NarrowIcon, WidenIcon } from "./LineIcons";
 import { useEffect, useMemo, useState } from "react";
 // Type-only: erased at build time, so this does not load AuthContext/Supabase.
 import type { DepartmentOption, Profile } from "../contexts/AuthContext";
@@ -148,6 +149,10 @@ export interface PageHeaderProps {
   compact?: boolean;
   /** The page's screen name (e.g. "Reservationsdetaljer"). When set, it is rendered as the header's bottom row: a white 40px bar with brand-100 top/bottom borders and the name as the page's <h1>. Every page passes its own. */
   title?: string;
+  /** Always mobile-first: keeps the title at its phone size (15 px) on wide screens too, instead of 18 px from md up. PageHeader sets it from the enclosing PageShell's `narrow`. */
+  narrow?: boolean;
+  /** The wide-format switch for mobile-first pages: a button at the right end of the title row, shown on 768 px+ screens only (CSS md:). `wide` says which way it switches (WidenIcon, arrows out to the corners, to go wide; NarrowIcon, arrows in from the corners, to go back to the phone layout). PageHeader sets it on pages whose PageShell is `narrow` (see useWideLayout.ts). Needs `title`, since it lives in the title row. */
+  layoutToggle?: { wide: boolean; onToggle: () => void };
   rolleFilter?: PageHeaderFilterField;
   brugerFilter?: PageHeaderFilterField;
   navnFilter?: PageHeaderFilterField;
@@ -229,7 +234,7 @@ const KUNDE_NAVIGATE_ALL = "__alle__";
  * `title` (optional, page-supplied — every page passes its screen name):
  * rendered last, below the role/afdeling row, as a white 40px bar with a
  * 1px brand-100 (#e3e7eb) top and bottom border, 20px side padding, and the
- * name as the page's <h1> (15px bold, 18px from md up, brand-800). Shown
+ * name as the page's <h1> (15px bold, 18px from md up unless `narrow`, brand-800). Shown
  * logged in or out, and on compact pages too.
  *
  * `afdelingNavigate` (optional, page-supplied — CostumerAdministrationPage.tsx
@@ -238,6 +243,8 @@ const KUNDE_NAVIGATE_ALL = "__alle__";
 export function PageHeaderView({
   compact = false,
   title,
+  narrow = false,
+  layoutToggle,
   rolleFilter,
   brugerFilter,
   navnFilter,
@@ -734,8 +741,20 @@ export function PageHeaderView({
         </div>
       )}
       {title && (
-        <div className="flex h-10 min-w-0 items-center border-y border-brand-100 bg-white px-5">
-          <h1 className="min-w-0 truncate text-[15px] font-bold text-brand-800 md:text-[18px]">{title}</h1>
+        <div className="flex h-10 min-w-0 items-center justify-between gap-3 border-y border-brand-100 bg-white px-5">
+          <h1 className={`min-w-0 truncate text-[15px] font-bold text-brand-800 ${narrow ? "" : "md:text-[18px]"}`}>{title}</h1>
+          {layoutToggle && (
+            /* 44 px touch target in the 40 px row: the negative margins let it overlap the row's borders/padding without growing the row. */
+            <button
+              type="button"
+              onClick={layoutToggle.onToggle}
+              aria-label={layoutToggle.wide ? "Vis som på mobil" : "Vis i bred visning"}
+              aria-pressed={layoutToggle.wide}
+              className="-my-0.5 -mr-3 hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg text-brand-700 transition hover:bg-brand-50 hover:text-brand-900 md:inline-flex"
+            >
+              {layoutToggle.wide ? <NarrowIcon /> : <WidenIcon />}
+            </button>
+          )}
         </div>
       )}
     </div>

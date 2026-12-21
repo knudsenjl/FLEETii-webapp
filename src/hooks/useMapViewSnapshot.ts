@@ -1,5 +1,5 @@
 // Shared "remember this map's pan/zoom across a genuine browser refresh"
-// hook. FleetManagementPage.tsx/BookingDetailsPage.tsx/BookingPage.tsx/
+// hook. FleetManagementPage.tsx/BookingDetailsPage.tsx/
 // VehicleDetailsPage.tsx each render a LeafletMap whose pan/zoom otherwise
 // silently resets to its default view on an actual page reload — a fresh
 // component instance starts from scratch, so neither React state nor

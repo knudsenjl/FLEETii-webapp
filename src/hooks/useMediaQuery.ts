@@ -1,6 +1,7 @@
 // Tracks a CSS media query from JavaScript, for layouts that change their
 // structure (not just their styling) at a breakpoint — e.g.
-// BookingDetailsPage's admin desktop layout (doc/reservationsdetaljer.md §2).
+// BookingDetailsPage's admin desktop layout in wide format, and the wide-format
+// choice for mobile-first pages (useWideLayout.ts).
 import { useEffect, useState } from "react";
 
 /** Whether the media query currently matches; updates when it starts or stops matching. */

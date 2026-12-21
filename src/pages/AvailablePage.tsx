@@ -22,6 +22,7 @@ import {
 import { danishDayKey, formatDanishDateTimeShort, nowUtcIso, utcToDanishParts } from "../lib/time";
 import { fetchAvailabilityWindows } from "../lib/bookingWindows";
 import type { DropInGuest } from "../lib/dropIn";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 
 /** A vehicle available for the requested period, plus a human-readable description of its free window (short "dd/mm" dates). */
@@ -52,8 +53,13 @@ function formatDanishTime(iso: string): string {
  * "Kunde/afdeling" pick) for a sysadm, who has no afdelingId of their
  * own. Carried through to ConfirmPage unchanged, which writes it as the
  * booking's department_id.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function AvailablePage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const { afdelingId, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -160,7 +166,7 @@ export function AvailablePage() {
   const selectedVehicle = availableVehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null;
 
   return (
-    <PageShell minWidth0>
+    <PageShell minWidth0 narrow>
       <PageHeader title="Ledige køretøjer" />
 
           <PageSection>
@@ -241,7 +247,7 @@ export function AvailablePage() {
                 </table>
               </div>
 
-              <div className={editingBookingId ? "grid grid-cols-2 gap-3 pt-2" : "flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end"}>
+              <div className={editingBookingId ? "grid grid-cols-2 gap-3 pt-2" : `flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
                 {editingBookingId && (
                   <Button
                     variant="secondary"

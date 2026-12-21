@@ -85,9 +85,10 @@ const TestCenterPage = lazy(() => import("./pages/TestCenterPage").then((m) => (
  * link (isPasswordRecovery — see AuthContext.tsx; this is also where a
  * clicked recovery link's redirect_to actually lands), otherwise straight
  * to their role's home page instead of showing the login form again: role
- * "user" lands on "/booking" (their current/next booking, with a "Next"
- * button through to the full list — see BookingPage.tsx's own doc
- * comment), admin/sysadm land on "/admin". A "sysadm" role
+ * "user" lands on "/booking" (their current/next booking on the shared
+ * reservation screen, with an "Alle dine reservationer" row through to the
+ * full list — see BookingPage.tsx's own doc comment), admin/sysadm land on
+ * "/admin". A "sysadm" role
  * lands on "/admin" too, same as a regular admin (it's a superset of "admin"
  * — see ProtectedRoute's requireAdmin check) — AdminFrontpage.tsx shows them
  * a costumers table and an "INSTALLATIONER" button (onward to

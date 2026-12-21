@@ -12,6 +12,7 @@ import { SectionHeading } from "../components/SectionHeading";
 import { isDropInGuestComplete, readDropInGuest, type DropInGuest } from "../lib/dropIn";
 import { homePathForRole } from "../lib/roles";
 import { useAuth } from "../contexts/AuthContext";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** The five text fields, in display order: [key, label, input type, autocomplete hint]. */
 const TEXT_FIELDS: [Exclude<keyof DropInGuest, "idChecked">, string, string, string][] = [
@@ -39,8 +40,13 @@ const EMPTY_GUEST: DropInGuest = { name: "", email: "", phone: "", address: "", 
  * create-drop-in-booking.mts. Re-entered with the same guest pre-filled on a
  * browser back-navigation from ReservationPage (that page keeps
  * `dropInGuest` on its own history state).
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function DropInGuestPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const navigate = useNavigate();
   const location = useLocation();
   const { profile } = useAuth();
@@ -64,7 +70,7 @@ export function DropInGuestPage() {
   };
 
   return (
-    <PageShell>
+    <PageShell narrow>
       <PageHeader title="Drop-in reservation" />
 
       <PageSection>
@@ -73,7 +79,7 @@ export function DropInGuestPage() {
 
           <FieldList>
             {TEXT_FIELDS.map(([key, label, type, autoComplete]) => (
-              <FieldRow key={key} className="grid grid-cols-2 gap-3 p-3 sm:p-4" label={<>{label} <RequiredMark /></>}>
+              <FieldRow key={key} className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>{label} <RequiredMark /></>}>
                 <input
                   type={type}
                   required
@@ -85,7 +91,7 @@ export function DropInGuestPage() {
                 />
               </FieldRow>
             ))}
-            <label className="flex cursor-pointer items-center gap-3 p-3 text-sm text-brand-700 sm:p-4">
+            <label className={`flex cursor-pointer items-center gap-3 p-3 text-sm text-brand-700 ${wide ? "sm:p-4" : ""}`}>
               <input
                 type="checkbox"
                 checked={guest.idChecked}

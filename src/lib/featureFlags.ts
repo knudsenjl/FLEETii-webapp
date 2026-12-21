@@ -5,7 +5,7 @@
  * Whether the "Blink" (2hire "locate") and "Horn" vehicle buttons are shown.
  * Off since 2026-12-01: Horn is still a stub and Blink isn't reliably
  * functional yet. Gates the buttons in VehicleLockControlsRow.tsx
- * (BookingDetailsPage/VehicleDetailsPage) and BookingPage.tsx's hero card;
+ * (VehicleDetailsPage);
  * the underlying hooks/handlers are left in place.
  */
 export const SHOW_BLINK_HORN = false;

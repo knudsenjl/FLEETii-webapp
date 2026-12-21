@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { use2hireGPS, use2hireVehicle, useRefreshVehicles, useSetLiveTracking } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
 import { MapOverlayMessage } from "../components/MapOverlayMessage";
-import { fadeInUp } from "../lib/motionVariants";
+import { PageShell } from "../components/PageShell";
 import { InlinePopup } from "../components/InlinePopup";
 import { LeafletMap } from "../components/LeafletMap";
 import { SectionHeading } from "../components/SectionHeading";
@@ -17,6 +16,7 @@ import { fetchDepartmentOptions, type DepartmentOption } from "../lib/department
 import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { useClickOutside } from "../hooks/useClickOutside";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** Fallback map center used when the department has no vehicles with a GPS fix yet — same as BookingDetailsPage/VehicleDetailsPage's "no GPS position" fallback, showing all of Denmark rather than one city. */
 const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
@@ -76,8 +76,13 @@ function isPageReload(): boolean {
  * filter stays page-local, narrowing the already-scoped vehicle list by
  * plate — same funnel-icon button/InlinePopup as before, just one field
  * instead of three.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function FleetManagementPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const { afdelingId, costumerId, costumerName, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -250,126 +255,112 @@ export function FleetManagementPage() {
   };
 
   return (
-    <div className="relative flex h-svh flex-col overflow-hidden bg-brand-50 text-brand-900">
-      <div
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_20%_0%,theme(colors.brand.100),transparent_45%)]"
-        aria-hidden="true"
+    <PageShell narrow>
+      <PageHeader
+        title="Kort over flåden"
+        koretoejFilter={{
+          label: "Køretøj",
+          value: filterPlate,
+          onChange: setFilterPlate,
+          options: plateOptions.map((plate) => ({ value: plate, label: plate })),
+        }}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6">
-          <motion.main
-            {...fadeInUp}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <PageHeader
-              title="Kort over flåden"
-              koretoejFilter={{
-                label: "Køretøj",
-                value: filterPlate,
-                onChange: setFilterPlate,
-                options: plateOptions.map((plate) => ({ value: plate, label: plate })),
-              }}
-            />
-
-            <section className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 sm:p-6">
-              <div className="flex items-center justify-between gap-2 space-y-4">
-                <SectionHeading>
-                  Kort over flåden{targetCostumerName ? ` hos ${targetCostumerName}` : ""}
-                </SectionHeading>
-                <div className="flex shrink-0 items-center gap-2">
-                  {vehiclesWithoutGps.length > 0 && (
-                    // z-[1001] — Leaflet's own controls/panes reach z-index 1000 (see the empty-notice's z-[1000] further down); this div otherwise has no z-index of its own, so its InlinePopup would lose to Leaflet's much higher values in the shared ambient stacking context and render underneath the map.
-                    <div className="relative z-[1001]" ref={noGpsRef}>
-                      <button
-                        type="button"
-                        onClick={() => setNoGpsOpen((prev) => !prev)}
-                        className="rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
-                      >
-                        Uden lokation
-                      </button>
-                      <InlinePopup
-                        visible={noGpsOpen}
-                        align="right"
-                        message={
-                          <>
-                            <p className="mb-2">
-                              Følgende køretøjer vises ikke, da de ikke har nogen GPS positioner endnu — vil blive
-                              opdateret når de har været ude at køre første gang:
-                            </p>
-                            <ul className="list-inside list-disc">
-                              {vehiclesWithoutGps.map((v) => (
-                                <li key={v.vehicleId}>{v.plate}</li>
-                              ))}
-                            </ul>
-                          </>
-                        }
-                      />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setClusterMarkers((prev) => !prev)}
-                    className="shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
-                  >
-                    {clusterMarkers ? "Vis alle" : "Saml køretøjer"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="relative mt-4 min-h-[16rem] flex-1 overflow-hidden rounded-2xl border border-brand-100">
-                <LeafletMap
-                  lat={savedMapView?.lat ?? stableCenter.lat}
-                  lng={savedMapView?.lng ?? stableCenter.lng}
-                  zoom={savedMapView?.zoom ?? (primary ? 13 : 7)}
-                  markerLat={center.lat}
-                  markerLng={center.lng}
-                  markerActive={primary ? tripDetectedVehicleIds.has(primary.vehicleId) : false}
-                  skipInitialFitBounds={savedMapView !== null}
-                  onViewChange={(view) => {
-                    mapViewRef.current = view;
-                    writeStoredSnapshot({ mapView: view });
-                  }}
-                  recenterFitsAllMarkers
-                  liveToggle={{ active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) }}
-                  showMarker={Boolean(primary)}
-                  markerTooltip={primary ? vehicleTooltip(primary.vehicleId) : undefined}
-                  onMarkerClick={primary ? () => goToVehicleDetails(primary.vehicleId) : undefined}
-                  extraMarkers={rest.map((g) => ({
-                    id: g.vehicleId,
-                    lat: g.lat,
-                    lng: g.lng,
-                    tooltip: vehicleTooltip(g.vehicleId),
-                    onClick: () => goToVehicleDetails(g.vehicleId),
-                    active: tripDetectedVehicleIds.has(g.vehicleId),
-                  }))}
-                  cluster={clusterMarkers}
-                  permanentTooltips
-                  showMarkerIcon={false}
-                  className="absolute inset-0"
+      <section className={`flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
+        <div className="flex items-center justify-between gap-2 space-y-4">
+          <SectionHeading>
+            Kort over flåden{targetCostumerName ? ` hos ${targetCostumerName}` : ""}
+          </SectionHeading>
+          <div className="flex shrink-0 items-center gap-2">
+            {vehiclesWithoutGps.length > 0 && (
+              // z-[1001] — Leaflet's own controls/panes reach z-index 1000 (see the empty-notice's z-[1000] further down); this div otherwise has no z-index of its own, so its InlinePopup would lose to Leaflet's much higher values in the shared ambient stacking context and render underneath the map.
+              <div className="relative z-[1001]" ref={noGpsRef}>
+                <button
+                  type="button"
+                  onClick={() => setNoGpsOpen((prev) => !prev)}
+                  className="rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
+                >
+                  Uden lokation
+                </button>
+                <InlinePopup
+                  visible={noGpsOpen}
+                  align="right"
+                  message={
+                    <>
+                      <p className="mb-2">
+                        Følgende køretøjer vises ikke, da de ikke har nogen GPS positioner endnu — vil blive
+                        opdateret når de har været ude at køre første gang:
+                      </p>
+                      <ul className="list-inside list-disc">
+                        {vehiclesWithoutGps.map((v) => (
+                          <li key={v.vehicleId}>{v.plate}</li>
+                        ))}
+                      </ul>
+                    </>
+                  }
                 />
-                {showEmptyNotice && (
-                  <MapOverlayMessage>
-                    {filteredVehicles.length === 0
-                      ? filterPlate
-                        ? "Ingen køretøjer matcher filteret"
-                        : "Der er ingen køretøjer i afdelingen"
-                      : // filteredVehicles.length > 0 but departmentGpsPositions is
-                        // still empty (the actual trigger for showEmptyNotice, see
-                        // its own effect above) — real vehicles ARE in scope, they
-                        // just haven't reported a single 2hire signal yet (brand new,
-                        // never driven/connected), so there's no lat/lng to plot.
-                        // Distinguishing this from "no vehicles" avoids the map
-                        // wrongly claiming a just-created vehicle doesn't exist.
-                        "Ingen af køretøjerne har endnu en GPS-position"}
-                  </MapOverlayMessage>
-                )}
               </div>
-
-            </section>
-          </motion.main>
+            )}
+            <button
+              type="button"
+              onClick={() => setClusterMarkers((prev) => !prev)}
+              className="shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
+            >
+              {clusterMarkers ? "Vis alle" : "Saml køretøjer"}
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+
+        <div className="relative mt-4 min-h-[16rem] flex-1 overflow-hidden rounded-2xl border border-brand-100">
+          <LeafletMap
+            lat={savedMapView?.lat ?? stableCenter.lat}
+            lng={savedMapView?.lng ?? stableCenter.lng}
+            zoom={savedMapView?.zoom ?? (primary ? 13 : 7)}
+            markerLat={center.lat}
+            markerLng={center.lng}
+            markerActive={primary ? tripDetectedVehicleIds.has(primary.vehicleId) : false}
+            skipInitialFitBounds={savedMapView !== null}
+            onViewChange={(view) => {
+              mapViewRef.current = view;
+              writeStoredSnapshot({ mapView: view });
+            }}
+            recenterFitsAllMarkers
+            liveToggle={{ active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) }}
+            showMarker={Boolean(primary)}
+            markerTooltip={primary ? vehicleTooltip(primary.vehicleId) : undefined}
+            onMarkerClick={primary ? () => goToVehicleDetails(primary.vehicleId) : undefined}
+            extraMarkers={rest.map((g) => ({
+              id: g.vehicleId,
+              lat: g.lat,
+              lng: g.lng,
+              tooltip: vehicleTooltip(g.vehicleId),
+              onClick: () => goToVehicleDetails(g.vehicleId),
+              active: tripDetectedVehicleIds.has(g.vehicleId),
+            }))}
+            cluster={clusterMarkers}
+            permanentTooltips
+            showMarkerIcon={false}
+            className="absolute inset-0"
+          />
+          {showEmptyNotice && (
+            <MapOverlayMessage>
+              {filteredVehicles.length === 0
+                ? filterPlate
+                  ? "Ingen køretøjer matcher filteret"
+                  : "Der er ingen køretøjer i afdelingen"
+                : // filteredVehicles.length > 0 but departmentGpsPositions is
+                  // still empty (the actual trigger for showEmptyNotice, see
+                  // its own effect above) — real vehicles ARE in scope, they
+                  // just haven't reported a single 2hire signal yet (brand new,
+                  // never driven/connected), so there's no lat/lng to plot.
+                  // Distinguishing this from "no vehicles" avoids the map
+                  // wrongly claiming a just-created vehicle doesn't exist.
+                  "Ingen af køretøjerne har endnu en GPS-position"}
+            </MapOverlayMessage>
+          )}
+        </div>
+
+      </section>
+    </PageShell>
   );
 }

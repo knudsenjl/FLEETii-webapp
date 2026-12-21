@@ -1,6 +1,7 @@
 // Reverse-geocoding of a vehicle's GPS position into a human-readable
-// address, shared by VehicleDetailsPage.tsx, BookingDetailsPage.tsx, and
-// BookingPage.tsx (all show this in a row directly below their map).
+// address, shared by VehicleDetailsPage.tsx and BookingDetailsPage.tsx's
+// reservation screen (also shown on BookingPage.tsx), which show it with
+// their map.
 import { useEffect, useState } from "react";
 import { callFunction } from "./callFunction";
 

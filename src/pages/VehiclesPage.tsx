@@ -63,6 +63,9 @@ type Vehicle = DisplayVehicle;
  * reached — there's no router-state seed or "stays frozen for this visit"
  * mode any more. Only the Køretøj filter stays page-local (narrows the
  * already-scoped list by plate).
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21).
  */
 export function VehiclesPage() {
   const { costumerId, costumerName, afdeling, profile } = useAuth();
@@ -171,7 +174,7 @@ export function VehiclesPage() {
   }, [vehicles]);
 
   return (
-    <PageShell minWidth0>
+    <PageShell minWidth0 narrow>
       <PageHeader
             title="Køretøjsadministration"
             koretoejFilter={{

@@ -34,6 +34,7 @@ import {
 import { DROP_IN_DEFAULT_ANVENDELSE, dropInLabel, readDropInGuest } from "../lib/dropIn";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useTimedFlag } from "../hooks/useTimedFlag";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /**
  * Every field this page's form needs to fully restore itself — stashed into
@@ -138,8 +139,13 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * decision 2026-09-26; the receptionist can still switch it off), Slut
  * can't be switched off (a drop-in must end — the guest's link window is
  * derived from it), and the guest rides along to AvailablePage/ConfirmPage.
+ *
+ * Always mobile-first, as on an iPhone, on every screen size (PageShell
+ * `narrow`, 2026-12-21), like the rest of the reservation flow.
  */
 export function ReservationPage() {
+  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  const wide = useWideLayoutActive();
   const { session, profile, afdelingId, afdeling, costumerName } = useAuth();
   /** Whether afdelingId's department shows the Bruger-ID value (vs. plain E-mail) below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/BookingDetailsPage.tsx: the label is always "Bruger", only the value source swaps — this is the actual required field for picking who a booking is for, not an optional extra. */
   const { useUserIdent } = useIdentSettings(afdelingId);
@@ -621,7 +627,7 @@ export function ReservationPage() {
   }
 
   return (
-    <PageShell>
+    <PageShell narrow>
       <PageHeader title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"} />
 
           <PageSection>
@@ -636,7 +642,7 @@ export function ReservationPage() {
                     // of their own, so this booking's target department must
                     // be picked explicitly before AvailablePage can even show
                     // a scoped vehicle list.
-                    <FieldRow className="grid grid-cols-2 gap-3 p-3 sm:p-4" label={<>Kunde/afdeling <RequiredMark /></>}>
+                    <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Kunde/afdeling <RequiredMark /></>}>
                       <select
                         value={selectedDepartmentId}
                         onChange={(e) => {
@@ -660,7 +666,7 @@ export function ReservationPage() {
                       </select>
                     </FieldRow>
                   )}
-                  <FieldRow className="grid grid-cols-2 gap-3 p-3 sm:p-4" label={<>Bruger {isAdmin && <RequiredMark />}</>}>
+                  <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Bruger {isAdmin && <RequiredMark />}</>}>
                     {dropInBrugerLabel !== null ? (
                       <input
                         type="text"
@@ -701,7 +707,7 @@ export function ReservationPage() {
                       rather than relying on a border-t-0 override to beat it
                       on specificity. */}
                   <div>
-                    <FieldRow className="grid grid-cols-2 gap-3 p-3 sm:p-4" label={<>Anvendelse <RequiredMark /></>}>
+                    <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Anvendelse <RequiredMark /></>}>
                       {/* text-[16px], not text-sm — every role (incl. plain "user" on a phone) reaches this field, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's own inputs (see its comment) — unlike the sysadm-only Kunde/afdeling and admin-only Bruger <select>s above, which stay text-sm since a Bruger never focuses those. */}
                       <select
                         required
@@ -720,7 +726,7 @@ export function ReservationPage() {
                     </FieldRow>
                     {anvendelseOption === ANDET_VALUE && (
                       <FieldRow
-                        className="grid grid-cols-2 gap-3 px-3 pb-3 sm:px-4 sm:pb-4"
+                        className={`grid grid-cols-2 gap-3 px-3 pb-3 ${wide ? "sm:px-4 sm:pb-4" : ""}`}
                         labelClassName="flex items-center justify-end text-sm font-medium text-brand-700"
                         label={<>Angiv årsag <RequiredMark /></>}
                       >
@@ -736,7 +742,7 @@ export function ReservationPage() {
                       </FieldRow>
                     )}
                   </div>
-                  <div className="relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 sm:p-4">
+                  <div className={`relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 ${wide ? "sm:p-4" : ""}`}>
                     <label className="flex items-center text-sm font-medium text-brand-700">
                       Start
                     </label>
@@ -772,7 +778,7 @@ export function ReservationPage() {
                     />
                     <InlinePopup visible={warningKey === "start"} message="Start kan ikke være før nu" variant="warning" />
                   </div>
-                  <div className="relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 sm:p-4">
+                  <div className={`relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 ${wide ? "sm:p-4" : ""}`}>
                     <label className="flex items-center text-sm font-medium text-brand-700">
                       Slut
                     </label>
@@ -847,7 +853,7 @@ export function ReservationPage() {
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
+                <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
                   <Button
                     variant="secondary"
                     type="button"
