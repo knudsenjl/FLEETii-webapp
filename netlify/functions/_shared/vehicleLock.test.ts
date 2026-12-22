@@ -96,6 +96,20 @@ describe("sendAndRecordLock", () => {
       "upsert_vehicle_signal_if_newer",
       expect.objectContaining({ p_vehicle_id: "v1", p_signal: "locked", p_data: { locked: false } }),
     );
+    // "start" (Lås op) switches the startspærre off.
+    expect(rpc).toHaveBeenCalledWith(
+      "upsert_vehicle_signal_if_newer",
+      expect.objectContaining({ p_vehicle_id: "v1", p_signal: "immobilizer", p_data: { active: false } }),
+    );
+  });
+
+  it('records the startspærre as active after "stop" (Lås), even when the locked flag says otherwise', async () => {
+    const { admin, rpc } = fakeAdmin();
+    await expect(sendAndRecordLock(admin, { ...base, command: "stop" })).resolves.toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith(
+      "upsert_vehicle_signal_if_newer",
+      expect.objectContaining({ p_signal: "immobilizer", p_data: { active: true } }),
+    );
   });
 
   it("writes nothing when 2hire fails, and reports it as 502", async () => {

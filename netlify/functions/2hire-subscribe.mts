@@ -48,9 +48,10 @@ import { requireSysadm } from "./_shared/serverAuth.js";
 import {
   getGlobalCredentials,
   subscribeToGenericSignals,
-  subscribeToSpecificSignals,
+  subscribeToSpecificSignal,
   unsubscribeFromGenericSignals,
-  unsubscribeFromSpecificSignals,
+  unsubscribeFromSpecificSignal,
+  TRACKED_SPECIFIC_SIGNALS,
   type TwoHireCredentials,
 } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
@@ -139,17 +140,23 @@ const functionHandler = async (req: Request) => {
     ];
   }
 
-  // Each subscription needs both wildcard topics registered separately —
-  // 2hire treats "generic" and "specific" as independent subscriptions, so
-  // one succeeding doesn't imply the other did. Both attempted regardless
-  // (same "keep going, surface what failed" pattern as the outer loop).
+  // Each subscription needs every topic registered separately — the generic
+  // wildcard plus one topic per tracked specific signal (2hire has no
+  // wildcard for "specific"; see TRACKED_SPECIFIC_SIGNALS). 2hire treats them
+  // as independent subscriptions, so one succeeding doesn't imply another
+  // did. All attempted regardless (same "keep going, surface what failed"
+  // pattern as the outer loop).
   const topics: {
     label: string;
     subscribe: typeof subscribeToGenericSignals;
     unsubscribe: typeof unsubscribeFromGenericSignals;
   }[] = [
     { label: "generic", subscribe: subscribeToGenericSignals, unsubscribe: unsubscribeFromGenericSignals },
-    { label: "specific", subscribe: subscribeToSpecificSignals, unsubscribe: unsubscribeFromSpecificSignals },
+    ...TRACKED_SPECIFIC_SIGNALS.map((signal) => ({
+      label: `specific:${signal}`,
+      subscribe: (url: string, credentials: TwoHireCredentials) => subscribeToSpecificSignal(signal, url, credentials),
+      unsubscribe: (url: string, credentials: TwoHireCredentials) => unsubscribeFromSpecificSignal(signal, url, credentials),
+    })),
   ];
 
   const failures: { label: string; error: string }[] = [];
@@ -169,7 +176,7 @@ const functionHandler = async (req: Request) => {
       } catch (error) {
         const message = error instanceof Error ? error.message : "Ukendt fejl.";
         console.warn(
-          `[2hire-subscribe] unsubscribeFrom${topic.label === "generic" ? "Generic" : "Specific"}Signals failed for ${subscription.label} (continuing to subscribe anyway):`,
+          `[2hire-subscribe] unsubscribe (${topic.label}) failed for ${subscription.label} (continuing to subscribe anyway):`,
           message,
         );
       }
@@ -179,7 +186,7 @@ const functionHandler = async (req: Request) => {
       } catch (error) {
         const message = error instanceof Error ? error.message : "Ukendt fejl.";
         console.warn(
-          `[2hire-subscribe] subscribeTo${topic.label === "generic" ? "Generic" : "Specific"}Signals failed for ${subscription.label}:`,
+          `[2hire-subscribe] subscribe (${topic.label}) failed for ${subscription.label}:`,
           message,
         );
         failures.push({ label: `${subscription.label} (${topic.label})`, error: message });

@@ -79,7 +79,17 @@ export type LockCommandResult = { ok: true } | { ok: false; status: number; erro
  *      signal_value (who drove — e.g. { user_id });
  *   2. the persisted `locked` resting state, via the same
  *      upsert_vehicle_signal_if_newer() RPC every 2hire signal uses
- *      (vehicle_signals is a view over vehicle_signals_latest, not writable).
+ *      (vehicle_signals is a view over vehicle_signals_latest, not writable);
+ *   3. the startspærre (immobilizer) state as the "immobilizer" signal,
+ *      { active: command === "stop" } — 2hire's "stop" (Lås) switches the
+ *      startspærre on and "start" (Lås op, Frigiv køretøj) switches it off
+ *      (confirmed by the user 2026-12-22). Like the history row it follows
+ *      the physical command, not `locked`. It is a copy of "is the latest
+ *      lock/unlock history row a lock" that clients can read (history has
+ *      no client select policy), shown as the Startspærre icon on
+ *      BookingDetailsPage.tsx. A failure here is only logged: the car has
+ *      already obeyed and `locked` is saved, so failing the whole request
+ *      would make the page undo a lock that did happen.
  * So vehicle_signals.locked always reflects a CONFIRMED real command, never
  * wishful thinking. A 2hire failure is surfaced (not swallowed) — the person
  * pressing the button needs to know the vehicle didn't respond. `costumerId`
@@ -134,6 +144,16 @@ export async function sendAndRecordLock(
   if (upsertError) {
     console.error(`[${logTag}] upsert failed:`, upsertError);
     return { ok: false, status: 500, error: "Kunne ikke gemme lås-status. Prøv igen." };
+  }
+
+  const { error: immobilizerError } = await admin.rpc("upsert_vehicle_signal_if_newer", {
+    p_vehicle_id: vehicleId,
+    p_signal: "immobilizer",
+    p_timestamp: fulfilledAt,
+    p_data: { active: command === "stop" },
+  });
+  if (immobilizerError) {
+    console.error(`[${logTag}] immobilizer upsert failed (startspærre shown stale until the next lock/unlock):`, immobilizerError);
   }
 
   return { ok: true };

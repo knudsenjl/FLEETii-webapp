@@ -50,6 +50,12 @@ type VehicleSignalRow = {
   last_trip_start_at: string | null;
   last_trip_end_at: string | null;
   online_false_since: string | null;
+  external_voltage: number | null;
+  external_voltage_updated_at: string | null;
+  autonomy_meters: number | null;
+  autonomy_meters_updated_at: string | null;
+  immobilizer_active: boolean | null;
+  immobilizer_updated_at: string | null;
 };
 
 /** Formats a timestamptz value as Danish-time "DD/MM/YYYY HH.MM" (2hire's wire format), or "" if null — Danish explicitly, not the browser's own timezone (see lib/time.ts). */
@@ -69,6 +75,16 @@ function formatDistanceMeters(meters: number | null): string {
 /** Formats a raw percentage as "NN%" (2hire's wire format), or "" if null. Rounded — 2hire's real API has been observed to occasionally report a fractional percentage (e.g. battery level), which would otherwise render with a "." decimal point (JS's own Number->string convention) rather than the "," a Danish reader expects; rounding to a whole number sidesteps that separator question entirely, matching how a fuel/battery gauge is normally shown anyway. */
 function formatPercentage(percentage: number | null): string {
   return percentage === null ? "" : `${Math.round(percentage)}%`;
+}
+
+/** Formats a range in meters as Danish whole km ("174 km", "1.205 km"), or "" if null. */
+export function formatRangeKm(meters: number | null): string {
+  return meters === null ? "" : `${Math.round(meters / 1000).toLocaleString("da-DK")} km`;
+}
+
+/** Formats a voltage as Danish "12,5 V" (one decimal, comma separator), or "" if null. */
+export function formatVoltage(volts: number | null): string {
+  return volts === null ? "" : `${volts.toFixed(1).replace(".", ",")} V`;
 }
 
 /**
@@ -114,6 +130,12 @@ function toVehicle2Hire(
     lastTripStartIso: signal?.last_trip_start_at ?? null,
     lastTripEndIso: signal?.last_trip_end_at ?? null,
     onlineFalseSinceIso: signal?.online_false_since ?? null,
+    immobilizerActive: signal?.immobilizer_active ?? null,
+    immobilizerUpdatedAtIso: signal?.immobilizer_updated_at ?? null,
+    autonomyRange: formatRangeKm(signal?.autonomy_meters ?? null),
+    autonomyRangeUpdatedAtIso: signal?.autonomy_meters_updated_at ?? null,
+    externalVoltage: formatVoltage(signal?.external_voltage ?? null),
+    externalVoltageUpdatedAtIso: signal?.external_voltage_updated_at ?? null,
     brakingSystemWarning: "",
     brakingSystemWarningUpdatedAt: "",
     drivingRelatedFailureWarning: "",
@@ -148,7 +170,7 @@ export const liveVehicleDataSource: VehicleDataSource = {
       supabase
         .from("vehicle_signals")
         .select(
-          "vehicle_id, online, online_updated_at, autonomy_percentage, autonomy_percentage_updated_at, distance_covered_meters, distance_covered_updated_at, trip_detected, trip_detected_updated_at, last_trip_start_at, last_trip_end_at, online_false_since",
+          "vehicle_id, online, online_updated_at, autonomy_percentage, autonomy_percentage_updated_at, distance_covered_meters, distance_covered_updated_at, trip_detected, trip_detected_updated_at, last_trip_start_at, last_trip_end_at, online_false_since, external_voltage, external_voltage_updated_at, autonomy_meters, autonomy_meters_updated_at, immobilizer_active, immobilizer_updated_at",
         )
         .returns<VehicleSignalRow[]>(),
       supabase.from("vehicle_departments").select("vehicle_id, department_id").returns<VehicleDepartmentRow[]>(),

@@ -18,8 +18,9 @@
 // name isn't safe to run through upsert_vehicle_signal_if_newer()'s generic
 // mapping (see vehicle_signals_upsert_if_newer_function.sql) since a
 // different OEM's own signal name could coincidentally collide with a real
-// generic one, but a deliberately named, known-safe exception (like
-// "trip_detected" — confirmed by 2hire to genuinely be a "specific" signal,
+// generic one, but a deliberately named, known-safe exception (the
+// TRACKED_SPECIFIC_SIGNALS in _shared/twoHireClient.ts: "external_voltage",
+// and "trip_detected" — confirmed by 2hire to genuinely be a "specific" signal,
 // not generic as vehicle_signals_add_trip_detected.sql originally assumed)
 // is fine to apply the same way a generic signal would be.
 // A "position" or "trip_detected" signal additionally pushes a Realtime
@@ -43,13 +44,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isWebhookSignatureValid } from "./_shared/webhookSignature.js";
+import { TRACKED_SPECIFIC_SIGNALS } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
 const TOPIC_PATTERN = /^vehicle:([^:]+):(generic|specific):([a-z_]+)$/;
 
 /** "Specific" signal names that ARE applied to vehicle_signals "current state" despite arriving under the "specific" topic kind — see this file's own header comment for why this needs to be an explicit, known-safe allowlist rather than every specific signal. */
-const SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE = new Set(["trip_detected"]);
+const SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE = new Set<string>(TRACKED_SPECIFIC_SIGNALS);
 
 type SignalPayload = { timestamp: number; data: Record<string, unknown> };
 type WebhookBody = { topic: string; payload: SignalPayload };

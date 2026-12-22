@@ -29,6 +29,7 @@ import { requireSysadm } from "./_shared/serverAuth.js";
 import {
   fetchGenericVehicleSignal,
   fetchSpecificVehicleSignal,
+  TRACKED_SPECIFIC_SIGNALS,
   type TwoHireCredentials,
 } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
@@ -36,7 +37,8 @@ import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
 const GENERIC_SIGNALS = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online"] as const;
-const SPECIFIC_SIGNALS = ["trip_detected"] as const;
+/** The specific signals this app tracks (trip_detected, external_voltage) — see TRACKED_SPECIFIC_SIGNALS. */
+const SPECIFIC_SIGNALS = TRACKED_SPECIFIC_SIGNALS;
 
 /**
  * How many (vehicle, signal) pairs to fetch from 2hire at once. A full-fleet

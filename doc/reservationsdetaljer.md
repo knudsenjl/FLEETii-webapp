@@ -57,9 +57,9 @@ Background #f3f5f7, radius 12 px, padding 12×14 px.
 
 ### 1.3 Tiles
 Two-column grid, 8 px gap. Each tile: 1 px border #e3e7eb, radius 12 px, padding 12×14 px; label 12 px (#425c79), value 16 px semibold, icon 22 px stroke icon on the right.
-- `Drivmiddel` → e.g. `El · 82 %` (fuel-pump icon)
-- `Batteri` → e.g. `12,6 V` (battery icon)
-- When timestamps are shown, the label becomes `Drivmiddel · HH:MM` / `Batteri · HH:MM`.
+- Row 1: `Drivmiddel` → e.g. `El · 82 %` (fuel-pump icon) · `Rækkevidde` → e.g. `174 km` (route icon; 2hire's generic `autonomy_meters`, added 2026-12-22)
+- Row 2, full width: `Batteri` → e.g. `12,6 V` (battery icon; 2hire's specific `external_voltage`)
+- When timestamps are shown, the label becomes `Drivmiddel · HH:MM` / `Rækkevidde · HH:MM` / `Batteri · HH:MM`.
 
 Do **not** show Anvendelse or Kilometerstand as tiles (they live in the time card and title row).
 
@@ -117,6 +117,8 @@ Both are real `<button>`s, 44×44 px touch area, 22 px icon:
 | Offline (wifi with diagonal line) | red #b91c1c | `Køretøjet offline siden HH:MM` |
 | Startspærre inactive (shield with check) | #425c79 | `Startspærre inaktiv` |
 | Startspærre active | red #b91c1c | `Startspærre aktiv` |
+
+Startspærre is the effect of Lås (user, 2026-12-22): on when FLEETii's latest confirmed 2hire command was "stop" (Lås), off after "start" (Lås op, Frigiv køretøj). Pop-up text gets ` · kl. HH:MM` (when that command ran). No command on record: neutral icon, `Startspærre: ingen data endnu`.
 
 Pop-up: small white card under the icon, right-aligned, 1 px border #c3cbd4, radius 10 px, shadow, 13 px medium text (use `InlinePopup` if it fits).
 Behaviour: opens on tap; closes on a second tap on the icon, on a tap/click anywhere outside, and on Escape. Only one pop-up open at a time. **Never use hover or `title` tooltips.**

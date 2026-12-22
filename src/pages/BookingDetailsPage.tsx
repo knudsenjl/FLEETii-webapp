@@ -19,6 +19,7 @@ import {
   ChevronRightIcon,
   ClockIcon,
   FuelIcon,
+  RouteIcon,
   ShieldCheckIcon,
   WifiIcon,
   WifiOffIcon,
@@ -71,7 +72,8 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  * when it has nothing to show).
  * - Content: title row (plate + online icon; make/model/km + startspærre
  *   icon; both icons open a tap pop-up), the time card (purpose, day pill,
- *   start/progress/end), two value tiles (Drivmiddel, Batteri), then the
+ *   start/progress/end), three value tiles (Drivmiddel and Rækkevidde side
+ *   by side, Batteri full width below), then the
  *   Bruger row (admins, normal booking) or the Gæst panel (staff, drop-in).
  * Wide format (the header's button on 768 px+ screens, useWideLayout.ts):
  *   admins get the map and the panel side by side, two wrapping columns, with
@@ -89,8 +91,11 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  *   Rediger/Slet.
  * - Offline (vehicle not online): red online icon, greyed map, data ages on
  *   every value, and Lås/Lås op greyed out with a hint, for every role.
- * - Startspærre and the 12 V battery aren't delivered by 2hire yet: they
- *   show neutral placeholders.
+ * - Startspærre (since 2026-12-22) is the effect of Lås: on after FLEETii's
+ *   last confirmed command was Lås ("stop"), off after Lås op/Frigiv
+ *   ("start"); red when on, grey when off, neutral "ingen data" when no
+ *   command is on record. The 12 V battery ("Batteri") is 2hire's external_voltage
+ *   signal (since 2026-12-22), shown in volts with its data age.
  *
  * The screen itself is BookingDetailsView below. It is also the role "user"
  * home page: BookingPage.tsx ("/booking") picks the user's current or next
@@ -291,7 +296,11 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
     setLockBusy(nextLocked ? "lock" : "unlock");
     const success = await setLock(nextLocked);
     setLockBusy(null);
-    if (success) triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
+    if (success) {
+      triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
+      // Re-read the vehicle data, so the Startspærre icon shows the new state.
+      void refreshVehicles();
+    }
   };
   /** The drop-in guest (staff only), for the Gæst panel and the Send link igen / Tilbagekald link buttons. */
   const dropIn = useDropInGuest(booking?.id ?? "", booking?.endIso ?? null, Boolean(booking && isDropInStaff && booking.isGuest));
@@ -331,6 +340,19 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const fuelValue =
     [vehicleIdentInfo?.drivmiddel, twoHireVehicle?.autonomyPercentage?.replace(/%$/, " %")].filter(Boolean).join(" · ") || "—";
   const fuelTime = showTimes ? clock(twoHireVehicle?.autonomyPercentageUpdatedAtIso) : null;
+  /** Startspærre icon (doc/reservationsdetaljer.md §3): on after Lås, off after Lås op (see the file comment). */
+  const immobilizerActive = twoHireVehicle?.immobilizerActive ?? null;
+  const immobilizerTime = clock(twoHireVehicle?.immobilizerUpdatedAtIso);
+  const immobilizerMessage =
+    immobilizerActive === null
+      ? "Startspærre: ingen data endnu"
+      : `Startspærre ${immobilizerActive ? "aktiv" : "inaktiv"}${immobilizerTime ? ` · ${immobilizerTime}` : ""}`;
+  /** Rækkevidde tile: remaining range, "174 km" (2hire's autonomy_meters signal). */
+  const rangeValue = twoHireVehicle?.autonomyRange || "—";
+  const rangeTime = showTimes ? clock(twoHireVehicle?.autonomyRangeUpdatedAtIso) : null;
+  /** Batteri tile: the 12 V starter battery's voltage, "12,5 V" (2hire's external_voltage signal). */
+  const batteryValue = twoHireVehicle?.externalVoltage || "—";
+  const batteryTime = showTimes ? clock(twoHireVehicle?.externalVoltageUpdatedAtIso) : null;
 
   /** Lås/Lås op: shown throughout, except after end for non-admins; greyed out while the vehicle is offline, or when the rules don't allow either command now (a non-admin before start). */
   const showLockButtons = isAdmin || phase !== "ended";
@@ -420,11 +442,11 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             {subtitle || "—"}
             {subtitleTime && <span className="text-xs"> · {subtitleTime}</span>}
           </p>
-          {/* Startspærre isn't delivered by 2hire yet: a neutral icon with a placeholder text (doc/reservationsdetaljer.md, step 1 decision). */}
           <IconPopupButton
             label="Startspærre"
             icon={<ShieldCheckIcon />}
-            message="Startspærre: ingen data endnu"
+            tone={immobilizerActive ? "problem" : "neutral"}
+            message={immobilizerMessage}
             open={openPopup === "startspaerre"}
             onToggle={() => setOpenPopup((current) => (current === "startspaerre" ? null : "startspaerre"))}
             onClose={closePopup}
@@ -436,8 +458,13 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
 
       <div className="grid grid-cols-2 gap-2">
         <VehicleValueTile label={fuelTime ? `Drivmiddel · ${fuelTime}` : "Drivmiddel"} value={fuelValue} icon={<FuelIcon />} />
-        {/* The 12 V battery isn't delivered by 2hire yet: placeholder value. */}
-        <VehicleValueTile label="Batteri" value="—" icon={<BatteryIcon />} />
+        <VehicleValueTile label={rangeTime ? `Rækkevidde · ${rangeTime}` : "Rækkevidde"} value={rangeValue} icon={<RouteIcon />} />
+        <VehicleValueTile
+          className="col-span-2"
+          label={batteryTime ? `Batteri · ${batteryTime}` : "Batteri"}
+          value={batteryValue}
+          icon={<BatteryIcon />}
+        />
       </div>
 
       {isAdmin && !booking.isGuest && (

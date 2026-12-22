@@ -37,6 +37,18 @@ export interface Vehicle2Hire {
   lastTripStartIso?: string | null;
   lastTripEndIso?: string | null;
   onlineFalseSinceIso?: string | null;
+  /** Startspærre (immobilizer): true = on, false = off, null = no lock/unlock command on record. Follows FLEETii's last confirmed 2hire command ("stop"/Lås = on, "start"/Lås op = off), stored as the "immobilizer" signal by netlify/functions/_shared/vehicleLock.ts. Optional for the same mock-fixture reason as tripDetected. Shown as BookingDetailsPage.tsx's Startspærre icon. */
+  immobilizerActive?: boolean | null;
+  /** When that command was carried out, as an ISO timestamp (null if none). */
+  immobilizerUpdatedAtIso?: string | null;
+  /** Remaining range, Danish-formatted in whole km ("174 km"), from 2hire's generic "autonomy_meters" signal ("" if never received). Optional for the same mock-fixture reason as tripDetected. Shown in BookingDetailsPage.tsx's "Rækkevidde" tile. */
+  autonomyRange?: string;
+  /** When that range was reported, as an ISO timestamp (null if never received). */
+  autonomyRangeUpdatedAtIso?: string | null;
+  /** The 12 V starter battery's voltage, Danish-formatted with one decimal ("12,5 V"), from 2hire's "external_voltage" specific signal ("" if never received). Optional for the same mock-fixture reason as tripDetected. Shown in BookingDetailsPage.tsx's "Batteri" tile. */
+  externalVoltage?: string;
+  /** When that voltage was measured, as an ISO timestamp (null if never received). */
+  externalVoltageUpdatedAtIso?: string | null;
   brakingSystemWarning: string;
   brakingSystemWarningUpdatedAt: string;
   drivingRelatedFailureWarning: string;

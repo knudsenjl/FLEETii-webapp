@@ -4,8 +4,11 @@
 // fill, not just the hue, tells them apart at this small size (user feedback
 // 2026-09-27). Not green, which already means "driving" (the car icon next to
 // it). A vehicle that is offline (Online error) instead shows a red
-// crossed-out broadcast icon (OfflineIcon) in place of the "!" (user request
-// 2026-09-30). Renders nothing if `issues` is empty.
+// crossed-out wi-fi icon in place of the "!" (user request 2026-09-30) —
+// LineIcons.tsx's WifiOffIcon, the same icon as BookingDetailsPage's online
+// button, so "offline" looks the same everywhere (user request 2026-12-22;
+// it used to be its own broadcast-arcs glyph). Renders nothing if `issues`
+// is empty.
 //
 // Deliberately NOT built on InlinePopup (components/InlinePopup.tsx), unlike
 // most of this app's other small popovers: this button lives inside a
@@ -21,17 +24,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { healthLevel, type HealthIssue } from "../lib/vehicleHealth";
-
-/** Red "no signal" glyph: broadcast arcs around a dot, struck through diagonally. */
-function OfflineIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
-      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-      <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" />
-      <path d="M3 3l18 18" />
-    </svg>
-  );
-}
+import { WifiOffIcon } from "./LineIcons";
 
 interface VehicleHealthIndicatorProps {
   issues: HealthIssue[];
@@ -90,13 +83,13 @@ export function VehicleHealthIndicator({ issues }: VehicleHealthIndicatorProps) 
         aria-label={`${isError ? "Fejl" : "Advarsel"}: ${issues.map((issue) => issue.label).join(", ")}`}
         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[0.65rem] font-bold leading-none transition ${
           isOffline
-            ? "text-red-600 hover:text-red-700"
+            ? "text-red-700 hover:text-red-800"
             : isError
               ? "border border-red-600 bg-red-600 text-white hover:bg-red-700"
               : "border border-amber-500 bg-amber-50 text-amber-600 hover:bg-amber-100"
         }`}
       >
-        {isOffline ? <OfflineIcon /> : "!"}
+        {isOffline ? <WifiOffIcon className="h-4 w-4" /> : "!"}
       </button>
       {open &&
         popupPosition &&
