@@ -162,3 +162,21 @@ export async function resolveDepartmentNames(
   }
   return resolved;
 }
+
+/**
+ * Every department that is the user's "own": their home department plus each
+ * department they hold a user_departments grant for — the same set the Data
+ * Filter offers, and the server-side twin of the DB's is_own_department()
+ * (supabase/receptionist_role_add.sql). Used to scope a receptionist to drop-in
+ * bookings in their own department(s).
+ */
+export async function findOwnDepartmentIds(
+  admin: SupabaseClient,
+  { userId, departmentId }: { userId: string; departmentId: string | null },
+): Promise<Set<string>> {
+  const { data, error } = await admin.from("user_departments").select("department_id").eq("user_id", userId).returns<{ department_id: string }[]>();
+  if (error) throw new Error(`Kunne ikke slå brugerens afdelinger op: ${error.message}`);
+  const ids = new Set((data ?? []).map((row) => row.department_id));
+  if (departmentId) ids.add(departmentId);
+  return ids;
+}

@@ -12,7 +12,7 @@ import { InlinePopup } from "../components/InlinePopup";
 import { PageSection } from "../components/PageSection";
 import { SectionHeading } from "../components/SectionHeading";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin, isSysadm } from "../lib/roles";
+import { isAnyAdmin, isSysadm, isReceptionist } from "../lib/roles";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
 import { APP_VERSION_INFO } from "../lib/appVersion";
 
@@ -43,7 +43,9 @@ import { APP_VERSION_INFO } from "../lib/appVersion";
  * LoginPage, so both stay hidden for them too. Administratormanual shows
  * for "admin" AND "sysadm" (a sysadm is a superset of admin and still
  * administers departments day-to-day); Sysadm-manual shows only for
- * "sysadm". Brugermanual has no such gate; every role may want it.
+ * "sysadm". Brugermanual has no gate, except that a "receptionist" sees only
+ * their own Receptionistmanual (VITE_RECEPTIONISTMANUAL_URL, 2026-12-08) —
+ * the same single manual their welcome email links to.
  *
  * fleetiiAdministratormanualUrl/VITE_FLEETIIMANUAL_URL keep their original
  * names (matching the untouched public/manualer/ filename) even though the
@@ -57,6 +59,8 @@ export function AboutPage() {
   const brugerguideUrl = import.meta.env.VITE_BRUGERMANUAL_URL;
   const administratormanualUrl = import.meta.env.VITE_ADMINMANUAL_URL;
   const fleetiiAdministratormanualUrl = import.meta.env.VITE_FLEETIIMANUAL_URL;
+  const receptionistmanualUrl = import.meta.env.VITE_RECEPTIONISTMANUAL_URL;
+  const viewerIsReceptionist = isReceptionist(profile?.role);
 
   return (
     <PageShell>
@@ -67,7 +71,7 @@ export function AboutPage() {
               <div className="flex items-center justify-between gap-3">
                 <SectionHeading>Om FLEETii</SectionHeading>
                 <div className="flex shrink-0 flex-col gap-2">
-                  {brugerguideUrl && (
+                  {brugerguideUrl && !viewerIsReceptionist && (
                     <a
                       href={brugerguideUrl}
                       target="_blank"
@@ -97,6 +101,16 @@ export function AboutPage() {
                       Sysadm-manual
                     </a>
                   )}
+                  {receptionistmanualUrl && viewerIsReceptionist && (
+                    <a
+                      href={receptionistmanualUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-center text-sm font-semibold text-brand-700 transition hover:bg-brand-100"
+                    >
+                      Receptionistmanual
+                    </a>
+                  )}
                 </div>
               </div>
 
@@ -107,7 +121,7 @@ export function AboutPage() {
               </p>
 
               <p className="text-sm text-brand-700">
-                FLEETii understøtter flådeadministratorer og køretøjsbrugere i din organisation.
+                FLEETii understøtter flådeadministratorer, køretøjsbrugere og receptionister i din organisation.
               </p>
 
               <div className="flex flex-col gap-1.5">
@@ -127,6 +141,15 @@ export function AboutPage() {
                   bl.a. låse din reserverede bil op direkte fra din mobil uden adgang til den
                   fysiske bilnøgle, og låse den under brugen af bilen og ved afslutning af
                   reservationen.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-sm font-semibold text-brand-800">Receptionister</h3>
+                <p className="text-sm text-brand-700">
+                  Her kan du booke køretøjer til besøgende uden en FLEETii-bruger, fx til en
+                  prøvetur. Gæsten får en email med et link, hvor køretøjet kan låses op og låses i
+                  reservationens periode.
                 </p>
               </div>
 
@@ -169,7 +192,7 @@ export function AboutPage() {
                         <path d="m4 7 8 6 8-6" />
                       </svg>
                     </span>
-                    <a href="mailto:info@fleeti.dk" className="hover:underline">info@fleeti.dk</a>
+                    <a href="mailto:info@fleetii.dk" className="hover:underline">info@fleetii.dk</a>
                   </div>
                 </div>
               </div>

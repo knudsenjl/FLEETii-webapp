@@ -22,6 +22,7 @@ import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { escapeHtml, sendMail } from "./_shared/mailer.js";
 import { json } from "./_shared/http.js";
 import { siteBaseUrl } from "./_shared/siteUrl.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SendVehicleDeletionRequestBody = { vehicleId?: string };
 
@@ -80,9 +81,9 @@ function buildHtmlBody(fields: {
  * the vehicle doesn't belong to their own costumer, a sysadm (no
  * "home" costumer of their own) may request deletion for any costumer's
  * vehicle. Inserts a matching costumer_orders row (order_type "Nedlæg"),
- * then emails the request to MAIL_RECIEVER — via SMTP, see sendMail.
+ * then emails the request to MAIL_RECEIVER — via SMTP, see sendMail.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -92,9 +93,9 @@ export default async (req: Request) => {
     return json({ error: authResult.error }, authResult.status);
   }
 
-  const mailReceiver = process.env.MAIL_RECIEVER;
+  const mailReceiver = process.env.MAIL_RECEIVER;
   if (!mailReceiver) {
-    return json({ error: "Serveren mangler MAIL_RECIEVER." }, 500);
+    return json({ error: "Serveren mangler MAIL_RECEIVER." }, 500);
   }
 
   const adminClientResult = getAdminClient();
@@ -247,3 +248,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("send-vehicle-deletion-request", functionHandler);

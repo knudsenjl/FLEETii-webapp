@@ -337,6 +337,81 @@ export async function fetchSpecificVehicleSignal(
   return fetchVehicleSignal(vehicleId, "specific", signal, credentials);
 }
 
+/** 2hire turned a request down with a 4xx (e.g. INVALID_SIGNAL_NAME, an expired page token): the caller's input is wrong, not 2hire or FLEETii, so a Function answers 400, which isn't reported to support (see _shared/errorReport.ts). */
+export class TwoHireRequestRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TwoHireRequestRejectedError";
+  }
+}
+
+/** One reading in a signals-history answer: when 2hire got it (epoch ms) and its payload, e.g. {"meters": 1571541}. */
+export type TwoHireHistoryReading = { timestamp: number; data: Record<string, unknown> };
+
+/**
+ * What fetchSignalHistory sends: a time range for some vehicles and signals
+ * (from/to in epoch ms), or the token of the next, older page of an earlier
+ * answer. 2hire also accepts a single point in time ("at"), which this app
+ * doesn't use.
+ */
+export type TwoHireSignalHistoryRequest =
+  | { ids: string[]; signals: { generic?: string[]; specific?: string[] }; from: number; to: number }
+  | { page: string };
+
+/** One page of a signals-history answer, readings grouped by vehicle id, then generic/specific, then signal name; nextPageToken is null on the last page. */
+export type TwoHireSignalHistoryPage = {
+  nextPageToken: string | null;
+  data: Record<
+    string,
+    { generic?: Record<string, TwoHireHistoryReading[]>; specific?: Record<string, TwoHireHistoryReading[]> }
+  >;
+};
+
+/** The URL fetchSignalHistory POSTs to. Exported so 2hire-signal-history.mts can show the exact request it sent (TestCenterPage.tsx's "Signalhistorik"). */
+export function getSignalHistoryUrl(): string {
+  return `${getTwoHireBaseUrl()}/api/v1/signals`;
+}
+
+/**
+ * Reads past values of generic/specific signals — 2hire's "Retrieve signals
+ * history" endpoint, POST /api/v1/signals (developer.2hire.io/reference/
+ * historicsignals-2, read 2026-12-22): JSON body with `ids`, `signals`
+ * ({generic, specific}) and `from`/`to` in epoch ms, or just `page` with the
+ * token from an earlier answer's `pagination.token` to get the next, older
+ * page. 2hire documents no page size, maximum range or retention, and a
+ * page token can expire (404 "Pagination token has expired."). Read-only.
+ */
+export async function fetchSignalHistory(
+  request: TwoHireSignalHistoryRequest,
+  credentials: TwoHireCredentials,
+): Promise<TwoHireSignalHistoryPage> {
+  const token = await getTwoHireAccessToken(credentials);
+  const response = await fetchWithTimeout(getSignalHistoryUrl(), {
+    label: "2hire",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `${token.tokenType} ${token.value}`,
+    },
+    body: JSON.stringify(request),
+  });
+
+  if (!response.ok) {
+    const message = `2hire signalhistorik fejlede (${response.status}): ${await response.text()}`;
+    // 401/403 are FLEETii's credentials, a real fault; other 4xx are the request.
+    if (response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 403) {
+      throw new TwoHireRequestRejectedError(message);
+    }
+    throw new Error(message);
+  }
+
+  const body = (await response.json()) as { pagination?: { token?: string | null }; data?: TwoHireSignalHistoryPage["data"] };
+  if (!body.data || typeof body.data !== "object") {
+    throw new Error(`Uventet svarformat fra 2hire for signalhistorik: ${JSON.stringify(body)}`);
+  }
+  return { nextPageToken: body.pagination?.token || null, data: body.data };
+}
+
 /** The three generic commands every 2hire-compatible vehicle supports — see sendGenericCommand. */
 export type TwoHireGenericCommand = "start" | "stop" | "locate";
 

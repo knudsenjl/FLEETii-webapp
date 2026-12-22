@@ -17,12 +17,31 @@ import { InlinePopup } from "../components/InlinePopup";
 import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
 import { isSysadm } from "../lib/roles";
+import { reportClientError } from "../lib/reportClientError";
 
 /** Placeholder for a possible future multi-step login flow; today there's only one step. */
 type Step = { name: "credentials" };
 
 /** Shown for any signInWithPassword failure (wrong credentials, or a supabase-js auth-lock race — see `loading`'s own comment below and AuthContext.tsx's `loading` field for the two such races now closed by disabling submit on `loading`; errorDetail below still surfaces the raw message in case a new one shows up). Deliberately generic regardless of the real cause, same reasoning as before this was pulled into a named constant. */
 const CREDENTIALS_ERROR_MESSAGE = "Login fejlede - tjek venligst brugernavn og adgangskode, og prøv igen";
+
+/**
+ * Turns a resetPasswordForEmail error into a readable Danish message.
+ *
+ * Supabase Auth answers a failed mail send (e.g. its custom SMTP login being rejected with 535, seen 2026-12-02) with a bare 500, which
+ * supabase-js surfaces as the message "{}". Server-side failures therefore get a fixed text pointing at support instead of the raw message;
+ * the real cause is in the Supabase auth logs (path /recover). Rate limiting (429) gets its own hint; anything else keeps its raw message.
+ */
+function describeResetError(error: { message?: string; status?: number }): string {
+  const raw = (error.message ?? "").trim();
+  if (error.status === 429) {
+    return "Der er sendt for mange nulstillingsmails på kort tid. Vent et par minutter, og prøv igen.";
+  }
+  if ((error.status ?? 0) >= 500 || raw === "" || raw === "{}") {
+    return "Kunne ikke sende nulstillingsmail – mailserveren afviste afsendelsen. Prøv igen senere, eller kontakt FLEETii support.";
+  }
+  return `Kunne ikke sende nulstillingsmail: ${raw}`;
+}
 
 const stepVariants = {
   initial: { opacity: 0, x: 24 },
@@ -258,7 +277,15 @@ export function LoginPage() {
 
     if (resetError) {
       console.error("resetPasswordForEmail failed:", resetError);
-      setError(`Kunne ikke sende nulstillingsmail: ${resetError.message}`);
+      // Supabase Auth sends this mail itself, so only the browser learns it failed: tell support. A wrong
+      // address or rate limit (4xx) is the user's own business; only server-side failures are reported.
+      if ((resetError.status ?? 0) >= 500 || !resetError.message?.trim() || resetError.message.trim() === "{}") {
+        reportClientError("password-reset", `resetPasswordForEmail fejlede (status ${resetError.status ?? "ukendt"})`, {
+          supabaseBesked: resetError.message,
+          modtagerdomæne: username.split("@")[1] ?? "(ukendt)",
+        });
+      }
+      setError(describeResetError(resetError));
       return;
     }
 

@@ -10,6 +10,8 @@ import { PageSection } from "../components/PageSection";
 import { PageSectionBody } from "../components/PageSectionBody";
 import { SectionHeading } from "../components/SectionHeading";
 import { isDropInGuestComplete, readDropInGuest, type DropInGuest } from "../lib/dropIn";
+import { homePathForRole } from "../lib/roles";
+import { useAuth } from "../contexts/AuthContext";
 
 /** The five text fields, in display order: [key, label, input type, autocomplete hint]. */
 const TEXT_FIELDS: [Exclude<keyof DropInGuest, "idChecked">, string, string, string][] = [
@@ -23,9 +25,11 @@ const TEXT_FIELDS: [Exclude<keyof DropInGuest, "idChecked">, string, string, str
 const EMPTY_GUEST: DropInGuest = { name: "", email: "", phone: "", address: "", licenseNo: "", idChecked: false };
 
 /**
- * Step 1 of a drop-in reservation ("/drop-in", admin/sysadm — the
- * receptionist): "Gæstens oplysninger", the walk-in visitor's details.
- * Reached from AdminFrontpage.tsx's "Opret drop-in reservation" button. All five
+ * Step 1 of a drop-in reservation ("/drop-in", admin/sysadm or the
+ * "receptionist" role): "Gæstens oplysninger", the walk-in visitor's details.
+ * Reached from AdminFrontpage.tsx's "Opret drop-in reservation" button, or
+ * ReceptionPage.tsx's "Ny drop-in". "Fortryd" returns to the role's own
+ * start page (homePathForRole). All five
  * fields AND the "Kørekort og legitimation kontrolleret" checkbox are
  * required — "Fortsæt" stays disabled until they're all done (user decisions
  * 2026-09-26). The checkbox is the receptionist's own record that they
@@ -39,6 +43,7 @@ const EMPTY_GUEST: DropInGuest = { name: "", email: "", phone: "", address: "", 
 export function DropInGuestPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { profile } = useAuth();
   const [guest, setGuest] = useState<DropInGuest>(() => readDropInGuest(location.state) ?? EMPTY_GUEST);
 
   const update = (key: keyof DropInGuest, value: string | boolean) => setGuest((g) => ({ ...g, [key]: value }));
@@ -114,7 +119,7 @@ export function DropInGuestPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-2">
-            <Button variant="secondary" type="button" onClick={() => navigate("/admin")} className="w-full">
+            <Button variant="secondary" type="button" onClick={() => navigate(homePathForRole(profile?.role))} className="w-full">
               Fortryd
             </Button>
             <Button

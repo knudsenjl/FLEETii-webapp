@@ -13,6 +13,7 @@ import { findRequestedDepartment } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { isAllowedRole } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type UpdateUserBody = {
   userId?: string;
@@ -39,7 +40,7 @@ type UpdateUserBody = {
  * too, so a hand-crafted request can't reassign a user into a different
  * costumer's department.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -114,11 +115,11 @@ export default async (req: Request) => {
   // value equal to the current role is accepted as "unchanged" — including
   // "sysadm", so a sysadm's own name/phone can be saved (the form sends the
   // role it shows, and "sysadm" used to be rejected outright). An actual
-  // CHANGE may only be to "user" or "admin": nobody can be promoted to
+  // CHANGE may only be to "user", "admin" or "receptionist": nobody can be promoted to
   // sysadm here (code review 2026-09-26).
   const role = asTrimmedString(body.role) || target.role;
   if (role !== target.role && !isAllowedRole(role)) {
-    return json({ error: 'Rolle skal være "user" eller "admin".' }, 400);
+    return json({ error: 'Rolle skal være "user", "admin" eller "receptionist".' }, 400);
   }
   // A regular admin must never be able to touch a sysadm's account —
   // in particular never change their login email (see the updateUserById
@@ -223,3 +224,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("update-user", functionHandler);

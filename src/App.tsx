@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { VehicleProvider } from "./contexts/VehicleContext";
-import { isAnyAdmin } from "./lib/roles";
+import { homePathForRole } from "./lib/roles";
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 // LoginPage is the one page loaded eagerly — it's what nearly every visit
@@ -65,6 +65,7 @@ const VehicleCreatePage = lazy(() =>
 const VehicleDeletePage = lazy(() =>
   import("./pages/VehicleDeletePage").then((m) => ({ default: m.VehicleDeletePage })),
 );
+const ReceptionPage = lazy(() => import("./pages/ReceptionPage").then((m) => ({ default: m.ReceptionPage })));
 const DropInGuestPage = lazy(() => import("./pages/DropInGuestPage").then((m) => ({ default: m.DropInGuestPage })));
 const GuestDrivePage = lazy(() => import("./pages/GuestDrivePage").then((m) => ({ default: m.GuestDrivePage })));
 const AboutPage = lazy(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
@@ -91,7 +92,8 @@ const TestCenterPage = lazy(() => import("./pages/TestCenterPage").then((m) => (
  * — see ProtectedRoute's requireAdmin check) — AdminFrontpage.tsx shows them
  * a costumers table and an "INSTALLATIONER" button (onward to
  * "/sysadm-installations") directly, below a divider, rather than a
- * separate hub page.
+ * separate hub page. A "receptionist" (drop-in reservations only) lands
+ * on "/reception", their list of drop-ins — see homePathForRole.
  * Renders LoginPage while loading or once it's confirmed there's no session.
  */
 function RootRoute() {
@@ -103,7 +105,7 @@ function RootRoute() {
     }
     return (
       <Navigate
-        to={isAnyAdmin(profile?.role) ? "/admin" : "/booking"}
+        to={homePathForRole(profile?.role)}
         replace
       />
     );
@@ -155,8 +157,16 @@ function App() {
             <Route
               path="/drop-in"
               element={
-                <ProtectedRoute requireAdmin>
+                <ProtectedRoute requireAdmin allowReceptionist>
                   <DropInGuestPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reception"
+              element={
+                <ProtectedRoute requireRole="receptionist">
+                  <ReceptionPage />
                 </ProtectedRoute>
               }
             />

@@ -29,6 +29,7 @@ import { mapWithConcurrency } from "./_shared/concurrency.js";
 import { buildWelcomeEmailHtml, createAuthUserWithRetry, generateTemporaryPassword, welcomeManualLinks, type Role } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
 import { siteUrl } from "./_shared/siteUrl.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type BulkImportUsersBody = {
   format?: "csv" | "json";
@@ -66,7 +67,7 @@ function normalizeRole(value: string | undefined): Role | null {
  * sysadm), then creates one auth user + user_profiles row +
  * user_departments grant per row, continuing past individual row failures.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -260,3 +261,6 @@ async function importUserRow(
 
   return grantWarning ? { success: true, userId: created.user.id, error: grantWarning } : { success: true, userId: created.user.id };
 }
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("bulk-import-users", functionHandler);

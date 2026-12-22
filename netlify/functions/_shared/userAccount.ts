@@ -41,10 +41,10 @@ export function generateTemporaryPassword(): string {
   return chars.join("");
 }
 
-export const ALLOWED_ROLES = ["user", "admin"] as const;
+export const ALLOWED_ROLES = ["user", "admin", "receptionist"] as const;
 export type Role = (typeof ALLOWED_ROLES)[number];
 
-/** True if `value` is exactly "user" or "admin" — the only valid `user_profiles.role` values an ordinary caller may assign via create-user.mts/bulk-import-users.mts. "sysadm" is deliberately NOT in this list: its one assignable path (a sysadm creating another sysadm) is checked separately in create-user.mts. */
+/** True if `value` is exactly "user", "admin" or "receptionist" (the drop-in-only front-desk role, supabase/receptionist_role_add.sql) — the only valid `user_profiles.role` values an ordinary caller may assign via create-user.mts/bulk-import-users.mts. "sysadm" is deliberately NOT in this list: its one assignable path (a sysadm creating another sysadm) is checked separately in create-user.mts. */
 export function isAllowedRole(value: string): value is Role {
   return (ALLOWED_ROLES as readonly string[]).includes(value);
 }
@@ -57,6 +57,7 @@ export function isUsableErrorMessage(message: string | undefined): message is st
 /** Danish label for a `user_profiles.role` value, matching AuthContext.tsx's formatRoleLabel — not imported directly since that file is a client-side React context module, not something a Netlify Function should pull in for one string. */
 function roleLabel(role: Role | "sysadm"): string {
   if (role === "sysadm") return "Systemadministrator";
+  if (role === "receptionist") return "Receptionist";
   return role === "admin" ? "Administrator" : "Bruger";
 }
 
@@ -100,9 +101,11 @@ export type WelcomeManualLink = { label: string; url: string };
 /**
  * Which manuals a new account's welcome email links to, by role (user
  * decision 2026-10-05): a "user" gets the Bruger manual, an "admin" the
- * Bruger and Administrator manuals, a "sysadm" all three. Each comes from
- * the same env var AboutPage.tsx reads (VITE_BRUGERMANUAL_URL /
- * VITE_ADMINMANUAL_URL / VITE_FLEETIIMANUAL_URL) — a site-relative path to
+ * Bruger and Administrator manuals, a "sysadm" all three, and a
+ * "receptionist" only the Receptionist manual (user decision 2026-12-08).
+ * Each comes from the same env var AboutPage.tsx reads (VITE_BRUGERMANUAL_URL /
+ * VITE_ADMINMANUAL_URL / VITE_FLEETIIMANUAL_URL / VITE_RECEPTIONISTMANUAL_URL)
+ * — a site-relative path to
  * a self-hosted static file under public/manualer/, NOT an absolute URL, so
  * it's prefixed with loginUrl (the site's own base URL) here. A manual
  * whose env var is unset is simply left out, and with no loginUrl there are
@@ -116,9 +119,10 @@ export function welcomeManualLinks(
 ): WelcomeManualLink[] {
   if (!loginUrl) return [];
   const candidates: { label: string; path: string | undefined; show: boolean }[] = [
-    { label: "brugermanualen", path: env.VITE_BRUGERMANUAL_URL, show: true },
+    { label: "brugermanualen", path: env.VITE_BRUGERMANUAL_URL, show: role !== "receptionist" },
     { label: "administratormanualen", path: env.VITE_ADMINMANUAL_URL, show: role === "admin" || role === "sysadm" },
     { label: "systemadministratormanualen", path: env.VITE_FLEETIIMANUAL_URL, show: role === "sysadm" },
+    { label: "receptionistmanualen", path: env.VITE_RECEPTIONISTMANUAL_URL, show: role === "receptionist" },
   ];
   return candidates.flatMap(({ label, path, show }) => (show && path ? [{ label, url: `${loginUrl}${path}` }] : []));
 }

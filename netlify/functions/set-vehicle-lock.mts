@@ -12,7 +12,8 @@
 // BookingDetailsPage.tsx and VehicleDetailsPage.tsx.
 //
 // requireUser-gated, not admin-only — a regular user needs to toggle the
-// lock on their own reservation. The vehicle_signals write goes through the
+// lock on their own reservation, and a receptionist on a drop-in guest's
+// behalf (same window rules). The vehicle_signals write goes through the
 // upsert_vehicle_signal_if_newer() RPC (SECURITY DEFINER, service-role
 // caller) — same "service-role writes only" pattern as
 // netlify/functions/2hire-webhook.mts, which every other signal on this
@@ -40,9 +41,11 @@
 // other function this plan touches.
 import { asTrimmedString } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
-import { anyOwnBookingAllows, loadLockContext, sendAndRecordLock } from "./_shared/vehicleLock.js";
+import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
+import { anyOwnBookingAllows, loadLockContext, sendAndRecordLock, type VehicleBooking } from "./_shared/vehicleLock.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 // `command`, if present, overrides which real 2hire generic command is sent
 // (default: `locked ? "stop" : "start"`) while `locked` still controls what
@@ -53,7 +56,7 @@ import { json } from "./_shared/http.js";
 // available-vehicle resting state — see useVehicleLockState.ts's setLock).
 type SetVehicleLockBody = { vehicleId?: string; locked?: boolean; command?: "start" | "stop" };
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -96,9 +99,9 @@ export default async (req: Request) => {
       .maybeSingle<{ costumer_id: string | null }>(),
     admin
       .from("user_profiles")
-      .select("role, costumer_id, deleted_at")
+      .select("role, costumer_id, department_id, deleted_at")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ role: string; costumer_id: string | null; deleted_at: string | null }>(),
+      .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null; deleted_at: string | null }>(),
   ]);
   if (vehicleError) {
     return json({ error: `Kunne ikke slå køretøjet op: ${vehicleError.message}` }, 500);
@@ -129,7 +132,7 @@ export default async (req: Request) => {
       return json({ error: "Du har ikke adgang til dette køretøj." }, 403);
     }
   } else {
-    // Regular user: only the admin-only Bloker/Frigiv flow ever needs a
+    // Regular user or receptionist: only the admin-only Bloker/Frigiv flow ever needs a
     // command that diverges from the plain locked->command mapping — force
     // it back to the default so an authorized `locked` value can't be paired
     // with a physically opposite `command` (see this file's header comment).
@@ -149,11 +152,16 @@ export default async (req: Request) => {
     try {
       const context = await loadLockContext(admin, vehicleId);
       const requiredFlag = locked ? "lockEnabled" : "unlockEnabled";
-      authorized = anyOwnBookingAllows(
-        context,
-        (b) => b.user_id === authResult.userId,
-        (state) => state[requiredFlag],
-      );
+      // A receptionist locks/unlocks on a drop-in guest's behalf: any drop-in
+      // booking in one of their own departments counts as "theirs", with
+      // exactly the guest's own window rules (user decision 2026-12-08).
+      // Everyone else: only their own bookings.
+      let isOwn: (b: VehicleBooking) => boolean = (b) => b.user_id === authResult.userId;
+      if (isReceptionistRole(caller.role)) {
+        const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+        isOwn = (b) => Boolean(b.is_guest) && Boolean(b.department_id) && ownDepartments.has(b.department_id!);
+      }
+      authorized = anyOwnBookingAllows(context, isOwn, (state) => state[requiredFlag]);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Ukendt fejl.";
       return json({ error: message }, 500);
@@ -181,3 +189,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, locked }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("set-vehicle-lock", functionHandler);

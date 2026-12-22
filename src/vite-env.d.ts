@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_ADMINMANUAL_URL?: string;
   /** AboutPage.tsx's "Sysadm-manual" button — optional, button omitted when unset. */
   readonly VITE_FLEETIIMANUAL_URL?: string;
+  /** AboutPage.tsx's "Receptionistmanual" button + the receptionist's welcome-email link — optional, omitted when unset. */
+  readonly VITE_RECEPTIONISTMANUAL_URL?: string;
 }
 
 interface ImportMeta {

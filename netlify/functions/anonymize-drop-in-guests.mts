@@ -7,18 +7,19 @@
 // and logs the count. Scheduled functions can't be invoked by URL in
 // production, so there's no caller to authorize.
 import { getAdminClient } from "./_shared/adminClient.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
+import { json } from "./_shared/http.js";
 
-export default async () => {
+const functionHandler = async () => {
   const adminClientResult = getAdminClient();
   if (!adminClientResult.ok) {
-    console.error("[anonymize-drop-in-guests]", adminClientResult.error);
-    return new Response(null, { status: 500 });
+    // The error text goes into the body so withErrorReporting's alert email says what failed.
+    return json({ error: adminClientResult.error }, 500);
   }
 
   const { data, error } = await adminClientResult.admin.rpc("anonymize_expired_drop_in_guests");
   if (error) {
-    console.error("[anonymize-drop-in-guests] rpc failed:", error);
-    return new Response(null, { status: 500 });
+    return json({ error: `anonymize_expired_drop_in_guests fejlede: ${error.message}` }, 500);
   }
   console.log(`[anonymize-drop-in-guests] anonymised ${data ?? 0} drop-in guest(s)`);
   return new Response(null, { status: 200 });
@@ -29,3 +30,6 @@ export default async () => {
 // A plain object (no @netlify/functions Config type — not a dependency here);
 // Netlify reads `schedule` from it statically at deploy time.
 export const config = { schedule: "15 3 * * *" };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("anonymize-drop-in-guests", functionHandler);

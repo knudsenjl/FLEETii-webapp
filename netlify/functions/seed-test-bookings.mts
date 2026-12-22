@@ -44,6 +44,7 @@ import { randomInt } from "node:crypto";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { isConfirmedSeedRequest, testDataDatabaseBlocked, testDataEnvironmentBlocked } from "./_shared/testDataGuard.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 const MIN_BOOKINGS_PER_DEPARTMENT = 3;
 const MAX_BOOKINGS_PER_DEPARTMENT = 7;
@@ -68,7 +69,7 @@ function randomStart(now: number): Date {
   return new Date(now + randomInt(0, WINDOW_HOURS * 60 * 60 * 1000));
 }
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -215,3 +216,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, created, skipped }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("seed-test-bookings", functionHandler);

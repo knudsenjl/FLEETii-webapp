@@ -6,6 +6,7 @@
 // to send mail, so both share one transport implementation instead of
 // duplicating it.
 import nodemailer from "nodemailer";
+import { reportError } from "./errorReport.js";
 
 /** Escapes the five HTML-significant characters so user-supplied values can't break out of a generated email's markup. */
 export function escapeHtml(value: string): string {
@@ -46,13 +47,36 @@ export function describeSmtpError(error: unknown, settings: { host: string; port
   }
 }
 
+/** What sendMail/sendMailUnreported resolve to: success, or a Danish error text from describeSmtpError. */
+export type SendMailResult = { ok: true } | { ok: false; error: string };
+
 /**
  * Sends one HTML email via plain SMTP (nodemailer). Returns a plain
  * ok/error result rather than throwing, so the caller can turn a failure
  * into a friendly Danish error response without a try/catch at the call
  * site. The error text comes from describeSmtpError.
+ *
+ * A failure is also reported to support (errorReport.ts, since 2026-12-05).
+ * Only the recipient's domain goes into that report, not the full address.
  */
-export async function sendMail(args: { to: string; subject: string; html: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendMail(args: { to: string; subject: string; html: string }): Promise<SendMailResult> {
+  const result = await sendMailUnreported(args);
+  if (!result.ok) {
+    await reportError({
+      source: "mail",
+      message: result.error,
+      context: { modtagerdomæne: args.to.split("@")[1] ?? "(ukendt)", emne: args.subject },
+    });
+  }
+  return result;
+}
+
+/**
+ * sendMail without the error report. Used by errorReport.ts itself to send
+ * the alert email (a failure there must not report itself again); everything
+ * else should call sendMail.
+ */
+export async function sendMailUnreported(args: { to: string; subject: string; html: string }): Promise<SendMailResult> {
   const smtpHost = process.env.SMTP_HOST;
   if (!smtpHost) {
     return { ok: false, error: "Serveren mangler SMTP_HOST." };

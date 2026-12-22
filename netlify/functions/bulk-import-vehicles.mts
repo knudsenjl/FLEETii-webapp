@@ -34,6 +34,7 @@ import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { resolveDepartmentNames, type DepartmentResolution } from "./_shared/departmentLookup.js";
 import { mapWithConcurrency } from "./_shared/concurrency.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type BulkImportVehiclesBody = {
   format?: "csv" | "json";
@@ -68,7 +69,7 @@ const IMPORT_CONCURRENCY = 4;
  * costumer_orders "Opret" row per row, continuing past individual row
  * failures.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -247,3 +248,6 @@ async function importVehicleRow(
 
   return { success: true, orderId: insertedOrder.order_id };
 }
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("bulk-import-vehicles", functionHandler);

@@ -3,19 +3,14 @@
 // on the loading/login screens (plain image).
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { isAnyAdmin } from "../lib/roles";
+// Same per-role start page as App.tsx's RootRoute (one shared helper since 2026-12-08).
+import { homePathForRole } from "../lib/roles";
 import logo from "../assets/fleetii-logo.png";
 
 interface FleetiiLogoProps {
   className?: string;
   /** When true, clicking the logo navigates to the role-appropriate home page. */
   linkToHome?: boolean;
-}
-
-/** The role-appropriate home route for a given `user_profiles.role` — matches RootRoute's (App.tsx) handling of the same roles: "sysadm" now lands on "/admin" too, same as a regular admin (AdminFrontpage.tsx shows them a costumers table and "INSTALLATIONER" button directly, below a divider); role "user" lands on "/booking" (see BookingPage.tsx). Keep this in sync with RootRoute by hand — they're deliberately not sharing a single source since one runs inside a component (needs useAuth()) and the other doesn't. */
-function homePathForRole(role?: string | null): string {
-  if (isAnyAdmin(role)) return "/admin";
-  return "/booking";
 }
 
 /** Renders the FLEETii logo image, wrapped in a nav button when linkToHome is set. */

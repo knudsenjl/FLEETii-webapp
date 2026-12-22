@@ -24,6 +24,7 @@ import { requireSysadm } from "./_shared/serverAuth.js";
 import { deregisterVehicle } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 type DeleteVehicleBody = { vehicleId?: string; orderId?: string };
 
@@ -39,7 +40,7 @@ type DeleteVehicleBody = { vehicleId?: string; orderId?: string };
  * informational note, not an error, since it's the expected case for
  * ~39 of ~40 vehicles today.
  */
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
@@ -135,3 +136,6 @@ export default async (req: Request) => {
 
   return json({ ok: true, deregisterWarning }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("delete-vehicle", functionHandler);

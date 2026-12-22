@@ -44,6 +44,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isWebhookSignatureValid } from "./_shared/webhookSignature.js";
 import { json } from "./_shared/http.js";
+import { withErrorReporting } from "./_shared/errorReport.js";
 
 const TOPIC_PATTERN = /^vehicle:([^:]+):(generic|specific):([a-z_]+)$/;
 
@@ -94,7 +95,7 @@ async function broadcastToFleetTopics(
   }
 }
 
-export default async (req: Request) => {
+const functionHandler = async (req: Request) => {
   const url = new URL(req.url);
 
   // WebSub-style subscription confirmation: 2hire GETs the callback once
@@ -327,3 +328,6 @@ export default async (req: Request) => {
 
   return json({ ok: true }, 200);
 };
+
+// Failures (throws and 5xx answers) are emailed to support; see _shared/errorReport.ts.
+export default withErrorReporting("2hire-webhook", functionHandler);

@@ -15,7 +15,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { isPasswordRecoveryCallback, supabase } from "../lib/supabase";
 import { fetchSettingText } from "../lib/settings";
-import { isDepartmentAdmin, isSysadm } from "../lib/roles";
+import { isDepartmentAdmin, isSysadm, isReceptionist } from "../lib/roles";
 import { callFunction } from "../lib/callFunction";
 
 /** localStorage key for the idle-timeout tracker below — deliberately plain localStorage regardless of "remember me" (lib/supabase.ts's rememberAwareStorage), since it needs to survive a full browser/VS Code restart to catch "closed overnight" — a non-sensitive timestamp, not the session itself. Also written to (same key, same throttle, same event list, hand-copied since a static file can't import this constant) by each public/manualer/*.html's own inline script — without that, reading a manual (a real full-page navigation away from the React app, so nothing here runs while it's open) let this go stale and walked the user straight into an immediate forced idle-logout the moment they clicked "Tilbage til FLEETii" and this effect re-ran. */
@@ -131,6 +131,7 @@ interface AuthContextValue {
 /** Renders a role string as the Danish label shown in page headers ("Sysadm" / "Administrator" / "Bruger"). Any value other than "admin"/"sysadm" (including null/undefined) is treated as a regular user. */
 export function formatRoleLabel(role?: string | null): string {
   if (isSysadm(role)) return "Sysadm";
+  if (isReceptionist(role)) return "Receptionist";
   return isDepartmentAdmin(role) ? "Administrator" : "Bruger";
 }
 
