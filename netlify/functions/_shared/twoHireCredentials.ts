@@ -29,8 +29,18 @@
 //      credential here, which masked missing-credential problems until they
 //      hit production; a staging costumer that needs to work now needs its
 //      own twohire_client_id/secret columns pointed at the test credential.
+//
+// On staging (since 2026-12-22) one more rule comes first: only a DEMO
+// customer (costumers.demo) gets a credential at all. Staging will hold a
+// refreshed copy of production; this keeps every 2hire call there — commands,
+// registration, deregistration and reads alike, since all of them resolve
+// their credential here — away from real customers' cars, even if a real
+// customer's credential were somehow present. Refused like a missing
+// configuration (TwoHireNotConfiguredError -> 409), so it isn't reported to
+// support.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TwoHireCredentials } from "./twoHireClient.js";
+import { isStagingEnvironment } from "./environment.js";
 
 /**
  * Resolves the 2hire credential set for one operation. `costumerId` is the
@@ -53,12 +63,15 @@ export async function resolveTwoHireCredentials(
   if (opts.costumerId) {
     const { data, error } = await admin
       .from("costumers")
-      .select("name, twohire_client_id, twohire_client_secret")
+      .select("name, demo, twohire_client_id, twohire_client_secret")
       .eq("costumer_id", opts.costumerId)
-      .maybeSingle<{ name: string | null; twohire_client_id: string | null; twohire_client_secret: string | null }>();
+      .maybeSingle<{ name: string | null; demo: boolean | null; twohire_client_id: string | null; twohire_client_secret: string | null }>();
 
     if (error) {
       throw new Error(`Kunne ikke hente 2hire-adgang for kunden: ${error.message}`);
+    }
+    if (isStagingEnvironment() && data?.demo !== true) {
+      throw new TwoHireNotConfiguredError(`På staging bruges 2hire kun til demo-kunder — ${data?.name ?? "denne kunde"} er ikke en demo-kunde.`);
     }
     if (data?.twohire_client_id && data?.twohire_client_secret) {
       return { clientId: data.twohire_client_id, clientSecret: data.twohire_client_secret };

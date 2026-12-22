@@ -5,8 +5,14 @@
 // send-vehicle-request.mts; extracted here once create-user.mts also needed
 // to send mail, so both share one transport implementation instead of
 // duplicating it.
+//
+// On staging (since 2026-12-22) every mail first passes routeStagingMail: it
+// goes out only if every recipient is on STAGING_MAIL_ALLOWLIST; otherwise it
+// is redirected to STAGING_MAIL_CATCHALL, or dropped if that isn't set.
+// Staging will hold a copy of production, with real people's addresses.
 import nodemailer from "nodemailer";
 import { reportError } from "./errorReport.js";
+import { isStagingEnvironment } from "./environment.js";
 
 /** Escapes the five HTML-significant characters so user-supplied values can't break out of a generated email's markup. */
 export function escapeHtml(value: string): string {
@@ -47,6 +53,39 @@ export function describeSmtpError(error: unknown, settings: { host: string; port
   }
 }
 
+/** Where a mail goes on staging: unchanged, redirected to the catch-all (subject says who it was for), or nowhere (null). */
+export type StagingMailRoute = { to: string; subject: string } | null;
+
+/** Whether one address matches an allowlist entry: an exact address, or "@domain" for a whole domain. Case-insensitive. */
+function isAllowlisted(address: string, allowlist: string[]): boolean {
+  const lower = address.trim().toLowerCase();
+  return allowlist.some((entry) => (entry.startsWith("@") ? lower.endsWith(entry) : lower === entry));
+}
+
+/**
+ * Decides where a mail may go. Off staging: unchanged. On staging: unchanged
+ * only if EVERY recipient (comma-separated) is allowlisted; otherwise the
+ * whole mail goes to the catch-all instead, with the original recipients in
+ * the subject, or nowhere when no catch-all is set. With no allowlist at all
+ * nothing reaches a real recipient (fails closed). Pure: the environment and
+ * settings are passed in, so it can be tested.
+ */
+export function routeStagingMail(
+  mail: { to: string; subject: string },
+  settings: { staging: boolean; allowlist: string | undefined; catchall: string | undefined },
+): StagingMailRoute {
+  if (!settings.staging) return mail;
+  const allowlist = (settings.allowlist ?? "")
+    .split(/[,\s]+/)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  const recipients = mail.to.split(",").map((address) => address.trim()).filter(Boolean);
+  if (recipients.length > 0 && recipients.every((address) => isAllowlisted(address, allowlist))) return mail;
+  const catchall = settings.catchall?.trim();
+  if (!catchall) return null;
+  return { to: catchall, subject: `[STAGING til ${recipients.join(", ")}] ${mail.subject}` };
+}
+
 /** What sendMail/sendMailUnreported resolve to: success, or a Danish error text from describeSmtpError. */
 export type SendMailResult = { ok: true } | { ok: false; error: string };
 
@@ -76,7 +115,19 @@ export async function sendMail(args: { to: string; subject: string; html: string
  * the alert email (a failure there must not report itself again); everything
  * else should call sendMail.
  */
-export async function sendMailUnreported(args: { to: string; subject: string; html: string }): Promise<SendMailResult> {
+export async function sendMailUnreported(mail: { to: string; subject: string; html: string }): Promise<SendMailResult> {
+  const route = routeStagingMail(mail, {
+    staging: isStagingEnvironment(),
+    allowlist: process.env.STAGING_MAIL_ALLOWLIST,
+    catchall: process.env.STAGING_MAIL_CATCHALL,
+  });
+  if (route === null) {
+    // Dropped on staging: counts as sent, so the flow that sent it carries on as it would in production.
+    console.log(`[mailer] staging: mail til ${mail.to.split("@")[1] ?? "(ukendt)"}-adresse ikke sendt (ikke på STAGING_MAIL_ALLOWLIST, ingen STAGING_MAIL_CATCHALL).`);
+    return { ok: true };
+  }
+  const args = { ...mail, ...route };
+
   const smtpHost = process.env.SMTP_HOST;
   if (!smtpHost) {
     return { ok: false, error: "Serveren mangler SMTP_HOST." };

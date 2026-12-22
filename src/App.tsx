@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { VehicleProvider } from "./contexts/VehicleContext";
 import { homePathForRole } from "./lib/roles";
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
+import { StagingBand } from "./components/StagingBand";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 // LoginPage is the one page loaded eagerly — it's what nearly every visit
 // renders first (via RootRoute below), so it ships in the initial bundle
@@ -145,12 +146,13 @@ function ScrollToTop() {
   return null;
 }
 
-/** Root component: wraps the whole route tree in the two app-wide providers (auth session/profile, and 2hire vehicle/GPS telemetry) and declares every route. */
+/** Root component: wraps the whole route tree in the two app-wide providers (auth session/profile, and 2hire vehicle/GPS telemetry), shows the staging band (staging only) and declares every route. */
 function App() {
   return (
     <AuthProvider>
       <VehicleProvider>
         <ScrollToTop />
+        <StagingBand />
         <Suspense fallback={<AppLoadingScreen />}>
           <Routes>
             <Route path="/" element={<RootRoute />} />
