@@ -54,7 +54,8 @@ webhook), and are stored right after it commits:
    - Copied drop-in links: their token is replaced, so a real guest's link
      doesn't open the staging copy.
    - Sysadm "Data Filter" pointers are cleared, as a login would do.
-4. **Inserts** the copy and checks that every foreign key still holds.
+4. **Inserts** the copy, refreshes the planner statistics of the copied tables
+   (so the next check is fast), and checks that every foreign key still holds.
 
 Not copied: `error_alerts` and `costumer_purge_log` (staging keeps its own),
 and anything outside the database (Netlify settings, 2hire). Personal data

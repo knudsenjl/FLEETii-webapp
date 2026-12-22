@@ -553,6 +553,21 @@ async function copyHistory(prod, staging, columns, days) {
 }
 
 /**
+ * Refreshes the planner statistics of the copied public tables after the load.
+ * Without it the planner still sees the table sizes from before the refresh
+ * (a million new history rows look like none), and the foreign-key check
+ * below picked a slow plan: about 3 minutes on a real run against seconds in
+ * a dry run. ANALYZE may run inside the transaction and counts its own new
+ * rows; in a dry run the new statistics roll back with everything else.
+ * The auth tables are left out: they belong to Supabase's auth role.
+ */
+async function analyzeCopiedTables(staging) {
+  const tables = [...COPIED_TABLES, HISTORY_TABLE].filter(([schema]) => schema === "public");
+  await staging.query(`analyze ${tables.map(([schema, table]) => `${schema}.${quoteIdent(table)}`).join(", ")}`);
+  log(`statistics refreshed: ${tables.length} tables`);
+}
+
+/**
  * Checks every foreign key of the public tables (and auth.identities ->
  * auth.users) after the load. The inserts ran with triggers off, which also
  * switches off foreign-key checks, so this is where a row pointing at nothing
@@ -633,6 +648,7 @@ async function main() {
     const inserted = await insertSourceRows(staging, columns);
     inserted[HISTORY_TABLE.join(".")] = await copyHistory(prod, staging, columns, signalDays);
     await staging.query("set local session_replication_role = origin");
+    await analyzeCopiedTables(staging);
     await checkForeignKeys(staging);
 
     if (dryRun) {
