@@ -1,14 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveTwoHireCredentials, TwoHireNotConfiguredError, twoHireErrorStatus } from "./twoHireCredentials.js";
 
 /** A service-role client stand-in whose costumers lookup returns `row`. */
-function fakeAdmin(row: Record<string, string | null> | null, error: { message: string } | null = null): SupabaseClient {
+function fakeAdmin(row: Record<string, string | boolean | null> | null, error: { message: string } | null = null): SupabaseClient {
   const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: row, error }) };
   return { from: () => chain } as unknown as SupabaseClient;
 }
 
 describe("resolveTwoHireCredentials", () => {
+  // Off staging: the test runner may load the staging database URL from .env,
+  // which would switch on the demo-customer rule tested further down.
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_URL", "https://adjnqjziyblusrruqigt.supabase.co");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("returns the costumer's own credentials when both are set", async () => {
     const admin = fakeAdmin({ name: "Alpha", twohire_client_id: "id", twohire_client_secret: "secret" });
     await expect(resolveTwoHireCredentials(admin, { costumerId: "alpha" })).resolves.toEqual({ clientId: "id", clientSecret: "secret" });
@@ -36,5 +45,36 @@ describe("resolveTwoHireCredentials", () => {
 describe("twoHireErrorStatus", () => {
   it("maps any other error (2hire itself failing) to 502", () => {
     expect(twoHireErrorStatus(new Error('2hire "stop"-kommando fejlede (500).'))).toBe(502);
+  });
+});
+
+describe("resolveTwoHireCredentials on staging (costumers.demo)", () => {
+  const withCredentials = { name: "Kunde", twohire_client_id: "id", twohire_client_secret: "secret" };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses a customer that isn't a demo customer (-> 409), even with credentials", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://owbbihnbocuczbdogzxv.supabase.co");
+    const error = await resolveTwoHireCredentials(fakeAdmin({ ...withCredentials, demo: false }), { costumerId: "k" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TwoHireNotConfiguredError);
+    expect(twoHireErrorStatus(error)).toBe(409);
+  });
+
+  it("allows a demo customer", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://owbbihnbocuczbdogzxv.supabase.co");
+    await expect(resolveTwoHireCredentials(fakeAdmin({ ...withCredentials, demo: true }), { costumerId: "k" })).resolves.toEqual({
+      clientId: "id",
+      clientSecret: "secret",
+    });
+  });
+
+  it("ignores the flag off staging (production database)", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://adjnqjziyblusrruqigt.supabase.co");
+    await expect(resolveTwoHireCredentials(fakeAdmin({ ...withCredentials, demo: false }), { costumerId: "k" })).resolves.toEqual({
+      clientId: "id",
+      clientSecret: "secret",
+    });
   });
 });

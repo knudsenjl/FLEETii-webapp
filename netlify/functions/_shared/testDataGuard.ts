@@ -24,24 +24,15 @@
 // removed 2026-09-27 at the user's request in favour of the confirmation.)
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { json } from "./http.js";
+import { STAGING_SUPABASE_HOST, supabaseHost } from "./environment.js";
 
 /** Netlify's permanent, runtime-injected site identifier for the production deployment (app.fleetii.dk). Hardcoded on purpose: changing it must be an explicit, reviewed code change. */
 const PRODUCTION_SITE_ID = "ae77d3e5-f334-44f1-aa47-d33cd231681b";
-/** The staging Supabase project's host — the ONLY database test data may be written to. Hardcoded on purpose, like PRODUCTION_SITE_ID. */
-const STAGING_SUPABASE_HOST = "owbbihnbocuczbdogzxv.supabase.co";
+// The staging Supabase host (the ONLY database test data may be written to)
+// and supabaseHost() live in environment.ts, shared with the other staging
+// safety switches.
 
 const REFUSED = "Denne funktion kan kun køre mod testdatabasen.";
-
-/** The Supabase host the service-role client connects to — same env var resolution as adminClient.ts's getAdminClient, or null if unset/unparsable. */
-function supabaseHost(): string | null {
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  if (!url) return null;
-  try {
-    return new URL(url).host;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Checks 1 and 2 (see the top of this file) — no network call, so run it

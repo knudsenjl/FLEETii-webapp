@@ -24,8 +24,8 @@
 // not generic as vehicle_signals_add_trip_detected.sql originally assumed)
 // is fine to apply the same way a generic signal would be.
 // A "position" or "trip_detected" signal additionally pushes a Realtime
-// Broadcast message (see broadcastToFleetTopics below, called from the
-// bottom of the handler) straight to any browser currently connected — see
+// Broadcast message (see broadcastToFleetTopics in _shared/fleetBroadcast.ts,
+// called from the bottom of the handler) straight to any browser currently connected — see
 // VehicleContext.tsx's own "fleet-positions:*" broadcast listener, which
 // keeps a channel open for every authenticated session (not just while a
 // "Live" map toggle is on), so the map marker/health icons/driving-vehicle
@@ -41,12 +41,12 @@
 // security boundary itself.
 //
 // Docs: https://developer.2hire.io/docs/receiving-signals
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isWebhookSignatureValid } from "./_shared/webhookSignature.js";
 import { TRACKED_SPECIFIC_SIGNALS } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { broadcastToFleetTopics } from "./_shared/fleetBroadcast.js";
 
 const TOPIC_PATTERN = /^vehicle:([^:]+):(generic|specific):([a-z_]+)$/;
 
@@ -55,47 +55,6 @@ const SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE = new Set<string>(TRACKED_SPECIF
 
 type SignalPayload = { timestamp: number; data: Record<string, unknown> };
 type WebhookBody = { topic: string; payload: SignalPayload };
-
-/**
- * Looks up `vehicleId`'s costumer_id and broadcasts `payload` under `event`
- * to that costumer's own "fleet-positions:<costumerId>" topic plus the
- * fixed "fleet-positions:sysadm" topic — shared by the position and
- * trip_detected live-update broadcasts below, previously duplicated inline.
- * `{ config: { private: true } }` on each channel is required to MATCH
- * VehicleContext.tsx's own subscribe-side channel config — without it,
- * RealtimeChannel.private defaults to false, so httpSend() posts the
- * broadcast WITHOUT the "?private=true" query param the Realtime server
- * needs to route it through the authorized/private delivery path
- * fleet_positions_realtime_authorization.sql's RLS policy actually guards.
- * Confirmed 2026-09-11 this was silently missing for "position" (the send
- * itself 200ed, the DB write was already correct, so the only visible
- * symptom was "the map only updates on a manual refresh, never live").
- */
-async function broadcastToFleetTopics(
-  admin: SupabaseClient,
-  vehicleId: string,
-  event: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  const { data: vehicle, error: vehicleError } = await admin
-    .from("vehicle_profiles")
-    .select("costumer_id")
-    .eq("vehicle_id", vehicleId)
-    .maybeSingle<{ costumer_id: string | null }>();
-  if (vehicleError) throw new Error(`Kunne ikke slå køretøjets kunde op: ${vehicleError.message}`);
-
-  // Every costumer's own topic, plus the fixed sysadm one (always sent
-  // regardless of costumer_id, so a sysadm keeps seeing every vehicle
-  // update) — see this file's own header comment.
-  const topics = ["fleet-positions:sysadm"];
-  if (vehicle?.costumer_id) topics.push(`fleet-positions:${vehicle.costumer_id}`);
-
-  for (const topic of topics) {
-    const channel = admin.channel(topic, { config: { private: true } });
-    await channel.httpSend(event, payload);
-    await admin.removeChannel(channel);
-  }
-}
 
 const functionHandler = async (req: Request) => {
   const url = new URL(req.url);

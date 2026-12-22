@@ -55,6 +55,7 @@ import {
   type TwoHireCredentials,
 } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
+import { isStagingEnvironment } from "./_shared/environment.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SubscribeBody = { costumerId?: string };
@@ -102,14 +103,18 @@ const functionHandler = async (req: Request) => {
     // exactly what's persisted, moments after the caller's own save.
     const { data: costumer, error: costumerError } = await admin
       .from("costumers")
-      .select("costumer_id, name, twohire_client_id, twohire_client_secret")
+      .select("costumer_id, name, demo, twohire_client_id, twohire_client_secret")
       .eq("costumer_id", targetCostumerId)
-      .maybeSingle<{ costumer_id: string; name: string | null; twohire_client_id: string | null; twohire_client_secret: string | null }>();
+      .maybeSingle<{ costumer_id: string; name: string | null; demo: boolean | null; twohire_client_id: string | null; twohire_client_secret: string | null }>();
     if (costumerError) {
       return json({ error: costumerError.message }, 500);
     }
     if (!costumer) {
       return json({ error: "Kunden findes ikke." }, 404);
+    }
+    // Staging: only demo customers may use 2hire (same rule as resolveTwoHireCredentials; this Function reads the credentials itself).
+    if (isStagingEnvironment() && costumer.demo !== true) {
+      return json({ error: "På staging bruges 2hire kun til demo-kunder." }, 409);
     }
     if (!costumer.twohire_client_id || !costumer.twohire_client_secret) {
       return json({ error: "Kunden har endnu ikke 2hire-oplysninger." }, 400);
@@ -121,11 +126,14 @@ const functionHandler = async (req: Request) => {
       },
     ];
   } else {
-    const { data: costumers, error: costumersError } = await admin
+    let costumerQuery = admin
       .from("costumers")
       .select("costumer_id, name, twohire_client_id, twohire_client_secret")
       .not("twohire_client_id", "is", null)
-      .not("twohire_client_secret", "is", null)
+      .not("twohire_client_secret", "is", null);
+    // Staging: only demo customers (see resolveTwoHireCredentials).
+    if (isStagingEnvironment()) costumerQuery = costumerQuery.eq("demo", true);
+    const { data: costumers, error: costumersError } = await costumerQuery
       .returns<{ costumer_id: string; name: string | null; twohire_client_id: string; twohire_client_secret: string }[]>();
     if (costumersError) {
       return json({ error: costumersError.message }, 500);

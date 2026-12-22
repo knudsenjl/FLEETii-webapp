@@ -12,6 +12,10 @@
 
 [functions]
   directory = "netlify/functions"
+  # node-postgres (used by staging-signal-sync.mts) optionally loads the
+  # native add-on "pg-native", which isn't installed; leave it out of the
+  # bundle instead of failing the build on it.
+  external_node_modules = ["pg-native"]
 
 # Client-side routing (React Router) — without this, refreshing or
 # directly opening any route other than "/" 404s, since Netlify otherwise

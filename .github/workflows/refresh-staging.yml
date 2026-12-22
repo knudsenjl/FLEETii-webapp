@@ -1,0 +1,47 @@
+# "Refresh staging from production": copies production's data into the
+# staging database (dev.fleetii.dk), keeping staging's demo customers. Started
+# by hand only (Actions tab -> this workflow -> Run workflow). A dry run (the
+# default) does everything and then rolls back, so it shows what a real run
+# would do without changing anything. The script, its rules and the one-time
+# setup of the two secrets: scripts/refresh-staging/ and doc/staging-refresh.md.
+# Added 2026-12-22.
+name: Refresh staging from production
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: do everything, then roll back (uncheck for a real refresh)"
+        type: boolean
+        default: true
+      signal_days:
+        description: "Days of signal history to copy (1-365)"
+        type: string
+        default: "30"
+
+# Never two refreshes at once; a second press waits for the first.
+concurrency:
+  group: refresh-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Refresh staging
+        run: node scripts/refresh-staging/refresh-staging.mjs
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SIGNAL_DAYS: ${{ inputs.signal_days }}
