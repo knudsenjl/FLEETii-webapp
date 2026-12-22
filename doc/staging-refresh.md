@@ -25,7 +25,9 @@ commit. If anything fails, nothing on staging has changed.
 
 ## What a refresh does
 
-Everything on staging happens in one database transaction:
+Everything on staging happens in one database transaction. While it runs,
+new signal readings on staging wait (the live sync and the demo cars'
+webhook), and are stored right after it commits:
 
 1. **Removes the previous copy**: every customer that isn't a demo customer
    (with its departments, users, vehicles, bookings, orders and signals), and

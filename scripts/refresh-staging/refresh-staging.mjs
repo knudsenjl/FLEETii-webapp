@@ -205,6 +205,13 @@ async function runSteps(staging, steps) {
 export function previousCopySteps() {
   const inList = (table) => `(select id from ${table})`;
   return [
+    // Pause signal writes until this transaction ends: staging-signal-sync
+    // (every minute) and 2hire-webhook would otherwise add readings for a
+    // car between its history being removed and the car itself, which the
+    // foreign key then refuses (first seen on the dry run of 2026-12-22).
+    // EXCLUSIVE still lets everyone read; a waiting writer finishes after
+    // the commit.
+    ["(signal writes paused)", "lock table public.vehicle_signal_history, public.vehicle_signals_latest in exclusive mode"],
     ["(old customers)", "create temp table old_costumers on commit drop as select costumer_id as id from public.costumers where not demo"],
     [
       "(old departments)",
