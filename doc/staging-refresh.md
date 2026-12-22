@@ -64,7 +64,9 @@ real customers.
 - Staging must answer true to `fleetii_is_staging_database()`, and
   production must not have that function.
 - Production is read through `staging_refresh_reader`, which can only
-  `SELECT`, inside a read-only transaction.
+  `SELECT`, inside a read-only transaction. Supabase's `auth` schema can't
+  be granted to it, so it reads the two login tables through two read-only
+  functions in the schema `staging_refresh`, which only it may call.
 - The run stops if production has a table the script doesn't know.
   Decide whether it should be copied, then add it to `COPIED_TABLES` or
   `NOT_COPIED_TABLES` in the script (and grant it in

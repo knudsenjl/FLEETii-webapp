@@ -40,7 +40,7 @@ end $$;
 alter role staging_refresh_reader set default_transaction_read_only = on;
 alter role staging_refresh_reader set statement_timeout = 0;
 
-grant usage on schema public, auth to staging_refresh_reader;
+grant usage on schema public to staging_refresh_reader;
 
 grant select on
   public.costumers,
@@ -59,10 +59,36 @@ grant select on
   public.vehicle_signal_history
 to staging_refresh_reader;
 
-grant select on auth.users, auth.identities to staging_refresh_reader;
+-- The auth schema belongs to Supabase (supabase_admin), and postgres may use
+-- it but not pass that on, so "grant usage on schema auth" silently grants
+-- nothing (found 2026-12-22 on the first dry run). Instead, two read-only
+-- functions owned by postgres return the two auth tables, and only this
+-- login may call them. The schema isn't exposed through the Data API.
+revoke select on auth.users, auth.identities from staging_refresh_reader;
 
--- Check: should list the 16 tables above, all SELECT.
+create schema if not exists staging_refresh;
+revoke all on schema staging_refresh from public;
+grant usage on schema staging_refresh to staging_refresh_reader;
+
+create or replace function staging_refresh.auth_users()
+returns setof auth.users
+language sql stable security definer
+set search_path = ''
+as $$ select * from auth.users $$;
+
+create or replace function staging_refresh.auth_identities()
+returns setof auth.identities
+language sql stable security definer
+set search_path = ''
+as $$ select * from auth.identities $$;
+
+revoke all on function staging_refresh.auth_users(), staging_refresh.auth_identities() from public, anon, authenticated, service_role;
+grant execute on function staging_refresh.auth_users(), staging_refresh.auth_identities() to staging_refresh_reader;
+
+-- Check: should list the 14 public tables above (all SELECT), then true, true.
 select table_schema, table_name, privilege_type
   from information_schema.role_table_grants
  where grantee = 'staging_refresh_reader'
  order by 1, 2;
+select has_function_privilege('staging_refresh_reader', 'staging_refresh.auth_users()', 'EXECUTE') as users_ok,
+       has_function_privilege('staging_refresh_reader', 'staging_refresh.auth_identities()', 'EXECUTE') as identities_ok;

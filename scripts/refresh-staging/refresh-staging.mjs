@@ -67,6 +67,17 @@ const HISTORY_TABLE = ["public", "vehicle_signal_history"];
 /** Production tables deliberately not copied: staging keeps its own. A new production table that is in none of these lists stops the run until someone decides. */
 const NOT_COPIED_TABLES = new Set(["error_alerts", "costumer_purge_log"]);
 
+/**
+ * Where production's rows are read from, when not straight from the table:
+ * the read-only login may not use Supabase's auth schema, so it reads the two
+ * auth tables through functions that return them (see
+ * supabase/staging_refresh_reader.sql).
+ */
+const PRODUCTION_SOURCE = {
+  "auth.users": "staging_refresh.auth_users()",
+  "auth.identities": "staging_refresh.auth_identities()",
+};
+
 /** Name of the temporary table that holds a copied table's production rows on staging. */
 const srcName = (schema, table) => `src_${schema}_${table}`;
 
@@ -291,7 +302,8 @@ async function loadSourceTables(prod, staging, columns) {
     const src = srcName(schema, table);
     await staging.query(`create temp table ${src} (like ${schema}.${table}) on commit drop`);
     const columnList = columns[key].map(quoteIdent).join(", ");
-    counts[key] = await streamCopy(prod, staging, `select ${columnList} from ${schema}.${table}`, src, columns[key]);
+    const source = PRODUCTION_SOURCE[key] ?? key;
+    counts[key] = await streamCopy(prod, staging, `select ${columnList} from ${source}`, src, columns[key]);
   }
   log(`production read: ${Object.entries(counts).map(([t, n]) => `${t} ${n}`).join(", ")}`);
   return counts;
