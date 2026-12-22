@@ -36,8 +36,11 @@ Everything on staging happens in one database transaction:
    history table is too large to copy whole).
 3. **Leaves out and cleans up** before inserting:
    - A production customer that already exists on staging (FLEETii is in
-     both) keeps staging's demo version. Nothing under production's FLEETii
-     is copied.
+     both) is copied as a customer of its own, "FLEETii (kopi fra
+     produktion)", under a new id (the same on every refresh) and without
+     its CVR. Staging's demo FLEETii stays as it is. This is how
+     production's real test cars (FLEETii's) appear on staging: view-only
+     and live, like every copied car.
    - A production login with the same email as a staging login (the
      sysadms) isn't copied. Bookings etc. that point at it point at the
      staging login instead.

@@ -313,8 +313,14 @@ async function loadSourceTables(prod, staging, columns) {
  * Filters and scrubs the production rows in the src_* tables, so that what
  * is left can be inserted as is:
  * - A production customer whose id already exists on staging (FLEETii, which
- *   both databases have) keeps staging's version; nothing under the
- *   production one is copied.
+ *   both databases have) is copied as a customer of its own, under a new id
+ *   derived from the production id (the same on every refresh) and named
+ *   "<name> (kopi fra produktion)", without its CVR (unique, and staging's
+ *   demo version has it). Staging's demo customer with that id is left
+ *   alone. Since 2026-12-22 (step 5): this is how production FLEETii's real
+ *   test cars appear on staging, view-only like every copied car (not a
+ *   demo customer, so no 2hire commands) and followed live by
+ *   staging-signal-sync. Before, nothing under such a customer was copied.
  * - A production user with the same email as a staging account (the two
  *   sysadms) isn't copied; production rows pointing at them point at the
  *   staging account instead.
@@ -332,8 +338,20 @@ export function prepareSteps() {
     `(${exists("src_public_user_profiles", "user_id", value)} or ${exists("public.user_profiles", "user_id", value)})`;
   return [
     [
-      "customers already on staging (staging's kept)",
-      `delete from src_public_costumers s where ${exists("public.costumers", "costumer_id", "s.costumer_id")}`,
+      "customers already on staging (copied under a new id)",
+      `create temp table costumer_map on commit drop as
+         select s.costumer_id as prod_id, md5('fleetii-staging-copy:' || s.costumer_id::text)::uuid as staging_id
+           from src_public_costumers s where ${exists("public.costumers", "costumer_id", "s.costumer_id")}`,
+    ],
+    ["(their departments)", "update src_public_departments d set costumer_id = m.staging_id from costumer_map m where d.costumer_id = m.prod_id"],
+    ["(their vehicles)", "update src_public_vehicle_profiles v set costumer_id = m.staging_id from costumer_map m where v.costumer_id = m.prod_id"],
+    ["(their users)", "update src_public_user_profiles p set costumer_id = m.staging_id from costumer_map m where p.costumer_id = m.prod_id"],
+    ["(their orders)", "update src_public_costumer_orders o set costumer_id = m.staging_id from costumer_map m where o.costumer_id = m.prod_id"],
+    [
+      "(the customers themselves)",
+      `update src_public_costumers s
+          set costumer_id = m.staging_id, name = s.name || ' (kopi fra produktion)', cvr = null
+         from costumer_map m where s.costumer_id = m.prod_id`,
     ],
     [
       "sysadm scope pointers cleared",
