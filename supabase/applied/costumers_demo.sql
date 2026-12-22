@@ -11,13 +11,18 @@
 --
 -- Grants: costumers has no table-level SELECT for clients, only column
 -- grants (see costumers_add_twohire_credentials.sql), so the new column needs
--- its own. authenticated may read it (for a DEMO label); nobody but the
--- service role may change it — it is set by SQL (or a later sysadm tool).
--- anon gets nothing. service_role already has table-level rights.
+-- its own: authenticated may read it (for a DEMO label). Changing it needs no
+-- grant of its own: costumers' existing table-level INSERT/UPDATE grants
+-- (authenticated, and anon) already cover every column, and a column-level
+-- revoke can't narrow those. The RLS policies decide instead: only a sysadm
+-- may insert or update costumers (costumers_insert_sysadm /
+-- costumers_update_sysadm), and anon has no policy at all. The staging
+-- refresh forces demo = false on every customer copied from production, so a
+-- value set there never carries over.
 --
--- Run in the Supabase SQL editor on BOTH environments, BEFORE deploying the
--- code that reads it (resolveTwoHireCredentials selects it on every 2hire
--- call). Safe to run more than once.
+-- Applied on staging and production 2026-12-22, before the code that reads
+-- it (resolveTwoHireCredentials selects it on every 2hire call). Safe to run
+-- more than once.
 
 alter table public.costumers
   add column if not exists demo boolean not null default false;

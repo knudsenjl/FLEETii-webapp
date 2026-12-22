@@ -3,6 +3,8 @@
 -- Marks every customer that exists in the staging database today as a demo
 -- customer (user decision 2026-12-22: the current staging customers become
 -- the demo customers of the new staging setup). Run after costumers_demo.sql.
+-- Applied on staging 2026-12-22: Alpha Group, Beta Group, Delta Group and
+-- FLEETii are demo customers.
 --
 -- The guard below refuses to run anywhere but the staging database:
 -- fleetii_is_staging_database() exists only there
