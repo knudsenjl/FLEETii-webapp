@@ -93,7 +93,43 @@ real customers.
    - `PROD_DATABASE_URL`: the production string from step 2.
    - `STAGING_DATABASE_URL`: the staging string from step 2.
 
+## Live signals for the copied cars
+
+Staging's own 2hire subscription covers only the demo customers' cars
+(2hire's test system). The cars copied from production follow production's
+signals through
+[netlify/functions/staging-signal-sync.mts](../netlify/functions/staging-signal-sync.mts),
+a scheduled function on staging. Added 2026-12-22.
+
+- **Every minute** it reads production's last 30 minutes of signal history
+  and current state for the copied cars (vehicles of non-demo customers),
+  adds what staging is missing, and applies newer current state through
+  `upsert_vehicle_signal_if_newer`, so staging ends up with what production
+  applied. Positions and trips also go to the live map, as on production.
+- **Delay:** up to about a minute, so a moving car jumps rather than glides.
+  The 30-minute overlap makes a missed run harmless.
+- **Production is only read**, through its own read-only login
+  `staging_signal_reader`, which can read the two signal tables and nothing
+  else. Production never waits for or depends on staging.
+- **On production** the same function is deployed (one codebase) but
+  returns at once, because it only acts against the staging database.
+- **Off switch:** remove `PROD_SIGNALS_DATABASE_URL` from the staging site.
+
+### Setup for live signals
+
+1. **Supabase website, PRODUCTION project:** run
+   [supabase/staging_signal_reader.sql](../supabase/staging_signal_reader.sql)
+   in the SQL Editor, with your own letters-and-digits password in place of
+   `CHANGE_ME`. Don't save the query.
+2. **Netlify, the STAGING site** (dev.fleetii.dk): Site configuration →
+   Environment variables → add `PROD_SIGNALS_DATABASE_URL`, marked secret,
+   with the value
+   `postgresql://staging_signal_reader.adjnqjziyblusrruqigt:PASSWORD@HOST:5432/postgres`,
+   where `HOST` is production's **Connect → Session pooler** host. Don't add
+   it to the production site.
+3. Redeploy staging. The first run after a password change fails once (the
+   pooler still holds the old password); the next runs work.
+
 ## Later steps (not built yet)
 
-Live signals for the copied cars (forwarding production's 2hire webhooks to
-staging), a demo customer with real 2hire test cars, and virtual vehicles.
+A demo customer with real 2hire test cars, and virtual vehicles.
