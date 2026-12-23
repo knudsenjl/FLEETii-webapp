@@ -7,25 +7,27 @@ import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
 import { PageShell } from "../components/PageShell";
-import { VehicleMapCard } from "../components/VehicleMapCard";
-import { VehicleLockControlsRow } from "../components/VehicleLockControlsRow";
+import { LeafletMap } from "../components/LeafletMap";
+import { MapOverlayMessage } from "../components/MapOverlayMessage";
+import { VehicleLockButtons } from "../components/VehicleLockButtons";
+import { VehicleValueTile } from "../components/VehicleValueTile";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard } from "../components/TileCard";
+import { DetailRow } from "../components/DetailRow";
+import { BatteryIcon, CarIcon, FuelIcon, GaugeIcon, RouteIcon } from "../components/LineIcons";
 import { BlockedBadge } from "../components/BlockedBadge";
-import { CarGlyph } from "../components/CarGlyph";
-import { FieldRow } from "../components/FieldRow";
-import { FieldList } from "../components/FieldList";
-import { PageSection } from "../components/PageSection";
-import { PageSectionBody } from "../components/PageSectionBody";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { VehicleHealthIndicator } from "../components/VehicleHealthIndicator";
+import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
 import { EyeGlyph } from "../components/EyeGlyph";
-import { SectionHeading } from "../components/SectionHeading";
 import { useVehicleLockState, type VehicleLockBookingContext } from "../hooks/useVehicleLockState";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useMapViewSnapshot } from "../hooks/useMapViewSnapshot";
 import { useReloadPersistedBoolean } from "../hooks/useReloadPersistedBoolean";
 import { useTimedFlag } from "../hooks/useTimedFlag";
-import { useLocateVehicle } from "../hooks/useLocateVehicle";
-import { formatKilometerstand, formatVehicleIdentLabel, shortSignalTimestamp, toDisplayVehicle } from "../lib/bookings";
+import { useNow } from "../hooks/useNow";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
+import { formatKilometerstand, formatVehicleIdentLabel, toDisplayVehicle } from "../lib/bookings";
+import { formatDanishClock } from "../lib/time";
 import { useReverseGeocode } from "../lib/geocode";
 import { supabase } from "../lib/supabase";
 import { getVehicleHealthIssues } from "../lib/vehicleHealth";
@@ -118,6 +120,14 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  * user can land here too (e.g. via their own booking's map
  * marker on BookingDetailsPage), so the map and both actions are gated on
  * profile.role rather than the route itself.
+ *
+ * Layout (redesigned 2026-12-23 in the BookingDetailsPage look): plate +
+ * "make · årgang · km" title rows, Drivmiddel / Rækkevidde / Batteri tiles,
+ * an admin-only "Detaljer" card (Afdeling(er), Hjemmeafdeling, P-plads, and
+ * for a sysadm 2hire-device / QR-kode / 2hire-profil), then a footer with
+ * Rediger · Bloker/Frigiv · Slet (admins) and Lås / Lås op (no lock status,
+ * per the UI rules). Admins get the map: 200 px on top with the panel
+ * overlapping it on a phone, side by side on a wide screen.
  */
 export function VehicleDetailsPage() {
   const navigate = useNavigate();
@@ -278,16 +288,16 @@ export function VehicleDetailsPage() {
     ? { bookingId: booking.id, startIso: booking.startIso, endIso: booking.endIso }
     : null;
   const {
-    locked: vehicleLocked,
     lockEnabled,
     unlockEnabled,
     loading: lockStateLoading,
     setLock,
     error: lockError,
   } = useVehicleLockState(vehicle?.vehicleId ?? "", bookingContext, isAdmin);
-  /** "Køretøjet er nu låst/låst op"/"Lygterne blinker" confirmation shown for 3s right after a successful setLock/locate — see the Lås/Lås op and "Blink" buttons below. */
+  /** "Køretøjet er nu låst/låst op" confirmation shown for 3s right after a successful Lås/Lås op (see sendLock below). */
   const { activeKey: lockConfirmationKey, trigger: triggerLockConfirmation } = useTimedFlag();
-  const { isLocating, locateError, locate } = useLocateVehicle();
+  /** Which lock command is in flight ("Låser…"/"Låser op…" on that button; both ignore taps meanwhile). */
+  const [lockBusy, setLockBusy] = useState<"lock" | "unlock" | null>(null);
 
   /** Fetch-by-id fallback for a direct URL/refresh/bookmark/quick-jump (no router state) — looks the :vehicleId up in VehicleContext's fleet list rather than issuing its own separate query (see useVehiclesLoading's doc comment for why vehiclesLoading matters here: allVehicles starts empty and this effect would otherwise resolve to "not found" before the context's own initial fetch has even finished). Re-runs as allVehicles updates, so once the mount effect above's own forced refetch resolves, a vehicle absent from the ORIGINAL (possibly stale) snapshot is picked up here automatically — the "not found" redirect effect below is what actually waits for that refetch (vehiclesRefreshed) before trusting a still-null result here as final. Skipped entirely when stateVehicle is already present. */
   useEffect(() => {
@@ -406,15 +416,17 @@ export function VehicleDetailsPage() {
   const healthIssues = isAdmin && vehicle ? getVehicleHealthIssues(liveVehicle ?? vehicle, position?.updatedAtIso ?? null) : [];
   /** Re-reads a too-old signal from 2hire before settling on the warning — see useStaleSignalRefresh. */
   useStaleSignalRefresh(vehicle ? [{ vehicleId: vehicle.vehicleId, issues: healthIssues }] : []);
+  /** The current time, for the "kl. HH:MM" data ages (refreshed every 30 s). */
+  const nowIso = useNow();
+  /** Wide screen; together with isAdmin it puts the map and the panel side by side (same as BookingDetailsPage). */
+  const wideLayout = useWideLayoutActive();
+  const adminDesktop = isAdmin && wideLayout;
 
   if (!vehicle) {
     return vehiclesLoading ? (
       <PageLoading label="Indlæser køretøj…" />
     ) : null;
   }
-
-  /** Whether the driving-vehicle icon shows next to the "Køretøjsdetaljer" heading below — admin/sysadm only, and only while 2hire's live trip_detected signal is currently true for this vehicle. Reads `liveVehicle` first, same reasoning as healthIssues above. */
-  const isDriving = isAdmin && (liveVehicle?.tripDetected ?? vehicle.tripDetected) === "TRUE";
 
   /**
    * "Slet køretøj" doesn't delete anything directly — a customer admin can't,
@@ -535,245 +547,225 @@ export function VehicleDetailsPage() {
     setShowBlockConfirm(false);
   };
 
-  /** "Blink": sends 2hire's real "locate" command via useLocateVehicle — same audience as Lås/Lås op (any user with a relevant booking, see 2hire-vehicle-command.mts's own doc comment on the auth split), not admin-only. */
-  const handleLocate = async () => {
-    const success = await locate(vehicle.vehicleId);
-    if (success) triggerLockConfirmation("located");
+  /** Sends Lås (true) or Lås op (false) and shows the confirmation pop-up on success; a failure shows lockError in the footer. */
+  const sendLock = async (nextLocked: boolean) => {
+    setLockBusy(nextLocked ? "lock" : "unlock");
+    const success = await setLock(nextLocked);
+    setLockBusy(null);
+    if (success) {
+      triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
+      // Re-read the vehicle data, so the Startspærre icon in the header shows the new state.
+      void refreshVehicles();
+    }
   };
 
-  /** "Horn": intentionally a stub — 2hire's generic-command API doesn't have a confirmed horn/honk command yet (see 2hire-vehicle-command.mts), so this just surfaces "Endnu ikke implementeret" until the right command is found. Reuses the same lockConfirmationKey as Lås/Lås op/Blink rather than a second useTimedFlag instance, since only one of these popups is ever relevant at a time. */
-  const handleHonk = () => {
-    triggerLockConfirmation("horn");
-  };
+  /** The freshest vehicle data (see liveVehicle), for the tiles and the offline state. */
+  const fresh = liveVehicle;
+  /** Offline = the vehicle's last online signal says it isn't. Unknown, so not offline, until the vehicle data has loaded. */
+  const offline = fresh?.online === "FALSE";
+  /** Data ages ("kl. HH:MM") go on every value for admins, and for everyone while the vehicle is offline (UI rules). */
+  const showTimes = isAdmin || offline;
+  /** A signal time as "kl. HH:MM" ("7. sep. kl. HH:MM" when it isn't today), or null when unknown or not shown. */
+  const clock = (iso: string | null | undefined) => (showTimes && iso ? formatDanishClock(iso, nowIso) : null);
+
+  /** Title line 1: Køretøj-ID / Nummerplade when the department uses Køretøj-ID, else the plate. */
+  const plate = numberPlateLoading ? "Indlæser…" : formatVehicleIdentLabel(vehicleIdent, numberPlate, useVehicleIdent);
+  /** Title line 2: "{make model} · {årgang}". The mileage has its own Kilometer tile (user request 2026-12-23). */
+  const subtitle = [vehicle.vehicle, vehicle.version].filter(Boolean).join(" · ");
+  /** Kilometer tile (all roles since 2026-12-23): the odometer, "12.345 km". */
+  const distanceCovered = fresh?.distanceCovered ?? vehicle.distanceCovered;
+  const kmValue = distanceCovered ? formatKilometerstand(distanceCovered) : "—";
+  const kmTime = clock(fresh?.distanceCoveredUpdatedAtIso ?? vehicle.distanceCoveredUpdatedAtIso);
+  /** Drivmiddel tile: "El · 82 %". */
+  const autonomyPercentage = fresh?.autonomyPercentage ?? vehicle.autonomyPercentage;
+  const fuelValue = numberPlateLoading ? "…" : [drivmiddel, autonomyPercentage?.replace(/%$/, " %")].filter(Boolean).join(" · ") || "—";
+  const fuelTime = clock(fresh?.autonomyPercentageUpdatedAtIso ?? vehicle.autonomyPercentageUpdatedAtIso);
+  /** Rækkevidde tile: remaining range, "174 km". */
+  const rangeTime = clock(fresh?.autonomyRangeUpdatedAtIso);
+  /** Batteri tile: the 12 V starter battery's voltage, "12,5 V". */
+  const batteryTime = clock(fresh?.externalVoltageUpdatedAtIso);
+
+  /** Lås/Lås op: greyed out while the vehicle is offline, or when the rules don't allow either command now (a non-admin outside their booking). */
+  const lockButtonsDisabled = lockStateLoading || offline || (!lockEnabled && !unlockEnabled);
+  const lockConfirmationMessage =
+    lockConfirmationKey === "unlocked" ? "Køretøjet er nu låst op. God tur" : lockConfirmationKey === "locked" ? "Køretøjet er nu låst" : null;
+
+  /** The map (admins only): the vehicle's position, the address pill, and the small "Live" map button under the recenter button (LeafletMap's liveToggle; a big pill switch top-right was too dominant, user 2026-12-23). addressBottom lifts the pill clear of the phone panel's overlap. */
+  const renderMapArea = (addressBottom: string) => (
+    <>
+      {/* Offline: the map is greyed out (as on BookingDetailsPage). */}
+      <div className={`absolute inset-0 ${offline ? "opacity-70 grayscale-[60%]" : ""}`}>
+        <LeafletMap
+          lat={savedMapView?.lat ?? stableCenter.lat}
+          lng={savedMapView?.lng ?? stableCenter.lng}
+          zoom={savedMapView?.zoom ?? (position ? 17 : 7)}
+          markerLat={position?.lat ?? DENMARK_CENTER.lat}
+          markerLng={position?.lng ?? DENMARK_CENTER.lng}
+          onViewChange={handleMapViewChange}
+          showMarker={Boolean(position)}
+          markerPopupTitle={vehicle.plate}
+          className="absolute inset-0"
+          followMarker
+          liveToggle={{ active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) }}
+        />
+      </div>
+      {!position && <MapOverlayMessage>Der er ingen GPS position tilgængelig for dette køretøj</MapOverlayMessage>}
+      {/* Address line at the bottom of the map; empty while Live is on. */}
+      {position && !liveEnabled && (
+        <div className={`pointer-events-none absolute inset-x-0 ${addressBottom} z-[1000] flex justify-center px-4`}>
+          <span className="max-w-full truncate rounded-full bg-white/95 px-3 py-1 text-xs text-brand-600 shadow-sm">
+            {addressLoading ? "Henter adresse…" : (address ?? "Ingen adresse fundet")}
+          </span>
+        </div>
+      )}
+    </>
+  );
+
+  /** Panel content: title rows, value tiles, then (admins) the Detaljer card. */
+  const content = (
+    <>
+      <div className="flex flex-col gap-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{plate}</h2>
+          {/* Same "Blokeret" badge as everywhere this vehicle is shown (vehicle_profiles.blocked_at). */}
+          {blockedAt && <BlockedBadge />}
+        </div>
+        <p className="min-w-0 truncate text-sm text-brand-500">
+          {subtitle || "—"}
+        </p>
+      </div>
+
+      {/* Tiles in a 2×2 grid (user request 2026-12-23): Kilometer · Rækkevidde, then Drivmiddel · Batteri. */}
+      <div className="grid grid-cols-2 gap-2">
+        <VehicleValueTile label="Kilometer" updated={kmTime} value={kmValue} icon={<GaugeIcon />} />
+        <VehicleValueTile label="Rækkevidde" updated={rangeTime} value={fresh?.autonomyRange || "—"} icon={<RouteIcon />} />
+        <VehicleValueTile label="Drivmiddel" updated={fuelTime} value={fuelValue} icon={<FuelIcon />} />
+        <VehicleValueTile label="Batteri" updated={batteryTime} value={fresh?.externalVoltage || "—"} icon={<BatteryIcon />} />
+      </div>
+
+      {isAdmin && (
+        <TileCard title="Detaljer" icon={<CarIcon />}>
+          <div className="flex flex-col gap-2">
+            {/* Afdeling(er) only when the vehicle belongs to more than one department (or the fetch failed); one department is already Hjemmeafdeling. */}
+            {!departmentsLoading && (departmentsError || vehicleDepartments.length > 1) && (
+              <DetailRow label="Afdeling(er)">
+                {departmentsError ? (
+                  <span className="text-red-700">{departmentsError}</span>
+                ) : (
+                  vehicleDepartments.map((department) => (
+                    <span key={department.department_id} className="block">
+                      {department.name}
+                    </span>
+                  ))
+                )}
+              </DetailRow>
+            )}
+            <DetailRow label="Hjemmeafdeling">{departmentsLoading ? "Indlæser…" : (homeDepartmentName ?? "—")}</DetailRow>
+            <DetailRow label="P-plads">{numberPlateLoading ? "Indlæser…" : (parking ?? "—")}</DetailRow>
+            {/* sysadm only: the 2hire board's internals. "2hire-device" sums up QR-kode + 2hire-profil; the eye button shows the two raw values. */}
+            {isSysadm && (
+              <>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-brand-500">2hire-device</span>
+                  <span className="flex items-center gap-1">
+                    {numberPlateLoading ? (
+                      <span className="text-brand-500">Indlæser…</span>
+                    ) : (
+                      <span className={`font-medium ${iotId && twohireProfile ? "text-brand-900" : "text-red-700"}`}>
+                        {iotId && twohireProfile ? "Konfigureret" : "Ikke konfigureret"}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowTwoHireDetails((shown) => !shown)}
+                      aria-label={showTwoHireDetails ? "Skjul QR-kode og 2hire-profil" : "Vis QR-kode og 2hire-profil"}
+                      aria-pressed={showTwoHireDetails}
+                      className="tap-target-44 flex h-6 w-6 items-center justify-center rounded text-brand-500"
+                    >
+                      <EyeGlyph className="h-4 w-4" />
+                    </button>
+                  </span>
+                </div>
+                {showTwoHireDetails && (
+                  <>
+                    <DetailRow label="QR-kode">{iotId ?? "—"}</DetailRow>
+                    <DetailRow label="2hire-profil">{twohireProfile ?? "—"}</DetailRow>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </TileCard>
+      )}
+    </>
+  );
+
+  /** Footer rows: Rediger · Bloker/Frigiv · Slet (admins), offline hint, errors, then Lås / Lås op. */
+  const footerRows = (
+    <>
+      {isAdmin && (
+        <div className="grid grid-cols-3 gap-[10px]">
+          <Button variant="secondary" pill type="button" onClick={() => navigate("/edit-vehicle", { state: { vehicle } })}>
+            Rediger
+          </Button>
+          {/* "Frigiv" once blocked; both open the same ConfirmDialog, branched by blockedAt below. */}
+          <Button variant="danger" pill type="button" onClick={() => setShowBlockConfirm(true)}>
+            {blockedAt ? "Frigiv" : "Bloker"}
+          </Button>
+          {deleteRequestSent ? (
+            <span className="flex items-center justify-center rounded-full bg-accent-50 px-2 py-1 text-center text-xs font-semibold text-accent-700">
+              Sletning anmodet
+            </span>
+          ) : (
+            <Button variant="danger" pill type="button" onClick={() => setShowDeleteConfirm(true)}>
+              Slet
+            </Button>
+          )}
+        </div>
+      )}
+      {offline && <p className="text-center text-[13px] text-brand-500">Bilen er offline – Lås og Lås op virker ikke lige nu</p>}
+      {lockError && <p className="text-center text-[13px] text-red-700">{lockError}</p>}
+      <VehicleLockButtons
+        onLock={() => void sendLock(true)}
+        onUnlock={() => void sendLock(false)}
+        disabled={lockButtonsDisabled}
+        busy={lockBusy}
+        confirmationMessage={lockConfirmationMessage}
+        minHeight={adminDesktop ? 48 : 52}
+      />
+    </>
+  );
 
   return (
     <>
       <PageShell>
-          <PageHeader title="Køretøjsdetaljer" />
+        {/* Status icon band in the top header's title bar, the same as each row of the fleet table: driving car, low battery, Startspærre, health "!"/offline — see VehicleStatusIcons. Admin/sysadm only. */}
+        <PageHeader
+          title="Køretøjsdetaljer"
+          titleAside={isAdmin ? <VehicleStatusIcons vehicle={liveVehicle ?? vehicle} healthIssues={healthIssues} /> : undefined}
+        />
 
-          <PageSection>
-            <PageSectionBody>
-              <div className="flex shrink-0 items-center justify-between">
-                <SectionHeading>Køretøjsdetaljer</SectionHeading>
-                {/* Driving-vehicle icon (only while 2hire's trip_detected is currently true) + red "!" health button — both admin/sysadm-only, right-aligned next to this heading. Replaces the old standalone Status row (removed 2026-09-11) as the header-level admin health summary for this vehicle — see lib/vehicleHealth.ts, shared with VehiclesPage.tsx's fleet table. */}
-                {isAdmin && (
-                  <span className="flex items-center gap-1.5">
-                    {isDriving && <CarGlyph className="h-6 w-9 text-green-600" label="Kører" />}
-                    <VehicleHealthIndicator issues={healthIssues} />
-                  </span>
-                )}
-              </div>
-
-              <FieldList>
-                  {/* Single merged row (was two: "Køretøj-ID:" + "Nummerplade:") —
-                      "{vehicle_ident} - {number_plate}" when this vehicle's
-                      department shows vehicle_ident AND it's actually set,
-                      else just number_plate. This row always renders
-                      regardless of useVehicleIdent (unlike the old,
-                      separately-gated "Køretøj-ID:" row), so the "er låst"
-                      indicator has one guaranteed-visible row to attach to
-                      either way. */}
-                  <FieldRow label="Køretøj:">
-                    <span className="text-sm text-brand-800">
-                      {numberPlateLoading ? (
-                        <span className="text-brand-500">Indlæser…</span>
-                      ) : (
-                        formatVehicleIdentLabel(vehicleIdent, numberPlate, useVehicleIdent)
-                      )}
-                      {/* Same "Blokeret" badge convention as CostumerAdministrationPage.tsx's blocked-costumer row — mirrors blockedAt (vehicle_profiles.blocked_at) everywhere this vehicle is shown. */}
-                      {blockedAt && (
-                        <BlockedBadge className="ml-2" />
-                      )}
-                    </span>
-                  </FieldRow>
-                  <FieldRow label="Mærke:">
-                    <span className="text-sm text-brand-800">
-                      {vehicle.version ? `${vehicle.vehicle} - årgang: ${vehicle.version}` : vehicle.vehicle}
-                    </span>
-                  </FieldRow>
-                  {/* Kilometerstand is only shown to admin/sysadm — same gating as BookingDetailsPage.tsx's identical row. */}
-                  {isAdmin && (
-                    <FieldRow label="Kilometerstand:">
-                      <span className="text-sm text-brand-800">
-                        {vehicle.distanceCovered ? (
-                          `${formatKilometerstand(vehicle.distanceCovered)}${vehicle.distanceCoveredUpdatedAt ? ` (${shortSignalTimestamp(vehicle.distanceCoveredUpdatedAt)})` : ""}`
-                        ) : (
-                          <span className="italic">Ingen information</span>
-                        )}
-                      </span>
-                    </FieldRow>
-                  )}
-                  {/* Drivmiddelniveau (fuel/battery %) is appended onto this same row rather than shown as its own — the two are closely related enough not to need a separate label. */}
-                  <FieldRow label="Drivmiddel:">
-                    <span className="text-sm text-brand-800">
-                      {numberPlateLoading ? (
-                        <span className="text-brand-500">Indlæser…</span>
-                      ) : (
-                        <>
-                          {drivmiddel ?? "—"}
-                          {vehicle.autonomyPercentage
-                            ? ` ${vehicle.autonomyPercentage}${isAdmin && vehicle.autonomyPercentageUpdatedAt ? ` (${shortSignalTimestamp(vehicle.autonomyPercentageUpdatedAt)})` : ""}`
-                            : ""}
-                        </>
-                      )}
-                    </span>
-                  </FieldRow>
-                  {isAdmin && (
-                    <>
-                      {/* Only shown once loaded, and only when this vehicle genuinely belongs to more than one department (or the fetch errored, so that error still surfaces) — a single department is already covered by "Hjemmeafdeling:" below, so listing it again here would just be redundant. */}
-                      {!departmentsLoading && (departmentsError || vehicleDepartments.length > 1) && (
-                        <div className="grid grid-cols-2 items-start gap-2 p-0.5">
-                          <label className="flex items-center text-sm font-medium text-brand-700">Afdeling(er):</label>
-                          <div className="text-sm text-brand-800">
-                            {departmentsError ? (
-                              <span className="text-red-600">{departmentsError}</span>
-                            ) : (
-                              <table className="w-full border-collapse">
-                                <tbody>
-                                  {vehicleDepartments.map((department) => (
-                                    <tr key={department.department_id}>
-                                      <td className="py-0">{department.name}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      <FieldRow label="Hjemmeafdeling:">
-                        <span className="text-sm text-brand-800">
-                          {departmentsLoading ? (
-                            <span className="text-brand-500">Indlæser…</span>
-                          ) : (
-                            (homeDepartmentName ?? "—")
-                          )}
-                        </span>
-                      </FieldRow>
-                      <FieldRow label="P-plads:">
-                        <span className="text-sm text-brand-800">
-                          {numberPlateLoading ? <span className="text-brand-500">Indlæser…</span> : (parking ?? "—")}
-                        </span>
-                      </FieldRow>
-                    </>
-                  )}
-                  {/* sysadm-only — 2hire-board device internals, not fleet-management info a regular admin has any reason to see. See vehicle_profiles_add_twohire_profile.sql / 2hire-register-vehicle.mts for where these two are set. "2hire-device:" summarizes both as one Konfigureret/Ikke konfigureret badge, with the raw QR-kode/2hire-profil rows collapsed behind the eye button so they aren't shown by default. */}
-                  {isSysadm && (
-                    <>
-                      <FieldRow label="2hire-device:">
-                        <span className="flex items-center justify-between text-sm text-brand-800">
-                          {numberPlateLoading ? (
-                            <span className="text-brand-500">Indlæser…</span>
-                          ) : (
-                            <span className={`font-medium ${iotId && twohireProfile ? "text-green-600" : "text-red-600"}`}>
-                              {iotId && twohireProfile ? "Konfigureret" : "Ikke konfigureret"}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setShowTwoHireDetails((shown) => !shown)}
-                            aria-label={showTwoHireDetails ? "Skjul QR-kode og 2hire-profil" : "Vis QR-kode og 2hire-profil"}
-                            className="flex h-6 w-6 items-center justify-center rounded text-brand-500 transition hover:text-brand-700"
-                          >
-                            <EyeGlyph className="h-4 w-4" />
-                          </button>
-                        </span>
-                      </FieldRow>
-                      {showTwoHireDetails && (
-                        <>
-                          <FieldRow label="QR-kode:">
-                            <span className="text-sm text-brand-800">
-                              {numberPlateLoading ? <span className="text-brand-500">Indlæser…</span> : (iotId ?? "—")}
-                            </span>
-                          </FieldRow>
-                          <FieldRow label="2hire-profil:">
-                            <span className="text-sm text-brand-800">
-                              {numberPlateLoading ? <span className="text-brand-500">Indlæser…</span> : (twohireProfile ?? "—")}
-                            </span>
-                          </FieldRow>
-                        </>
-                      )}
-                    </>
-                  )}
-              </FieldList>
-
-              {isAdmin && (
-                <VehicleMapCard
-                  lat={savedMapView?.lat ?? stableCenter.lat}
-                  lng={savedMapView?.lng ?? stableCenter.lng}
-                  zoom={savedMapView?.zoom ?? (position ? 17 : 7)}
-                  markerLat={position?.lat ?? DENMARK_CENTER.lat}
-                  markerLng={position?.lng ?? DENMARK_CENTER.lng}
-                  hasPosition={Boolean(position)}
-                  onViewChange={handleMapViewChange}
-                  markerPopupTitle={vehicle.plate}
-                  liveToggle={isAdmin ? { active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) } : undefined}
-                  addressLoading={addressLoading}
-                  liveEnabled={liveEnabled}
-                  address={address}
-                />
-              )}
-
-              <VehicleLockControlsRow
-                lock={{
-                  locked: vehicleLocked,
-                  lockEnabled,
-                  unlockEnabled,
-                  loading: lockStateLoading,
-                  onToggle: async (nextLocked) => {
-                    const success = await setLock(nextLocked);
-                    if (success) triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
-                    return success;
-                  },
-                  confirmationMessage:
-                    lockConfirmationKey === "unlocked"
-                      ? "Køretøjet er nu låst op. God tur"
-                      : lockConfirmationKey === "locked"
-                        ? "Køretøjet er nu låst"
-                        : null,
-                }}
-                locate={{
-                  isLocating,
-                  confirmationVisible: lockConfirmationKey === "located",
-                  onLocate: () => void handleLocate(),
-                }}
-                honk={{
-                  confirmationVisible: lockConfirmationKey === "horn",
-                  onHonk: handleHonk,
-                }}
-              />
-
-              {lockError && <p className="shrink-0 text-sm text-red-600">{lockError}</p>}
-              {locateError && <p className="shrink-0 text-sm text-red-600">{locateError}</p>}
-
-              {isAdmin && (
-                <div className="grid shrink-0 grid-cols-3 gap-3">
-                  <Button variant="secondary" type="button" onClick={() => navigate("/edit-vehicle", { state: { vehicle } })}>
-                    Rediger
-                  </Button>
-                  {/* Toggles to "Frigiv" once blocked (handleUnblockVehicle) — same showBlockConfirm dialog, branched by blockedAt below. */}
-                  {blockedAt ? (
-                    <Button variant="danger" type="button" onClick={() => setShowBlockConfirm(true)}>
-                      Frigiv
-                    </Button>
-                  ) : (
-                    <Button variant="danger" type="button" onClick={() => setShowBlockConfirm(true)}>
-                      Bloker
-                    </Button>
-                  )}
-                  {deleteRequestSent ? (
-                    <span className="flex items-center justify-center rounded-lg bg-accent-50 px-2 py-1.5 text-center text-sm font-semibold text-accent-700">
-                      Anmodning om sletning er sendt
-                    </span>
-                  ) : (
-                    <Button variant="danger" type="button" onClick={() => setShowDeleteConfirm(true)}>
-                      Slet
-                    </Button>
-                  )}
-                </div>
-              )}
-            </PageSectionBody>
-          </PageSection>
+        {/* Same look as BookingDetailsPage (user request 2026-12-23). Admin wide format: map and panel side by side. Admin phone: a 200 px map with the white panel overlapping it. Non-admin: no map, the panel alone. */}
+        {adminDesktop ? (
+          <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-5 overflow-y-auto pt-5">
+            <div className="relative isolate z-0 min-h-[640px] flex-[999_1_560px] overflow-hidden rounded-2xl">{renderMapArea("bottom-3")}</div>
+            <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-[10px] rounded-2xl border border-brand-100 bg-white p-5">
+              {content}
+              <div className="mt-auto flex flex-col gap-2 pt-3">{footerRows}</div>
+            </div>
+          </div>
+        ) : isAdmin ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
+            <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
+            <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
+              <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{content}</div>
+              <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footerRows}</div>
+            </div>
+          </div>
+        ) : (
+          <SheetPanel footer={<div className="flex flex-col gap-2">{footerRows}</div>}>{content}</SheetPanel>
+        )}
       </PageShell>
 
       {showDeleteConfirm && (

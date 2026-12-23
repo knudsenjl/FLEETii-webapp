@@ -7,7 +7,6 @@
 // AdminFrontpage/CostumerAdministrationPage, no content yet.
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { SectionHeading } from "../components/SectionHeading";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** Settings page for role "sysadm". */
@@ -19,7 +18,7 @@ export function SettingsSuperadminPage() {
       <PageHeader title="Indstillinger" />
 
           <section className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
-            <SectionHeading>Indstillinger</SectionHeading>
+            {/* No section heading: it only repeated the page title in the top bar (user request 2026-12-23). */}
             <p className="text-sm text-red-600">Denne side er ikke designet endnu.</p>
             <p className="text-sm text-red-600">
               Denne side skal indeholde de indstillinger, der er nødvendige for Robert.

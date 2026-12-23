@@ -31,7 +31,17 @@ Routine commits/pushes to `main` need no mention of `production` at all — most
 - It's fully automatic: there is no version bump or release step when promoting.
 
 ## UI rules (since 2026-12-19)
-The UI rules belong to the design system: they live in `.design-sync/conventions.md` under **UI rules** (no hover/`title` tooltips, full `PageHeader` with `title`, ConfirmDialog for destructive actions, Lås + Lås op as two buttons with no lock status, 44 px touch targets, red #b91c1c only for problems, "kl. HH:MM" data age, design-system components only, specs in `docs/design/`). Read that section before changing any screen. Change the rules there, not here: `/design-sync` publishes that file to the "FLEETii Design System" artifact, so Claude Design and the code follow the same list. Older screens don't all follow the rules yet; fix them when you touch them, or when asked. Show "kl. HH:MM" in Danish time via `src/lib/time.ts`.
+Read these before changing any screen. Older screens don't all follow them yet; fix them when you touch them, or when asked.
+- **No hover, ever.** The app is used on iPhone. Extra information opens on tap (`FieldInfoButton` / `InlinePopup`) and closes on a second tap on the icon, a tap outside, or Escape. No `title` attributes or hover-only tooltips. Only one pop-up open at a time.
+- **Every page passes its screen name to the header:** `<PageHeader title="…">`. Use the full header, not `compact`, so the Bruger/Afdeling line is always visible.
+- **Destructive actions confirm first** with `ConfirmDialog` (Slet, Annuller, Tilbagekald link …). Non-destructive actions don't.
+- **Lock state is unknown** (the car can be locked/unlocked outside the app). Lås and Lås op are always two identical buttons; never show a "Låst"/"Låst op" status.
+- **Reference phone: 393 × 790 px** (iPhone 16 as a home-screen app). Action screens must fit without the page scrolling; long lists scroll inside their own card. On a 768 px+ screen the phone layout is drawn in a frame of exactly that size (see `PageShell.tsx`). Wide format (the header's wide-format button) uses the whole window.
+- **Touch targets at least 44×44 px.** Primary actions sit at the bottom, within thumb reach. A smaller drawn control gets `tap-target-44`; keep 12 px to the next control.
+- **Red (#b91c1c) only for problems** (vehicle offline, startspærre without data, errors); otherwise neutral grey or accent teal.
+- **Show data age when it may be stale:** "kl. HH:MM" (the vehicle's last report) when the vehicle is offline, and always for administrators. Danish time via `src/lib/time.ts`.
+- **Use the existing components** (`src/components/`: SheetPanel, TileCard/StackedField, ListCard, ActionCard, DetailRow, Button `pill`, ConfirmDialog, Modal …); never hand-build a control that already exists.
+- **Design specs for redesigned screens** live in `doc/` (e.g. `doc/reservationsdetaljer.md`).
 
 ## Working conventions
 

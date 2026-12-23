@@ -5,11 +5,12 @@ import { isSysadm } from "../lib/roles";
 import { use2hireVehicle } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
+import { SheetPanel } from "../components/SheetPanel";
+import { ClockIcon } from "../components/LineIcons";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
 import { Button } from "../components/Button";
-import { SectionHeading } from "../components/SectionHeading";
 import { TableMessageRow } from "../components/TableMessageRow";
+import { ListCard, ListCardMessage, ListCardMeta, ListCardRow } from "../components/ListCard";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import {
@@ -55,7 +56,7 @@ function formatDanishTime(iso: string): string {
  * booking's department_id.
  */
 export function AvailablePage() {
-  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
+  /** Wide format chosen on a wide screen (useWideLayout.ts): the table instead of the phone card list. */
   const wide = useWideLayoutActive();
   const { afdelingId, profile } = useAuth();
   const navigate = useNavigate();
@@ -166,130 +167,156 @@ export function AvailablePage() {
     <PageShell minWidth0>
       <PageHeader title="Ledige køretøjer" />
 
-          <PageSection>
-            <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
-              <div className="flex items-center justify-between gap-3">
-                <SectionHeading>Ledige køretøjer</SectionHeading>
-                {reservationStart && reservationEnd && (
-                  <span className="text-[0.7rem] text-brand-600">
-                    Periode: {formatDanishDateTimeShort(reservationStart)} -{" "}
-                    {danishDayKey(reservationStart) === danishDayKey(reservationEnd)
-                      ? formatDanishTime(reservationEnd)
-                      : formatDanishDateTimeShort(reservationEnd)}
-                  </span>
-                )}
-              </div>
+      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with the main button pinned at the bottom (Reserver, or Fortryd · Opdater when editing). Above the list, the requested period as one line with a clock icon. The list itself: the table in wide format, the card list on phones (see below). */}
+      <SheetPanel
+        footer={
+          <div className={editingBookingId ? "grid grid-cols-2 gap-[10px]" : "flex flex-col"}>
+            {editingBookingId && (
+              <Button
+                pill
+                type="button"
+                onClick={() => navigate(`/booking-details/${editingBookingId}`)}
+                className="w-full"
+              >
+                Fortryd
+              </Button>
+            )}
+            <Button
+              pill
+              variant="primary"
+              type="button"
+              disabled={!selectedVehicle}
+              onClick={() => {
+                if (!selectedVehicle) return;
+                // Snapshot the picked vehicle onto THIS page's own
+                // history entry (replace, not push) right before
+                // navigating away — same fix as ReservationPage's
+                // formSnapshot, so a browser back-navigation from
+                // ConfirmPage doesn't lose the selection.
+                navigate(location.pathname, { replace: true, state: { ...state, selectedVehicleId } });
+                navigate("/confirm", {
+                  state: {
+                    vehicle: selectedVehicle,
+                    user: bruger,
+                    userLabel: brugerLabel,
+                    use: anvendelse,
+                    start: state?.start,
+                    end: state?.end,
+                    editingBookingId,
+                    departmentId: targetDepartmentId,
+                    departmentLabel: state?.departmentLabel,
+                    dropInGuest: state?.dropInGuest,
+                    editingIsGuest: state?.editingIsGuest,
+                  },
+                });
+              }}
+              className="w-full"
+            >
+              {editingBookingId ? "Opdater" : "Reserver"}
+            </Button>
+          </div>
+        }
+      >
+        {reservationStart && reservationEnd && (
+          <p className="flex items-center gap-2 text-sm text-brand-700">
+            <ClockIcon className="h-[18px] w-[18px] shrink-0 text-brand-500" />
+            <span>
+              {formatDanishDateTimeShort(reservationStart)} -{" "}
+              {danishDayKey(reservationStart) === danishDayKey(reservationEnd)
+                ? formatDanishTime(reservationEnd)
+                : formatDanishDateTimeShort(reservationEnd)}
+            </span>
+          </p>
+        )}
 
-              <div className="flex min-w-0 min-h-0 flex-col overflow-auto rounded-none border border-brand-100">
-                <table className={TABLE_CLASSNAME}>
-                  <thead className={STICKY_THEAD_CLASSNAME}>
-                    <tr>
-                      <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
-                      {/* w-full: Model takes all the width Køretøj/Ledig periode leave over (they shrink to their own content) — paired with max-w-0 + truncate on its cells below, so a long model name clips with "…" instead of making the table scroll sideways. */}
-                      <th className="w-full whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Model</th>
-                      <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-center">Ledig periode</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brand-100 bg-white">
-                    {loadingBookings && (
-                      <TableMessageRow colSpan={3}>Henter ledige køretøjer…</TableMessageRow>
-                    )}
-                    {!loadingBookings && bookingsError && (
-                      <TableMessageRow colSpan={3} variant="error">{bookingsError}</TableMessageRow>
-                    )}
-                    {!loadingBookings && !bookingsError && availableVehicles.length === 0 && (
-                      <TableMessageRow colSpan={3}>Ingen ledige køretøjer.</TableMessageRow>
-                    )}
-                    {!loadingBookings &&
-                      !bookingsError &&
-                      availableVehicles.map((vehicle, index) => {
-                        const selected = selectedVehicleId === vehicle.id;
-                        const isAlternate = index % 2 === 1;
-                        return (
-                          <tr
-                            key={vehicle.id}
-                            role="button"
-                            tabIndex={0}
-                            aria-pressed={selected}
-                            onClick={() => setSelectedVehicleId(vehicle.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                setSelectedVehicleId(vehicle.id);
-                              }
-                            }}
-                            className={`cursor-pointer transition ${
-                              selected
-                                ? "bg-brand-100 text-brand-800"
-                                : index === 0
-                                  ? "bg-white text-brand-700 hover:bg-brand-50"
-                                  : isAlternate
-                                    ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                    : "bg-white text-brand-700 hover:bg-brand-50"
-                            }`}
-                          >
-                            <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
-                              {formatVehicleIdentLabel(
-                                identByVehicleId[vehicle.id]?.vehicleIdent,
-                                identByVehicleId[vehicle.id]?.numberPlate,
-                                useVehicleIdent,
-                              )}
-                            </td>
-                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{vehicle.vehicle}</td>
-                            <td className="whitespace-nowrap px-2 py-0.5 text-center">{vehicle.ledigPeriode}</td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className={editingBookingId ? "grid grid-cols-2 gap-3 pt-2" : `flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
-                {editingBookingId && (
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => navigate(`/booking-details/${editingBookingId}`)}
-                    className="w-full"
-                  >
-                    Fortryd
-                  </Button>
+        {wide ? (
+          <div className="flex min-w-0 min-h-0 flex-col overflow-auto rounded-none border border-brand-100">
+            <table className={TABLE_CLASSNAME}>
+              <thead className={STICKY_THEAD_CLASSNAME}>
+                <tr>
+                  <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
+                  {/* w-full: Model takes all the width Køretøj/Ledig periode leave over (they shrink to their own content) — paired with max-w-0 + truncate on its cells below, so a long model name clips with "…" instead of making the table scroll sideways. */}
+                  <th className="w-full whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Model</th>
+                  <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-center">Ledig periode</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-brand-100 bg-white">
+                {loadingBookings && (
+                  <TableMessageRow colSpan={3}>Henter ledige køretøjer…</TableMessageRow>
                 )}
-                <Button
-                  variant="secondary"
-                  type="button"
-                  disabled={!selectedVehicle}
-                  onClick={() => {
-                    if (!selectedVehicle) return;
-                    // Snapshot the picked vehicle onto THIS page's own
-                    // history entry (replace, not push) right before
-                    // navigating away — same fix as ReservationPage's
-                    // formSnapshot, so a browser back-navigation from
-                    // ConfirmPage doesn't lose the selection.
-                    navigate(location.pathname, { replace: true, state: { ...state, selectedVehicleId } });
-                    navigate("/confirm", {
-                      state: {
-                        vehicle: selectedVehicle,
-                        user: bruger,
-                        userLabel: brugerLabel,
-                        use: anvendelse,
-                        start: state?.start,
-                        end: state?.end,
-                        editingBookingId,
-                        departmentId: targetDepartmentId,
-                        departmentLabel: state?.departmentLabel,
-                        dropInGuest: state?.dropInGuest,
-                        editingIsGuest: state?.editingIsGuest,
-                      },
-                    });
-                  }}
-                  className="w-full"
-                >
-                  {editingBookingId ? "Opdater" : "Reserver"}
-                </Button>
-              </div>
-            </div>
-          </PageSection>
+                {!loadingBookings && bookingsError && (
+                  <TableMessageRow colSpan={3} variant="error">{bookingsError}</TableMessageRow>
+                )}
+                {!loadingBookings && !bookingsError && availableVehicles.length === 0 && (
+                  <TableMessageRow colSpan={3}>Ingen ledige køretøjer.</TableMessageRow>
+                )}
+                {!loadingBookings &&
+                  !bookingsError &&
+                  availableVehicles.map((vehicle, index) => {
+                    const selected = selectedVehicleId === vehicle.id;
+                    const isAlternate = index % 2 === 1;
+                    return (
+                      <tr
+                        key={vehicle.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={selected}
+                        onClick={() => setSelectedVehicleId(vehicle.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedVehicleId(vehicle.id);
+                          }
+                        }}
+                        className={`cursor-pointer transition ${
+                          selected
+                            ? "bg-brand-100 text-brand-800"
+                            : index === 0
+                              ? "bg-white text-brand-700 hover:bg-brand-50"
+                              : isAlternate
+                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
+                                : "bg-white text-brand-700 hover:bg-brand-50"
+                        }`}
+                      >
+                        <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
+                          {formatVehicleIdentLabel(
+                            identByVehicleId[vehicle.id]?.vehicleIdent,
+                            identByVehicleId[vehicle.id]?.numberPlate,
+                            useVehicleIdent,
+                          )}
+                        </td>
+                        <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{vehicle.vehicle}</td>
+                        <td className="whitespace-nowrap px-2 py-0.5 text-center">{vehicle.ledigPeriode}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          // Phone layout: the list layout from /admin's Kunder card (user request 2026-12-23: cards on phones, the table in wide format). No card title: the page title already says "Ledige køretøjer" (user request 2026-12-23). Line 1 Køretøj, line 2 Model, the free period at the right ("09/07 08:00" over "- 14:00"). A tap SELECTS the vehicle (tinted row) for the button below, as the table did.
+          <ListCard twoLine visibleRows="fill">
+            {loadingBookings && <ListCardMessage>Henter ledige køretøjer…</ListCardMessage>}
+            {!loadingBookings && bookingsError && <ListCardMessage error>{bookingsError}</ListCardMessage>}
+            {!loadingBookings && !bookingsError && availableVehicles.length === 0 && <ListCardMessage>Ingen ledige køretøjer.</ListCardMessage>}
+            {!loadingBookings &&
+              !bookingsError &&
+              availableVehicles.map((vehicle) => {
+                const [from, to] = vehicle.ledigPeriode.split(" - ");
+                return (
+                  <ListCardRow
+                    key={vehicle.id}
+                    label={formatVehicleIdentLabel(identByVehicleId[vehicle.id]?.vehicleIdent, identByVehicleId[vehicle.id]?.numberPlate, useVehicleIdent)}
+                    sublabel={vehicle.vehicle || "—"}
+                    selected={selectedVehicleId === vehicle.id}
+                    onClick={() => setSelectedVehicleId(vehicle.id)}
+                    badges={<ListCardMeta lines={[from, to ? `- ${to}` : ""]} />}
+                  />
+                );
+              })}
+          </ListCard>
+        )}
+      </SheetPanel>
     </PageShell>
   );
 }

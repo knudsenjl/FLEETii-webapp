@@ -69,7 +69,6 @@ function buildHtmlBody(fields: {
   brand: string;
   maerke: string;
   aargang: string;
-  fuelLevel: string;
   mileage: string;
   drivmiddel: string;
   fleetiiDevice: string;
@@ -100,7 +99,6 @@ function buildHtmlBody(fields: {
       ${row("Årgang", fields.aargang || "—")}
       ${row("Kilometerstand", fields.mileage || "—")}
       ${row("Drivmiddel", fields.drivmiddel)}
-      ${row("Drivmiddelniveau", fields.fuelLevel || "—")}
       ${row("FLEETii device", fields.fleetiiDevice)}
       ${row("Kontaktperson", fields.kontaktperson)}
       ${row("Kontakt e-mail", fields.kontaktemail)}
@@ -327,7 +325,6 @@ const functionHandler = async (req: Request) => {
       brand: brand ?? "",
       maerke: maerke ?? "",
       aargang: aargang ?? "",
-      fuelLevel: fuelLevel ?? "",
       mileage: mileage ?? "",
       drivmiddel,
       fleetiiDevice,

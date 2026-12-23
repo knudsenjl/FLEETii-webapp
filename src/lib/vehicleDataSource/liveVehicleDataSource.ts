@@ -135,6 +135,7 @@ function toVehicle2Hire(
     autonomyRange: formatRangeKm(signal?.autonomy_meters ?? null),
     autonomyRangeUpdatedAtIso: signal?.autonomy_meters_updated_at ?? null,
     externalVoltage: formatVoltage(signal?.external_voltage ?? null),
+    externalVoltageVolts: signal?.external_voltage ?? null,
     externalVoltageUpdatedAtIso: signal?.external_voltage_updated_at ?? null,
     brakingSystemWarning: "",
     brakingSystemWarningUpdatedAt: "",

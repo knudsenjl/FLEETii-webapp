@@ -7,7 +7,6 @@ import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
 import { FieldRow } from "../components/FieldRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SectionHeading } from "../components/SectionHeading";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
 import { formatVehicleIdentLabel } from "../lib/bookings";
@@ -263,7 +262,7 @@ export function VehicleDeletePage() {
       <PageHeader title="Slet køretøj" />
 
           <PageSection className="gap-4 overflow-y-auto">
-            <SectionHeading>Slet køretøj</SectionHeading>
+            {/* No section heading: it only repeated the page title in the top bar (user request 2026-12-23). */}
 
             <div className="rounded-2xl border border-brand-100">
               <div className="divide-y divide-brand-100 rounded-2xl bg-white">

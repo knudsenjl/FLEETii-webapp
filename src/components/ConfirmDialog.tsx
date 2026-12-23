@@ -38,7 +38,8 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Modal>
-      <p className="text-sm font-medium text-brand-800">{message}</p>
+      {/* A div, not a <p>: a message may hold block content (e.g. NewVehiclePage's contact details). */}
+      <div className="text-sm font-medium text-brand-800">{message}</div>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
       <ButtonRow className="mt-4">
         <Button variant="secondary" type="button" onClick={onCancel} disabled={isPending}>

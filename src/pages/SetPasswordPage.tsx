@@ -12,6 +12,8 @@ import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { FleetiiLogo } from "../components/FleetiiLogo";
+import { Button } from "../components/Button";
+import { PHONE_INPUT_CLASS } from "../lib/formStyles";
 import { callFunction } from "../lib/callFunction";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -92,59 +94,52 @@ export function SetPasswordPage() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-sm shrink-0 overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-xl shadow-brand-900/5"
+        // Same card as LoginPage.tsx (Reservationsdetaljer look, user request 2026-12-23): the white panel's 24 px radius and soft shadow, stacked fields, a filled pill button.
+        className="w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
       >
-        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4 p-6 sm:p-8">
-          <h2 className="text-lg font-semibold text-brand-900">Vælg en adgangskode</h2>
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3 px-5 pt-4 pb-5">
+          <h2 className="flex min-h-8 items-center text-base font-semibold text-brand-900">Vælg en adgangskode</h2>
           <p className="text-sm text-brand-600">
             {isPasswordRecovery
               ? "Vælg en ny adgangskode for at fortsætte."
               : "Din konto blev oprettet med en midlertidig adgangskode. Vælg din egen adgangskode for at fortsætte."}
           </p>
 
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-brand-700">
-            Ny adgangskode
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-brand-500">Ny adgangskode</span>
             <input
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              // text-[16px] (absolute, not rem-based) — reachable right after
-              // login on a phone, so needs the same iOS-zoom-on-focus
-              // protection as LoginPage.tsx's own inputs (see its comment).
-              className="rounded-lg border border-brand-200 bg-brand-50/50 px-3.5 py-2.5 text-[16px] text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
+              // PHONE_INPUT_CLASS has text-[16px] (absolute, not rem-based): reachable right after login on a phone, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's inputs.
+              className={PHONE_INPUT_CLASS}
             />
           </label>
 
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-brand-700">
-            Bekræft adgangskode
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-brand-500">Bekræft adgangskode</span>
             <input
               type="password"
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="••••••••"
-              // text-[16px] (absolute, not rem-based) — reachable right after
-              // login on a phone, so needs the same iOS-zoom-on-focus
-              // protection as LoginPage.tsx's own inputs (see its comment).
-              className="rounded-lg border border-brand-200 bg-brand-50/50 px-3.5 py-2.5 text-[16px] text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
+              // PHONE_INPUT_CLASS has text-[16px] (absolute, not rem-based): reachable right after login on a phone, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's inputs.
+              className={PHONE_INPUT_CLASS}
             />
           </label>
 
           {error && (
-            <p role="alert" className="animate-fade-in rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="animate-fade-in rounded-[10px] bg-red-50 px-3 py-2 text-sm text-red-700">
               {error}
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="mt-2 inline-flex items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <Button pill variant="primary" type="submit" disabled={isSubmitting} className="mt-1 w-full text-sm">
             {isSubmitting ? "Gemmer…" : "Gem adgangskode"}
-          </button>
+          </Button>
         </form>
       </motion.div>
     </div>

@@ -29,19 +29,22 @@
 // trigger's rejection client-side (blocking an attempt to check a box with
 // no restriction row to remove) purely so the admin/user sees why
 // immediately, rather than via a round-trip DB error.
+//
+// Look (since 2026-12-23): a list card like ListCard.tsx (white rounded card,
+// optional 16 px title row, hairline-divided rows with the label and "?" on
+// the left and the control on the right). The old grey-header settings
+// table is gone.
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { InlinePopup } from "./InlinePopup";
 import { CHECKBOX_CLASSNAME } from "../lib/inputStyles";
 import { FieldInfoButton } from "./FieldInfoButton";
-import { FieldRow } from "./FieldRow";
-import { SettingsSectionHeading } from "./SettingsSectionHeading";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 import { supabase } from "../lib/supabase";
 
 interface RettighederSettingsProps {
   table: "department_settings" | "user_settings";
   scopeColumn: "department_id" | "user_id";
-  /** The admin's department_id or the viewed/logged-in user's user_id — null while auth state is still loading, in which case nothing loads yet. */
+  /** The admin's department_id or the viewed/logged-in user's user_id — null while auth state is still loading, in which case nothing loads yet. Also null for a user who doesn't exist yet (UserDetailsPage's "Opret bruger", table="user_settings" with deferSave): the department's rights still load for display, restrictions are held as a draft, and the parent passes the new user's id to save() once created. */
   scopeId: string | null;
   /** True on SettingsAdminPage's own table and UserDetailsPage's admin-editing-someone-else instance — a checkbox toggle only updates local state; nothing is written until the parent calls the exposed `save()` (via ref, typically from its own "Opdater"). Defaults to false (UserDetailsPage's self-view instance — saves immediately on toggle, since it has no separate "save the rest of the form" step to batch with). */
   deferSave?: boolean;
@@ -57,8 +60,8 @@ interface RettighederSettingsProps {
 
 /** Imperative handle exposed when deferSave is true — the parent calls save() (typically right after its own successful update) to actually persist whatever's been toggled locally, and/or revert() to discard it instead. */
 export interface RettighederSettingsHandle {
-  /** Upserts every flag toggled since load, and DELETEs any flag that had a row at load time but was since cleared via handleReset. No-op (returns no error) if nothing was touched or scopeId is missing. */
-  save: () => Promise<{ error: string | null }>;
+  /** Upserts every flag toggled since load, and DELETEs any flag that had a row at load time but was since cleared via handleReset. `scopeIdOverride` saves under that id instead of scopeId (a user just created, see scopeId). No-op (returns no error) if nothing was touched or there is no id to save under. */
+  save: (scopeIdOverride?: string) => Promise<{ error: string | null }>;
   /** Discards every unsaved toggle/reset, reverting the local draft back to the last-loaded/saved snapshot — the read-side counterpart to save(), for a parent offering its own "Fortryd" (e.g. SettingsAdminPage.tsx's shared button pair, wired via StandardSettings' onExtraRevert). No network call, mirrors StandardSettings.tsx's own handleRevertAll. */
   revert: () => void;
 }
@@ -123,6 +126,30 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
         setValues({});
         setOriginalValues({});
         setDepartmentValues({});
+        // A user not created yet (see scopeId): no own rows, but the department's rights still show.
+        if (table === "user_settings" && deferSave && departmentId) {
+          let cancelled = false;
+          setLoading(true);
+          setLoadError(null);
+          void supabase
+            .from("department_settings")
+            .select("name, value_bool")
+            .in(
+              "name",
+              RETTIGHEDER.map((r) => r.name),
+            )
+            .eq("department_id", departmentId)
+            .returns<RettighedRow[]>()
+            .then(({ data, error }) => {
+              if (cancelled) return;
+              if (error) setLoadError(error.message);
+              else setDepartmentValues(Object.fromEntries((data ?? []).map((row) => [row.name, row.value_bool === true])));
+              setLoading(false);
+            });
+          return () => {
+            cancelled = true;
+          };
+        }
         setLoading(false);
         return;
       }
@@ -173,7 +200,7 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
       return () => {
         cancelled = true;
       };
-    }, [table, scopeColumn, scopeId, departmentId]);
+    }, [table, scopeColumn, scopeId, departmentId, deferSave]);
 
     /** The value to actually DISPLAY for a flag — this scope's own explicit row if it has one, otherwise the department's, otherwise false. Matches isSettingTilladt()'s precedence exactly. */
     const effectiveValue = (name: string): boolean =>
@@ -184,7 +211,7 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
 
     /** Writes/overwrites this scope's own restriction row (value_bool false) — the only value ever legal for table="user_settings" (see hasRestriction above); department_settings has no such limit and freely writes true or false. */
     const handleToggle = async (name: string, checked: boolean) => {
-      if (!scopeId) return;
+      if (!scopeId && !deferSave) return;
 
       setValues((prev) => ({ ...prev, [name]: checked }));
       setErrorByName((prev) => ({ ...prev, [name]: "" }));
@@ -205,7 +232,7 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
 
     /** Removes this scope's own restriction row for `name` — table="user_settings" only, so the flag falls back to the department's value again, same as if this user had never had a restriction. Triggered by re-checking the "Aktiv" box once a restriction exists (see hasRestriction/onChange below) — there's no separate "Nulstil" control anymore, since restrict-only means the checkbox alone is enough to express both directions. Never blocked — either party may remove a user-level restriction at any time. */
     const handleReset = async (name: string) => {
-      if (!scopeId) return;
+      if (!scopeId && !deferSave) return;
 
       setValues((prev) => {
         const next = { ...prev };
@@ -242,13 +269,14 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
     useImperativeHandle(
       ref,
       () => ({
-        save: async () => {
-          if (!scopeId) return { error: null };
+        save: async (scopeIdOverride?: string) => {
+          const targetId = scopeIdOverride ?? scopeId;
+          if (!targetId) return { error: null };
 
           const toUpsert = RETTIGHEDER.filter((r) => values[r.name] !== undefined).map((r) => ({
             name: r.name,
             value_bool: values[r.name],
-            [scopeColumn]: scopeId,
+            [scopeColumn]: targetId,
           }));
           // Had a row at load time, but handleReset cleared it locally since
           // — needs an actual DELETE, not just being left out of the upsert.
@@ -264,7 +292,7 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
           }
 
           if (toDelete.length > 0) {
-            const { error } = await supabase.from(table).delete().eq(scopeColumn, scopeId).in("name", toDelete);
+            const { error } = await supabase.from(table).delete().eq(scopeColumn, targetId).in("name", toDelete);
             if (error) return { error: error.message };
           }
 
@@ -286,100 +314,109 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
       [table, scopeColumn, scopeId, values, originalValues],
     );
 
+    /** One row per RETTIGHEDER flag. */
+    const rows = RETTIGHEDER.map(({ name, label, info, infoUser }) => {
+      /** The row's label with its "?" info button, together on the left. */
+      const labelElement = (
+        <div className="relative flex min-w-0 items-center gap-1">
+          <label
+            htmlFor={`rettighed-${name}`}
+            className="min-w-0 break-words text-sm text-brand-900"
+          >
+            {label}
+          </label>
+          <FieldInfoButton
+            open={openInfoName === name}
+            onToggle={() => setOpenInfoName((prev) => (prev === name ? null : name))}
+            message={readOnly ? READONLY_INFO_MESSAGE : table === "user_settings" ? (infoUser ?? info) : info}
+          />
+        </div>
+      );
+      /** The row's value: status text (read-only), the restrict-only Aktiv checkbox (user_settings), or the plain checkbox (department_settings). */
+      const control = (
+        <>
+        {table === "user_settings" ? (
+          readOnly ? (
+            // Plain italic "Tilladt"/"Ikke tilladt" text instead of
+            // an inert, unclickable checkbox — a checkbox that
+            // can't be toggled reads ambiguously to a user (is it
+            // broken? do I need to click it?), whereas a plain
+            // status word doesn't invite interaction at all
+            // (2026-09-14 fix, self-view only — the editable
+            // checkbox below is unaffected).
+            <span className="text-sm italic text-brand-700">
+              {effectiveValue(name) ? "Tilladt" : "Ikke tilladt"}
+            </span>
+          ) : (
+          <div className="flex items-center gap-2">
+            {/* Aktiv — the computed effective value (this scope's own restriction row if set, else the department's), i.e. exactly what isSettingTilladt() would return for this user right now. Restrict-only: unchecking always writes a restriction row via handleToggle (legal from any effective-true state); checking is only ever legal when a restriction row already exists to remove (hasRestriction — routes to handleReset, reverting to the department's value) and is otherwise refused via the popup below, since a user-level row can never be true (the actual DB-enforced rule, not merely "box happens to be unchecked"). No separate Nulstil control — checking past a restriction IS the reset. Only reached when NOT readOnly — see the plain-text branch above for that case (UserDetailsPage's self-view). */}
+            <div className="relative">
+              <input
+                type="checkbox"
+                aria-label={`${label} (aktiv værdi)`}
+                checked={effectiveValue(name)}
+                disabled={readOnly || savingName === name}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    if (hasRestriction(name)) {
+                      void handleReset(name);
+                    } else {
+                      triggerBlocked(name);
+                    }
+                    return;
+                  }
+                  void handleToggle(name, false);
+                }}
+                className={CHECKBOX_CLASSNAME}
+              />
+              <InlinePopup
+                visible={blockedKey === name}
+                message="Du kan ikke tildele en bruger en rettighed, som ikke er tilgængelig i denne afdeling"
+                variant="warning"
+              />
+            </div>
+            {errorByName[name] && <span className="text-xs text-red-600">{errorByName[name]}</span>}
+          </div>
+          )
+        ) : (
+          <div className="flex items-center gap-2">
+            <input
+              id={`rettighed-${name}`}
+              type="checkbox"
+              checked={values[name] ?? false}
+              disabled={savingName === name}
+              onChange={(e) => void handleToggle(name, e.target.checked)}
+              className={CHECKBOX_CLASSNAME}
+            />
+            {errorByName[name] && <span className="text-xs text-red-600">{errorByName[name]}</span>}
+          </div>
+        )}
+        </>
+      );
+      return (
+        <li key={name} className="flex min-h-7 items-center justify-between gap-2 px-[14px] py-1">
+          {labelElement}
+          <span className="flex shrink-0 items-center">{control}</span>
+        </li>
+      );
+    });
+
     return (
       <div className="flex flex-col gap-4">
         {loading && <p className="text-sm text-brand-500">Indlæser rettigheder…</p>}
-        {!loading && loadError && <p className="text-sm text-red-600">{loadError}</p>}
+        {!loading && loadError && <p className="text-sm text-red-700">{loadError}</p>}
 
         {!loading && !loadError && (
-          <div className="rounded-2xl border border-brand-100">
-            {/* rounded-2xl lives here too (not just overflow-hidden on the
-                parent) so the Aktiv checkbox's popup — an absolutely
-                positioned descendant — isn't clipped by an overflow-hidden
-                ancestor when it overflows this box's edge. */}
-            <div className="divide-y divide-brand-100 rounded-2xl bg-white">
-              {/* The section heading, as the table's own first row (same
-                  bar styling as StandardSettings.tsx's "Indstillinger" row)
-                  rather than a separate <h3> sitting above the table. */}
-              <SettingsSectionHeading>{heading}</SettingsSectionHeading>
-              {RETTIGHEDER.map(({ name, label, info, infoUser }) => (
-                <FieldRow
-                  key={name}
-                  variant="settings"
-                  rawLabel
-                  label={
-                    <div className="relative flex items-center justify-between gap-1">
-                      <label htmlFor={`rettighed-${name}`} className="whitespace-normal break-words text-sm font-medium text-brand-700">
-                        {label}:
-                      </label>
-                      <FieldInfoButton
-                        open={openInfoName === name}
-                        onToggle={() => setOpenInfoName((prev) => (prev === name ? null : name))}
-                        message={readOnly ? READONLY_INFO_MESSAGE : table === "user_settings" ? (infoUser ?? info) : info}
-                      />
-                    </div>
-                  }
-                >
-                  {table === "user_settings" ? (
-                    readOnly ? (
-                      // Plain italic "Tilladt"/"Ikke tilladt" text instead of
-                      // an inert, unclickable checkbox — a checkbox that
-                      // can't be toggled reads ambiguously to a user (is it
-                      // broken? do I need to click it?), whereas a plain
-                      // status word doesn't invite interaction at all
-                      // (2026-09-14 fix, self-view only — the editable
-                      // checkbox below is unaffected).
-                      <span className="text-sm italic text-brand-700">
-                        {effectiveValue(name) ? "Tilladt" : "Ikke tilladt"}
-                      </span>
-                    ) : (
-                    <div className="flex items-center gap-2">
-                      {/* Aktiv — the computed effective value (this scope's own restriction row if set, else the department's), i.e. exactly what isSettingTilladt() would return for this user right now. Restrict-only: unchecking always writes a restriction row via handleToggle (legal from any effective-true state); checking is only ever legal when a restriction row already exists to remove (hasRestriction — routes to handleReset, reverting to the department's value) and is otherwise refused via the popup below, since a user-level row can never be true (the actual DB-enforced rule, not merely "box happens to be unchecked"). No separate Nulstil control — checking past a restriction IS the reset. Only reached when NOT readOnly — see the plain-text branch above for that case (UserDetailsPage's self-view). */}
-                      <div className="relative">
-                        <input
-                          type="checkbox"
-                          aria-label={`${label} (aktiv værdi)`}
-                          checked={effectiveValue(name)}
-                          disabled={readOnly || savingName === name}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              if (hasRestriction(name)) {
-                                void handleReset(name);
-                              } else {
-                                triggerBlocked(name);
-                              }
-                              return;
-                            }
-                            void handleToggle(name, false);
-                          }}
-                          className={CHECKBOX_CLASSNAME}
-                        />
-                        <InlinePopup
-                          visible={blockedKey === name}
-                          message="Du kan ikke tildele en bruger en rettighed, som ikke er tilgængelig i denne afdeling"
-                          variant="warning"
-                        />
-                      </div>
-                      {errorByName[name] && <span className="text-xs text-red-600">{errorByName[name]}</span>}
-                    </div>
-                    )
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        id={`rettighed-${name}`}
-                        type="checkbox"
-                        checked={values[name] ?? false}
-                        disabled={savingName === name}
-                        onChange={(e) => void handleToggle(name, e.target.checked)}
-                        className={CHECKBOX_CLASSNAME}
-                      />
-                      {errorByName[name] && <span className="text-xs text-red-600">{errorByName[name]}</span>}
-                    </div>
-                  )}
-                </FieldRow>
-              ))}
-            </div>
-          </div>
+          // ListCard.tsx's frame, but without its scroll box, so the "?" and warning pop-ups in the rows aren't clipped.
+          <section className="flex flex-col gap-2 rounded-xl border border-brand-100 bg-white px-[14px] py-3">
+            {/* An empty heading drops the title row (UserDetailsPage: the "Vis tilladelser" button above already says what it is). */}
+            {heading && (
+              <div className="flex min-h-11 items-center">
+                <h2 className="text-base font-semibold text-brand-900">{heading}</h2>
+              </div>
+            )}
+            <ul className={`-mx-[14px] divide-y divide-brand-100 ${heading ? "border-t border-brand-100" : "-my-3"}`}>{rows}</ul>
+          </section>
         )}
       </div>
     );

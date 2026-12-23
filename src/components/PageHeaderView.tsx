@@ -2,12 +2,12 @@
 // about-button, and the role/afdeling row), props-only: auth state comes in
 // as the `auth` prop and every navigation goes through `onNavigate`. The app
 // renders it via PageHeader.tsx, which supplies both from useAuth()/
-// useNavigate() so pages need no wiring. Split out (2026-12-18) so the design
-// system library (.design-sync/entry.ts) can ship the real top pane without
+// useNavigate() so pages need no wiring. Split out 2026-12-18 (originally for
+// the Claude Design library, retired 2026-12-23) to keep the markup free of
 // AuthContext/Supabase/react-router. This is still the single source of truth
 // for that layout; changing it here changes it everywhere.
 import { NarrowIcon, WidenIcon } from "./LineIcons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 // Type-only: erased at build time, so this does not load AuthContext/Supabase.
 import type { DepartmentOption, Profile } from "../contexts/AuthContext";
 import { formatRoleLabel, homePathForRole, isDepartmentAdmin, isSysadm } from "../lib/roles";
@@ -149,6 +149,8 @@ export interface PageHeaderProps {
   compact?: boolean;
   /** The page's screen name (e.g. "Reservationsdetaljer"). When set, it is rendered as the header's bottom row: a white 40px bar with brand-100 top/bottom borders and the name as the page's <h1>. Every page passes its own. */
   title?: string;
+  /** Optional content at the right end of the title bar, e.g. VehicleDetailsPage.tsx's status icon band (user request 2026-12-23). Shown only with `title`. */
+  titleAside?: ReactNode;
   /** Always mobile-first: keeps the title at its phone size (15 px) on wide screens too, instead of 18 px from md up. PageHeader sets it from the enclosing PageShell's `narrow`. */
   narrow?: boolean;
   /** The wide-format switch: a round icon button in the top row, after Genindlæs, shown on 768 px+ screens only (CSS md:). `wide` says which way it switches (WidenIcon, arrows out to the corners, to go wide; NarrowIcon, arrows in from the corners, to go back to the phone layout). PageHeader sets it unless the PageShell has allowWide={false} (see useWideLayout.ts). */
@@ -235,7 +237,8 @@ const KUNDE_NAVIGATE_ALL = "__alle__";
  * rendered last, below the role/afdeling row, as a white 40px bar with a
  * 1px brand-100 (#e3e7eb) top and bottom border, 20px side padding, and the
  * name as the page's <h1> (15px bold, 18px from md up unless `narrow`, brand-800). Shown
- * logged in or out, and on compact pages too.
+ * logged in or out, and on compact pages too. `titleAside` goes at the
+ * bar's right end.
  *
  * `afdelingNavigate` (optional, page-supplied — CostumerAdministrationPage.tsx
  * only, see PageHeaderAfdelingNavigateField): same repurposing as
@@ -243,6 +246,7 @@ const KUNDE_NAVIGATE_ALL = "__alle__";
 export function PageHeaderView({
   compact = false,
   title,
+  titleAside,
   narrow = false,
   layoutToggle,
   rolleFilter,
@@ -748,8 +752,9 @@ export function PageHeaderView({
         </div>
       )}
       {title && (
-        <div className="flex h-10 min-w-0 items-center border-y border-brand-100 bg-white px-5">
+        <div className="flex h-10 min-w-0 items-center justify-between gap-3 border-y border-brand-100 bg-white px-5">
           <h1 className={`min-w-0 truncate text-[15px] font-bold text-brand-800 ${narrow ? "" : "md:text-[18px]"}`}>{title}</h1>
+          {titleAside}
         </div>
       )}
     </div>

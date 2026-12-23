@@ -1,26 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { formatRoleLabel, useAuth } from "../contexts/AuthContext";
-import { CHECKBOX_CLASSNAME, TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { isAnyAdmin, isDepartmentAdmin, isSysadm as isSysadmRole, isReceptionist } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
-import { RequiredMark } from "../components/RequiredMark";
-import { ButtonRow } from "../components/ButtonRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { InlinePopup } from "../components/InlinePopup";
 import { FieldInfoButton } from "../components/FieldInfoButton";
-import { PageSection } from "../components/PageSection";
-import { PageSectionBody } from "../components/PageSectionBody";
 import { PageShell } from "../components/PageShell";
-import { FieldRow, SETTINGS_ROW_CLASSNAME } from "../components/FieldRow";
-import { SettingsSectionHeading } from "../components/SettingsSectionHeading";
+import { SheetPanel } from "../components/SheetPanel";
+import { StackedField, TileCard } from "../components/TileCard";
+import { DetailRow } from "../components/DetailRow";
+import { ListCard, ListCardCheckRow, ListCardMessage } from "../components/ListCard";
+import { UserIcon } from "../components/LineIcons";
 import { ForbiddenNotice } from "../components/ProtectedRoute";
-import { RettighederSettings, type RettighederSettingsHandle } from "../components/RettighederSettings";
 import { StandardSettings, STANDARDER, type StandardSetting } from "../components/StandardSettings";
 import { AnvendelseSettings, type AnvendelseSettingsHandle } from "../components/AnvendelseSettings";
+import { RettighederSettings, type RettighederSettingsHandle } from "../components/RettighederSettings";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 import { supabase } from "../lib/supabase";
@@ -224,7 +222,6 @@ export function UserDetailsPage() {
   const [pendingAction, setPendingAction] = useState<"create" | "update" | "close" | "delete" | "reactivate" | null>(
     null,
   );
-  const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Self-view only: the embedded Anvendelser list's own exposed save()/revert() (see AnvendelseSettings.tsx's forwardRef) — wired into StandardSettings' onExtraCommit/onExtraRevert below so ONE "Opdater"/"Fortryd" governs both the Standard settings table and the Anvendelser list together, rather than Anvendelser saving each edit immediately regardless. */
   const anvendelseRef = useRef<AnvendelseSettingsHandle>(null);
   /** Mirrors AnvendelseSettings' own dirty/clean state (via its onDirtyChange prop) so StandardSettings' Opdater/Fortryd pair knows to stay enabled even when its OWN rows (Standard varighed/interval/Login timeout) have nothing pending but the Anvendelser list does. */
@@ -236,9 +233,17 @@ export function UserDetailsPage() {
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
   const [isLastAdmin, setIsLastAdmin] = useState(false);
   const { activeKey: warningKey, trigger: triggerWarning } = useTimedFlag();
-  /** Which (if either) of the Afdeling(er)/Hjemmeafdeling "?" info popovers is open — plain toggle state, not useTimedFlag, since these should stay open for as long as the admin needs to read them rather than auto-closing after a few seconds. Closes on toggling the same one again, opening the other, or clicking anywhere outside (see the fixed inset-0 overlay rendered alongside each). */
-  const [openInfoPopover, setOpenInfoPopover] = useState<"afdelinger" | "hjemmeafdeling" | null>(null);
-
+  /** The Tilladelser card is folded away until "Vis tilladelser" is pressed (user request 2026-12-23: the page should fit one screen). It stays mounted while folded, so a draft survives folding and Opdater/Opret still save it. */
+  const [showPermissions, setShowPermissions] = useState(false);
+  /** The Tilladelser card's draft (admin editing or creating a Bruger): saved by Opdater/Opret via its save(). */
+  const rettighederRef = useRef<RettighederSettingsHandle>(null);
+  /** The Tilladelser card's wrapper: scrolled into view when the card is unfolded (user request 2026-12-23), since it opens below the fold. */
+  const permissionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showPermissions) permissionsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showPermissions]);
+  /** Whether the Hjemmeafdeling "?" pop-up is open (stays open until toggled or a tap outside). */
+  const [homeInfoOpen, setHomeInfoOpen] = useState(false);
   /** Fetch-by-id fallback for a direct URL/refresh/bookmark to "/user-details/:userId" (no router state) — skipped entirely when stateUser is already present. Includes blocked users (deleted_at set) — unlike DepartmentPage's own list, this page needs to reach them so "Genetabler brugers adgang" is reachable — and is naturally scoped to the admin's own department (or any, for a sysadm) by user_profiles' SELECT RLS policy — a userId outside it just resolves to null, same as "not found". */
   useEffect(() => {
     if (stateUser || !userId || isSelf || forbiddenOtherUser) return;
@@ -514,7 +519,8 @@ export function UserDetailsPage() {
     : (departmentOptions.find((d) => d.name === department)?.department_id ??
       (isSelf ? (profile?.department_id ?? null) : undefined));
   /** Whether the user-being-edited/created's OWN home department shows the "Bruger-ID:" row below at all — see useIdentSettings' own doc comment. Deliberately NOT afdelingId (the viewing admin's own active department): a sysadm editing a user in some other department has afdelingId === null (see this page's own doc comment on the fetch-by-id fallback being reachable by "any" department for that role), which would otherwise always hide the field regardless of the edited user's actual department setting. */
-  const { useUserIdent } = useIdentSettings(homeDepartmentId ?? null);
+  // Until a home department is known (a new user with no department ticked yet, or several ticked and none chosen), fall back to the viewer's active department (afdelingId), where a new user usually ends up. Without it the Bruger-ID field popped in at the top as soon as the first department was ticked (user report 2026-12-23). A sysadm's afdelingId can be null, which hides the field as before.
+  const { useUserIdent } = useIdentSettings(homeDepartmentId ?? afdelingId ?? null);
   /** The one department checked "Tilhører" in Afdeling(er), when there's exactly one — Hjemmeafdeling locks to it (see the effect above and the rendering below), same as departmentOptions.length === 1 locking it to the costumer's own sole department. */
   const soleCheckedDepartment =
     userDepartmentIds.size === 1
@@ -529,29 +535,9 @@ export function UserDetailsPage() {
     userDepartmentIds.size > 0 &&
     !availableDepartments.some((d) => userDepartmentIds.has(d.department_id));
 
-  /** A leading "Indstillinger" subheader row (plain full-width label, no value cell — see the "custom" inputType's own doc comment on StandardSettings.tsx), then STANDARDER, then a trailing "Anvendelser" row embedding AnvendelseSettings itself — the same shape the old standalone "/settings-user"'s own userStandarder used, minus the RETTIGHEDER checkbox rows (those are handled by the separate RettighederSettings instances above/below instead, not merged into this table). AnvendelseSettings' own readOnly mirrors StandardSettings' (both flip together on isSelf). Memoized since it's passed to StandardSettings' settings prop, which that component's own load effect depends on by reference — an unmemoized inline array would re-trigger a refetch every render. */
+  /** STANDARDER (the card's "Indstillinger" title comes from StandardSettings' heading prop in its card look), then a trailing "Anvendelser" row embedding AnvendelseSettings itself — the same shape the old standalone "/settings-user"'s own userStandarder used, minus the RETTIGHEDER checkbox rows (those are handled by the separate RettighederSettings instances above/below instead, not merged into this table). AnvendelseSettings' own readOnly mirrors StandardSettings' (both flip together on isSelf). Memoized since it's passed to StandardSettings' settings prop, which that component's own load effect depends on by reference — an unmemoized inline array would re-trigger a refetch every render. */
   const standardAndAnvendelserSettings = useMemo<StandardSetting[]>(
     () => [
-      {
-        name: "Indstillinger_header",
-        label: "Indstillinger",
-        inputType: "custom",
-        render: () => (
-          // rounded-t-2xl matches StandardSettings.tsx's own outer wrapper
-          // rounding — this row's own distinct background would otherwise
-          // show square corners poking past the wrapper's rounded top edge,
-          // since it's the FIRST row and that wrapper isn't overflow-hidden
-          // (see its own doc comment on why). Plain div, not <tr>/<td> —
-          // StandardSettings' rows are div-based now (2026-09-14 unification,
-          // see its own doc comment), so a leftover table-cell here rendered
-          // as an orphan table-cell display box with no real <table> to size
-          // itself against, silently losing its background bar (fixed
-          // 2026-09-14: confirmed via a real screenshot next to this page's
-          // own "Bruger oplysninger"/"Tilladelser" headers, which use this
-          // same div convention and looked correctly grey).
-          <SettingsSectionHeading>Indstillinger</SettingsSectionHeading>
-        ),
-      },
       ...STANDARDER,
       {
         name: "Anvendelser_row",
@@ -688,7 +674,7 @@ export function UserDetailsPage() {
     setOwnProfileSavedMessage(null);
   };
 
-  /** Calls update-user with the form's current values for this user, authenticated with the current session's access token, then persists any pending Rettigheder checkbox changes (staged locally via deferSave — see RettighederSettings' exposed save()). Shows the server's error message (or a generic connection-failure one) inline on failure. */
+  /** Calls update-user with the form's current values for this user, authenticated with the current session's access token., then saves the Tilladelser card's draft (RettighederSettings' save()). Shows the server's error message (or a generic connection-failure one) inline on failure. */
   const handleUpdate = async () => {
     if (!user) return;
 
@@ -761,6 +747,7 @@ export function UserDetailsPage() {
       }
     }
 
+    // Restrictions made in the Tilladelser card (draft, see showPermissions).
     const rettighederResult = await rettighederRef.current?.save();
     if (rettighederResult?.error) {
       setSubmitError(rettighederResult.error);
@@ -785,7 +772,7 @@ export function UserDetailsPage() {
     navigate("/department", { replace: true });
   };
 
-  /** Calls create-user with the form's values, authenticated with the current session's access token, then seeds user_departments and persists any pending "Tilladelser for den nye bruger" checkbox changes (staged locally via deferSave — see RettighederSettings' exposed save()). Shows the server's error message (or a generic connection-failure one) inline on failure. */
+  /** Calls create-user with the form's values, authenticated with the current session's access token, then seeds user_departments., then saves the Tilladelser card's draft under the new user's id (RettighederSettings' save(newUserId)). Shows the server's error message (or a generic connection-failure one) inline on failure. */
   const handleConfirm = async () => {
     if (pendingAction === "close") {
       navigate("/department", { replace: true });
@@ -855,15 +842,15 @@ export function UserDetailsPage() {
         }
       }
 
-      // Persists whatever was toggled in the "Tilladelser for den nye
-      // bruger" section above (deferSave — see its own doc comment) — held
-      // back until now so a checkbox change there never touches
-      // department_settings unless the user is actually created.
-      const rettighederResult = await rettighederRef.current?.save();
-      if (rettighederResult?.error) {
-        setSubmitError(rettighederResult.error);
-        setIsSubmitting(false);
-        return;
+      // Restrictions drafted in the Tilladelser card, saved under the new
+      // user's id now that it exists (a Bruger only; other roles have none).
+      if (newUserId && role === "user") {
+        const rettighederResult = await rettighederRef.current?.save(newUserId);
+        if (rettighederResult?.error) {
+          setSubmitError(rettighederResult.error);
+          setIsSubmitting(false);
+          return;
+        }
       }
 
       setIsSubmitting(false);
@@ -897,298 +884,315 @@ export function UserDetailsPage() {
     );
   }
 
+  /** The Rolle control: read-only for self-view and "Opret systemadministrator", otherwise a required select. */
+  const roleControl =
+    isSelf || creatingSysadm ? (
+      <input type="text" readOnly disabled value={formatRoleLabel(role)} className={STACKED_INPUT_CLASS} />
+    ) : (
+      <select required aria-required="true" value={role} onChange={(e) => setRole(e.target.value)} className={STACKED_INPUT_CLASS}>
+        <option value="">Vælg rolle</option>
+        <option value="user">Bruger</option>
+        <option value="admin">Administrator</option>
+        {/* Drop-in reservations only (supabase/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
+        <option value="receptionist">Receptionist</option>
+        {/* Shown only so a sysadm's own role displays (and is sent back unchanged — update-user.mts accepts an unchanged "sysadm"); it can't be picked for anyone else. */}
+        {role === "sysadm" && (
+          <option value="sysadm" disabled>
+            Sysadm
+          </option>
+        )}
+      </select>
+    );
+
+  /** Hjemmeafdeling is locked (shown as text) when the viewer can't change it, when the costumer has only one department, or when exactly one department is checked (it can only be that one). */
+  const homeDepartmentLocked = departmentReadOnly || departmentOptions.length === 1 || Boolean(soleCheckedDepartment);
+  /** The Afdelinger checklist shows only to self/admins and only when there is a real choice (more than one department). */
+  const showDepartmentList = (isSelf || isAnyAdmin(profile?.role)) && departmentOptions.length !== 1;
+
+  /** The Hjemmeafdeling control (locked text or a select of the checked departments). Below the Afdelinger checklist it has no label of its own (user request 2026-12-23); its placeholder says what it is. */
+  const homeDepartmentControl =
+    homeDepartmentLocked ? (
+      <input
+        type="text"
+        readOnly
+        disabled
+        value={`${showDepartmentList ? "Hjemmeafdeling: " : ""}${
+          departmentReadOnly
+            ? department || "—"
+            : departmentOptions.length === 1
+              ? departmentOptions[0].name
+              : (soleCheckedDepartment?.name ?? "")
+        }`}
+        className={STACKED_INPUT_CLASS}
+      />
+    ) : (
+      <select required aria-required="true" value={department} onChange={(e) => setDepartment(e.target.value)} className={STACKED_INPUT_CLASS}>
+        <option value="">Vælg hjemmeafdeling</option>
+        {departmentOptions
+          .filter((option) => userDepartmentIds.has(option.department_id))
+          .map((option) => (
+            <option key={option.department_id} value={option.name}>
+              {option.name}
+            </option>
+          ))}
+      </select>
+  );
+  /** The "?" info pop-up next to the Afdelinger label (or Hjemmeafdeling's, when there's no checklist): explains the department grants and the home department below them. */
+  const departmentInfoButton = (
+    <FieldInfoButton
+      open={homeInfoOpen}
+      onToggle={() => setHomeInfoOpen((open) => !open)}
+      message={
+        homeDepartmentLocked && (departmentReadOnly || !showDepartmentList)
+          ? "Du er tilknyttet denne afdeling"
+          : "Vælg hvilke afdelinger, brugeren er tilknyttet, og angiv derefter nedenfor brugerens hjemmeafdeling blandt dem (brugeren kan frit reservere fra alle tilknyttede afdelinger)"
+      }
+      align="right"
+    />
+  );
+  /** Hjemmeafdeling with its own label and "?", for when there's no Afdelinger checklist (one department, or a viewer who doesn't get the list). */
+  const homeDepartmentField = (
+    <div className="flex flex-col gap-1">
+      {/* relative: anchors the "?" pop-up (InlinePopup) to this label row. */}
+      <div className="relative flex items-center justify-between gap-2">
+        <span className="text-xs text-brand-500">{homeDepartmentLocked ? "Hjemmeafdeling" : "Hjemmeafdeling *"}</span>
+        {departmentInfoButton}
+      </div>
+      {homeDepartmentControl}
+    </div>
+  );
+
+  /** The Tilladelser card's mode: "edit" for an admin editing/creating a Bruger, "view" for a user's own (not a receptionist's), else none. */
+  const permissionsMode: "edit" | "view" | "none" = isSelf
+    ? user && !isReceptionist(user.role)
+      ? "view"
+      : "none"
+    : isAnyAdmin(profile?.role) && !creatingSysadm && role === "user"
+      ? "edit"
+      : "none";
+
+  /** The pinned footer's main buttons: Opdater bruger · Bloker/Genetabler adgang when an admin edits someone else, Fortryd · Opret when creating; none for self-view (its two sections keep their own Fortryd/Opdater pairs). */
+  const footer =
+    user && !isSelf ? (
+      <div className="grid grid-cols-2 gap-[10px]">
+        {user.deleted_at ? (
+          <Button
+            pill
+            type="button"
+            onClick={() => {
+              setSubmitError(null);
+              setPendingAction("reactivate");
+            }}
+          >
+            Genetabler adgang
+          </Button>
+        ) : (
+          <div className="relative">
+            <Button
+              pill
+              variant="danger"
+              type="button"
+              onClick={() => {
+                if (isLastAdmin) {
+                  triggerWarning("last-admin");
+                  return;
+                }
+                setSubmitError(null);
+                setPendingAction("delete");
+              }}
+              className="w-full"
+            >
+              Bloker adgang
+            </Button>
+            <InlinePopup
+              visible={warningKey === "last-admin"}
+              message="Kan ikke arkivere den sidste administrator i afdelingen."
+              variant="warning"
+            />
+          </div>
+        )}
+        <Button
+          pill
+          variant="primary"
+          type="button"
+          onClick={() => {
+            setSubmitError(null);
+            setPendingAction("update");
+          }}
+          disabled={!canSubmit}
+        >
+          Opdater
+        </Button>
+      </div>
+    ) : !user ? (
+      <div className="grid grid-cols-2 gap-[10px]">
+        <Button pill type="button" onClick={() => setPendingAction("close")}>
+          Fortryd
+        </Button>
+        <Button
+          pill
+          variant="primary"
+          type="button"
+          onClick={() => {
+            setSubmitError(null);
+            setPendingAction("create");
+          }}
+          disabled={!canSubmit}
+        >
+          {creatingSysadm ? "Opret sysadm" : "Opret"}
+        </Button>
+      </div>
+    ) : undefined;
+
   return (
     <>
       <PageShell>
-          <PageHeader title={isSelf ? "Mine indstillinger" : userId ? "Brugerdetaljer" : creatingSysadm ? "Opret systemadministrator" : "Opret bruger"} />
+          {/* "* skal udfyldes" and the person icon sit in the title bar (user request 2026-12-23: saves the user card's title row). */}
+          <PageHeader
+            title={isSelf ? "Mine indstillinger" : userId ? "Brugerdetaljer" : creatingSysadm ? "Opret systemadministrator" : "Opret bruger"}
+            titleAside={
+              <span className="flex shrink-0 items-center gap-2 text-brand-500">
+                {!profileReadOnly && <span className="text-xs whitespace-nowrap italic">* skal udfyldes</span>}
+                <UserIcon className="h-[22px] w-[22px]" />
+              </span>
+            }
+          />
 
-          <PageSection>
-            <PageSectionBody>
-              <div className="rounded-2xl border border-brand-100">
-                {/* rounded-2xl lives here too (not just on the outer border,
-                    with no overflow-hidden at all) so the Afdeling(er)/
-                    Hjemmeafdeling "?" popovers — absolutely positioned
-                    descendants — aren't clipped when they overflow this
-                    box's edge (same fix as RettighederSettings.tsx). */}
-                <div className="divide-y divide-brand-100 rounded-2xl bg-white">
-                  {/* The page's own title, as this table's own first row
-                      (same bar styling as the "Indstillinger"/"Tilladelser"
-                      subsubheaders below) rather than a separate <h2> sitting
-                      above the table. */}
-                  <SettingsSectionHeading>
-                    {isSelf
-                      ? "Dine bruger oplysninger"
-                      : user
-                        ? `Bruger oplysninger for ${user.user_ident ?? user.full_name ?? user.email ?? "—"}`
-                        : creatingSysadm
-                          ? "Opret systemadministrator"
-                          : "Opret bruger"}
-                  </SettingsSectionHeading>
-                  {!user && isSysadm && !creatingSysadm && (
-                    // sysadm-only "Ny bruger" Kunde row — read-only
-                    // display, not a picker: targetCostumerId already
-                    // follows the global header's own costumerId ("Data
-                    // Filter", PageHeader.tsx), so there's nothing left to
-                    // choose here, just to confirm.
-                    <FieldRow variant="settings" rawLabel label={<label className="flex items-center text-sm font-medium text-brand-700">Kunde:</label>}>
-                      <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                        {targetCostumerName ?? "—"}
-                      </span>
-                    </FieldRow>
-                  )}
-                  {useUserIdent && !creatingSysadm && (
-                    <FieldRow variant="settings" rawLabel label={<label className="text-sm font-medium text-brand-700">Bruger-ID:</label>}>
-                      {profileReadOnly ? (
-                        <input
-                          type="text"
-                          readOnly
-                          disabled
-                          value={userIdent || "—"}
-                          className="cursor-not-allowed rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800"
-                        />
-                      ) : (
-                        <input
-                          type="text"
-                          value={userIdent}
-                          onChange={(e) => setUserIdent(e.target.value)}
-                          placeholder="valgfri — bruger E-mail hvis tom"
-                          className={TEXT_INPUT_CLASSNAME}
-                        />
-                      )}
-                    </FieldRow>
-                  )}
-                  {/* className override on all three: matches this table's own header bar's px-2 (RequiredFieldRow's own default is p-0.5, no horizontal padding) so every row's label text starts flush with the header text above it. */}
-                  <RequiredFieldRow label="Navn:" value={fullName} onChange={setFullName} readOnly={profileReadOnly} className={SETTINGS_ROW_CLASSNAME} />
-                  <RequiredFieldRow
-                    label="E-mail:"
-                    value={email}
-                    onChange={setEmail}
-                    type="email"
-                    readOnly={profileReadOnly}
-                    className={SETTINGS_ROW_CLASSNAME}
-                  />
-                  <RequiredFieldRow
-                    label="Telefon:"
-                    value={phone}
-                    onChange={setPhone}
-                    type="tel"
-                    readOnly={profileReadOnly}
-                    className={SETTINGS_ROW_CLASSNAME}
-                  />
-                  <FieldRow
-                    variant="settings"
-                    rawLabel
-                    label={
-                      <label className="flex items-center text-sm font-medium text-brand-700">
-                        Rolle: {!isSelf && !creatingSysadm && <RequiredMark />}
-                      </label>
-                    }
-                  >
-                    {isSelf || creatingSysadm ? (
-                      <input
-                        type="text"
-                        readOnly
-                        disabled
-                        value={formatRoleLabel(role)}
-                        className="cursor-not-allowed rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800"
-                      />
-                    ) : (
-                      <select
-                        required
-                        aria-required="true"
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      >
-                        <option value="" className="bg-brand-100">Vælg rolle:</option>
-                        <option value="user">Bruger</option>
-                        <option value="admin">Administrator</option>
-                        {/* Drop-in reservations only (supabase/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
-                        <option value="receptionist">Receptionist</option>
-                        {/* Shown only so a sysadm's own role displays (and is sent back unchanged — update-user.mts accepts an unchanged "sysadm"); it can't be picked for anyone else. */}
-                        {role === "sysadm" && (
-                          <option value="sysadm" disabled>
-                            Sysadm
-                          </option>
-                        )}
-                      </select>
-                    )}
-                  </FieldRow>
-                </div>
-              </div>
-
-              {/* Afdelingsindstillinger — its own table, same convention as
-                  "Indstillinger"/"Tilladelser" (rounded-2xl border wrapper,
-                  bg-white painted on that same rounded element so the
-                  corners render correctly with no overflow-hidden needed —
-                  see StandardSettings.tsx's own doc comment on why — plus a
-                  subsubheader row as the first child). Afdeling(er) and
-                  Hjemmeafdeling stay together here (own table, not two rows
-                  in the "Dine bruger oplysninger" field list above) since
-                  they're tightly coupled — Hjemmeafdeling can only ever be
-                  one of whichever departments are checked "Tilhører" here. */}
-              {/* Not for "Opret systemadministrator": a sysadm has no department to pick. */}
-              {!creatingSysadm && (
-              <div className="rounded-2xl border border-brand-100 bg-white">
-                <div className="divide-y divide-brand-100 rounded-2xl">
-                  <div className="relative flex items-center justify-between gap-2 rounded-t-2xl bg-brand-50/60 px-2 py-1 text-brand-600">
-                    {/* text-xs/font-semibold/uppercase/tracking-wide live on
-                        THIS span only, not the row div — InlinePopup doesn't
-                        reset text styling itself, so putting those classes on
-                        the div would have the popover message below inherit
-                        them too, rendering its normal-sentence-case message
-                        as bold, tracking-wide, ALL CAPS text. */}
-                    <span className="text-xs font-semibold uppercase tracking-wide">Afdelingsindstillinger</span>
-                    {/* The "?" that used to sit on its own "Afdeling(er):" row
-                        moved up here — that row no longer exists as a single
-                        unit now that each department is its own row below
-                        (see the departmentOptions.map right underneath). */}
-                    {(isSelf || isAnyAdmin(profile?.role)) && departmentOptions.length !== 1 && (
-                      <>
-                        <FieldInfoButton
-                          open={openInfoPopover === "afdelinger"}
-                          onToggle={() => setOpenInfoPopover((key) => (key === "afdelinger" ? null : "afdelinger"))}
-                          message="Vælg hvilke afdelinger, brugeren er tilknyttet. Derefter kan du nedenfor angive brugerens hjemmeafdeling blandt de tilknyttede afdelinger"
-                          align="right"
-                        />
-                      </>
-                    )}
-                  </div>
-                  {/* Each department its own row (label = department name,
-                      value = its "Tilhører" checkbox) directly in this
-                      table, rather than nested inside a separate mini-table
-                      within one "Afdeling(er):" row's value cell. */}
-                  {(isSelf || isAnyAdmin(profile?.role)) &&
-                    departmentOptions.length !== 1 && (
-                      <>
-                        {grantsLoading && <div className="px-2 py-1 text-sm text-brand-500">Indlæser…</div>}
-                        {!grantsLoading && grantsError && (
-                          <div className="px-2 py-1 text-sm text-red-600">{grantsError}</div>
-                        )}
-                        {!grantsLoading && !grantsError && departmentOptions.length === 0 && (
-                          <div className="px-2 py-1 text-center text-sm text-brand-500">Ingen afdelinger fundet.</div>
-                        )}
+          {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with the main buttons pinned at the bottom; the profile as a "Bruger" card with stacked fields, the departments as a checklist card. The settings sections below keep their own components. */}
+          <SheetPanel footer={footer}>
+            {/* Afdelinger first, as a card of its own (user request 2026-12-23): the department choice decides e.g. whether Bruger-ID applies, so it comes before the user's details. Not for "Opret systemadministrator": a sysadm has no department. */}
+            {!creatingSysadm && (
+              <TileCard>
+                {!user && isSysadm && !creatingSysadm && (
+                  // sysadm-only "Ny bruger" Kunde line — read-only display,
+                  // not a picker: targetCostumerId already follows the global
+                  // header's own costumerId ("Data Filter", PageHeader.tsx),
+                  // so there's nothing left to choose here, just to confirm.
+                  <DetailRow label="Kunde">{targetCostumerName ?? "—"}</DetailRow>
+                )}
+                {/* No checklist (one department, or a viewer without the list): Hjemmeafdeling alone, with its own label. */}
+                {!showDepartmentList && homeDepartmentField}
+                {/* Afdelinger: a field like Rolle (small grey label above), its control a checklist with one row per department; the home department is always ticked and locked ("Hjem" tag says why). Hjemmeafdeling follows right below, since it can only be one of the ticked departments. A div, not StackedField's <label>: one label can't wrap several checkboxes. */}
+                {showDepartmentList && (
+                  <>
+                    <div className="flex flex-col gap-1">
+                      {/* relative: anchors the "?" pop-up to this label row. The "*" covers Hjemmeafdeling below too. */}
+                      <div className="relative flex items-center justify-between gap-2">
+                        <span className="text-xs text-brand-500">{departmentReadOnly ? "Afdelinger" : "Afdelinger *"}</span>
+                        {departmentInfoButton}
+                      </div>
+                      <ListCard visibleRows={5}>
+                        {grantsLoading && <ListCardMessage>Indlæser…</ListCardMessage>}
+                        {!grantsLoading && grantsError && <ListCardMessage error>{grantsError}</ListCardMessage>}
+                        {!grantsLoading && !grantsError && departmentOptions.length === 0 && <ListCardMessage>Ingen afdelinger fundet.</ListCardMessage>}
                         {!grantsLoading &&
                           !grantsError &&
                           departmentOptions.map((option) => {
                             const isHome = option.department_id === homeDepartmentId;
                             return (
-                              <FieldRow
+                              <ListCardCheckRow
                                 key={option.department_id}
-                                variant="settings"
-                                rawLabel
-                                label={<label className="text-sm font-medium text-brand-700">{option.name}:</label>}
-                              >
-                                <span className="inline-flex items-center gap-1.5">
-                                  <input
-                                    type="checkbox"
-                                    checked={isHome || userDepartmentIds.has(option.department_id)}
-                                    disabled={departmentReadOnly || isHome}
-                                    onChange={departmentReadOnly ? undefined : (e) => toggleUserDepartment(option, e.target.checked)}
-                                    className={CHECKBOX_CLASSNAME}
-                                  />
-                                  {/* Always-visible, not a hover tooltip — explains why this one row's checkbox can't be unchecked ("Hjem": the user's home department, which can't be removed), same "Blokeret" badge styling convention as VehicleDetailsPage.tsx/BookingDetailsPage.tsx. */}
-                                  {isHome && (
+                                label={option.name}
+                                checked={isHome || userDepartmentIds.has(option.department_id)}
+                                disabled={departmentReadOnly || isHome}
+                                onChange={(checked) => toggleUserDepartment(option, checked)}
+                                badge={
+                                  isHome ? (
                                     <span
-                                      className="rounded bg-brand-100 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-brand-700"
+                                      className="rounded bg-brand-100 px-1.5 py-0.5 text-[0.62rem] font-semibold tracking-wide text-brand-700 uppercase"
                                       aria-label="Hjemmeafdeling, kan ikke fjernes"
                                     >
                                       Hjem
                                     </span>
-                                  )}
-                                </span>
-                              </FieldRow>
+                                  ) : undefined
+                                }
+                              />
                             );
                           })}
-                      </>
-                    )}
-                      <FieldRow
-                        variant="settings"
-                        rawLabel
-                        label={
-                          <div className="relative flex items-center justify-between gap-2">
-                            <label className="text-sm font-medium text-brand-700">
-                              Hjemmeafdeling:{" "}
-                              {!departmentReadOnly && departmentOptions.length !== 1 && !soleCheckedDepartment && (
-                                <RequiredMark />
-                              )}
-                            </label>
-                            <FieldInfoButton
-                              open={openInfoPopover === "hjemmeafdeling"}
-                              onToggle={() => setOpenInfoPopover((key) => (key === "hjemmeafdeling" ? null : "hjemmeafdeling"))}
-                              message={
-                                departmentReadOnly || departmentOptions.length === 1 || soleCheckedDepartment
-                                  ? "Du er tilknyttet denne afdeling"
-                                  : "Her skal du angive, hvilken afdeling brugeren pt. er tilknyttet (brugeren kan frit reservere fra alle tilknyttede afdelinger)"
-                              }
-                              align="right"
-                            />
-                          </div>
-                        }
-                      >
-                        {departmentReadOnly || departmentOptions.length === 1 || soleCheckedDepartment ? (
-                          <input
-                            type="text"
-                            readOnly
-                            disabled
-                            value={
-                              departmentReadOnly
-                                ? (department || "—")
-                                : departmentOptions.length === 1
-                                  ? departmentOptions[0].name
-                                  : (soleCheckedDepartment?.name ?? "")
-                            }
-                            className="cursor-not-allowed rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800"
-                          />
-                        ) : (
-                          <select
-                            required
-                            aria-required="true"
-                            value={department}
-                            onChange={(e) => setDepartment(e.target.value)}
-                            className={TEXT_INPUT_CLASSNAME}
-                          >
-                            <option value="" className="bg-brand-100">Vælg hjemmeafdeling:</option>
-                            {departmentOptions
-                              .filter((option) => userDepartmentIds.has(option.department_id))
-                              .map((option) => (
-                                <option key={option.department_id} value={option.name}>
-                                  {option.name}
-                                </option>
-                              ))}
-                          </select>
-                        )}
-                      </FieldRow>
+                      </ListCard>
                     </div>
-                  </div>
-              )}
+                    {homeDepartmentControl}
+                  </>
+                )}
+              </TileCard>
+            )}
 
-              {emailFormatInvalid && <p className="text-xs text-red-600">Ugyldigt e-mailformat.</p>}
+            {/* No title row (user request 2026-12-23: saves vertical space); the page title says what this is, and the Navn field whose profile it is. */}
+            <TileCard>
+              <StackedField label={isSelf || creatingSysadm ? "Rolle" : "Rolle *"}>{roleControl}</StackedField>
+              {/* Bruger-ID is always shown (user request 2026-12-23: it used to pop in and out with the department choice). A department that doesn't use it gets a greyed, locked field saying so; the stored value is kept as it is. */}
+              {!creatingSysadm && (
+                <StackedField label="Bruger-ID">
+                  <input
+                    type="text"
+                    readOnly={profileReadOnly || !useUserIdent}
+                    disabled={profileReadOnly || !useUserIdent}
+                    value={!useUserIdent ? "" : profileReadOnly ? userIdent || "—" : userIdent}
+                    onChange={(e) => setUserIdent(e.target.value)}
+                    placeholder={useUserIdent ? "Valgfri — bruger e-mail hvis tom" : "Afdelingen anvender ikke Bruger-ID"}
+                    className={STACKED_INPUT_CLASS}
+                  />
+                </StackedField>
+              )}
+              <StackedField label={profileReadOnly ? "Navn" : "Navn *"}>
+                <input
+                  type="text"
+                  required={!profileReadOnly}
+                  aria-required={!profileReadOnly}
+                  readOnly={profileReadOnly}
+                  disabled={profileReadOnly}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+              <StackedField label={profileReadOnly ? "E-mail" : "E-mail *"}>
+                <input
+                  type="email"
+                  required={!profileReadOnly}
+                  aria-required={!profileReadOnly}
+                  readOnly={profileReadOnly}
+                  disabled={profileReadOnly}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+              {emailFormatInvalid && <p className="text-xs text-red-700">Ugyldigt e-mailformat.</p>}
               {emailExists && (
-                <p className="text-xs text-red-600">
-                  Du kan ikke oprette en ny bruger med samme e-mail som en eksisterende bruger.
-                </p>
+                <p className="text-xs text-red-700">Du kan ikke oprette en ny bruger med samme e-mail som en eksisterende bruger.</p>
               )}
-              {phoneFormatInvalid && <p className="text-xs text-red-600">Ugyldigt telefonnummer.</p>}
+              <StackedField label={profileReadOnly ? "Telefon" : "Telefon *"}>
+                <input
+                  type="tel"
+                  required={!profileReadOnly}
+                  aria-required={!profileReadOnly}
+                  readOnly={profileReadOnly}
+                  disabled={profileReadOnly}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+              {phoneFormatInvalid && <p className="text-xs text-red-700">Ugyldigt telefonnummer.</p>}
 
-              {!profileReadOnly && (
-                <p className="text-right text-xs text-brand-500">
-                  <span className="text-red-600">*</span> Feltet skal udfyldes
-                </p>
+              {/* "Vis tilladelser": inside the user card, as wide as its fields (user request 2026-12-23); the Tilladelser card unfolds below this card. */}
+              {permissionsMode !== "none" && (
+                <Button pill type="button" onClick={() => setShowPermissions((shown) => !shown)} aria-expanded={showPermissions}>
+                  {showPermissions ? "Skjul tilladelser" : "Vis tilladelser"}
+                </Button>
               )}
 
-              {/* An admin's own profile: its own Fortryd/Opdater pair right
-                  under the fields it saves (the Indstillinger table further
-                  down keeps its separate pair), active only when something
-                  actually changed. */}
+              {/* An admin's own profile: its own Fortryd/Opdater pair inside the card it saves (the Indstillinger section further down keeps its separate pair), active only when something actually changed. */}
               {canEditOwnProfile && (
-                <div className="flex flex-col gap-2">
-                  <ButtonRow>
-                    <Button variant="secondary" type="button" onClick={resetOwnProfile} disabled={!ownProfileDirty || isSubmitting}>
+                <>
+                  <div className="grid grid-cols-2 gap-[10px]">
+                    <Button pill type="button" onClick={resetOwnProfile} disabled={!ownProfileDirty || isSubmitting}>
                       Fortryd
                     </Button>
                     <Button
-                      variant="secondary"
+                      pill
+                      variant="primary"
                       type="button"
                       onClick={() => {
                         setSubmitError(null);
@@ -1197,72 +1201,31 @@ export function UserDetailsPage() {
                       }}
                       disabled={!ownProfileDirty || !canSubmit}
                     >
-                      Opdater mine oplysninger
+                      Opdater
                     </Button>
-                  </ButtonRow>
+                  </div>
                   {ownProfileSavedMessage && <p className="text-sm text-green-700">{ownProfileSavedMessage}</p>}
-                </div>
+                </>
               )}
+            </TileCard>
 
-              {user && !isSelf && user.role === "user" && (
-                <RettighederSettings
-                  ref={rettighederRef}
-                  table="user_settings"
-                  scopeColumn="user_id"
-                  scopeId={user.user_id}
-                  departmentId={homeDepartmentId ?? null}
-                  deferSave
-                  heading="Tilladelser for denne bruger"
-                />
-              )}
-
-              {/* Self-view's own Tilladelser (heading defaults to that, see
-                  RettighederSettings.tsx) — read-only, shown for EVERY
-                  role (matching the old standalone "/settings-user"'s
-                  behavior), unlike the admin-edit instance just above which
-                  only ever applies to editing an existing "user"-role
-                  account. Mutually exclusive with it at runtime (isSelf vs.
-                  "admin editing someone else"), so no shared state/ref. */}
-              {/* Not for a receptionist: the Tillad_* rights only govern ordinary bookings, which that role never makes. */}
-              {isSelf && user && !isReceptionist(user.role) && (
-                <RettighederSettings
-                  table="user_settings"
-                  scopeColumn="user_id"
-                  scopeId={user.user_id}
-                  departmentId={homeDepartmentId ?? null}
-                  readOnly
-                />
-              )}
-
-              {!user && !creatingSysadm && isAnyAdmin(profile?.role) && (
-                // "Ny bruger": gated on the LOGGED-IN admin's own role
-                // (profile?.role), not the new user's selected role — this
-                // is a department_settings-scoped view (rights for everyone
-                // in the department, not this one new user), so who's
-                // creating the account is what matters. Same component
-                // SettingsAdminPage itself uses, scoped to whichever
-                // Hjemmeafdeling this new user is being assigned to, so it
-                // can be set up in the same flow. deferSave (reusing
-                // rettighederRef — mutually exclusive at runtime with the
-                // admin-editing-someone-else instance above, since that one
-                // only renders when `user` exists and this one only when it
-                // doesn't) so toggling a checkbox here does NOT write to
-                // department_settings immediately: nothing is persisted
-                // until "Opret bruger" is pressed and its own ConfirmDialog
-                // confirmed (handleConfirm's create branch calls
-                // rettighederRef.current.save() right after the new user is
-                // actually created) — a checkbox toggled here, followed by
-                // "Fortryd" or just navigating away, must never silently
-                // change a real department's shared rights before the user
-                // it was meant for even exists.
-                <RettighederSettings
-                  ref={rettighederRef}
-                  table="department_settings"
-                  scopeColumn="department_id"
-                  scopeId={homeDepartmentId ?? null}
-                  heading="Tilladelser for den nye bruger"
-                  deferSave
-                />
+              {/* Tilladelser, folded away behind a button at the bottom of the user card (user request 2026-12-23). Editable (draft, saved by Opdater/Opret) when an admin edits or creates a user with the role Bruger: the form's role, so it follows a role change; when creating, the department's rights show and restrictions are saved once the user exists. Read-only on the user's own profile, not for a receptionist (the rights only govern ordinary bookings). */}
+              {permissionsMode !== "none" && (
+                <>
+                  {/* The button that unfolds this sits at the bottom of the user card above. */}
+                  <div ref={permissionsRef} className={showPermissions ? "" : "hidden"}>
+                    <RettighederSettings
+                      ref={permissionsMode === "edit" ? rettighederRef : undefined}
+                      table="user_settings"
+                      scopeColumn="user_id"
+                      scopeId={user?.user_id ?? null}
+                      departmentId={homeDepartmentId ?? null}
+                      deferSave={permissionsMode === "edit"}
+                      readOnly={permissionsMode === "view"}
+                      heading=""
+                    />
+                  </div>
+                </>
               )}
 
               {/* Standard settings/Anvendelser — full edit for self (deferSave,
@@ -1271,14 +1234,15 @@ export function UserDetailsPage() {
                   row (a capability admins didn't have before this page
                   absorbed "/settings-user" — see this component's own doc
                   comment). Never shown during the CREATE flow (no `user` yet
-                  — nothing to scope these settings to). Placed AFTER every
-                  Rettigheder section above (not right after the field list)
+                  — nothing to scope these settings to). Placed after the
+                  Tilladelser card above (not right after the field list)
                   so its own embedded Fortryd/Opdater pair (deferSave, self
                   only) ends up the last thing on the page before the
                   submit-error/bottom action buttons, rather than sitting in
                   the middle of the page. */}
               {user && (
                 <StandardSettings
+                  heading="Indstillinger"
                   table="user_settings"
                   scopeColumn="user_id"
                   scopeId={user.user_id}
@@ -1292,77 +1256,8 @@ export function UserDetailsPage() {
                 />
               )}
 
-              {submitError && <p className="text-sm text-red-600">{submitError}</p>}
-
-              {user && !isSelf ? (
-                <ButtonRow>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => {
-                      setSubmitError(null);
-                      setPendingAction("update");
-                    }}
-                    disabled={!canSubmit}
-                  >
-                    Opdater bruger
-                  </Button>
-                  {user.deleted_at ? (
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => {
-                        setSubmitError(null);
-                        setPendingAction("reactivate");
-                      }}
-                    >
-                      Genetabler brugers adgang
-                    </Button>
-                  ) : (
-                    <div className="relative">
-                      <Button
-                        variant="danger"
-                        type="button"
-                        onClick={() => {
-                          if (isLastAdmin) {
-                            triggerWarning("last-admin");
-                            return;
-                          }
-                          setSubmitError(null);
-                          setPendingAction("delete");
-                        }}
-                        className="w-full"
-                      >
-                        Bloker brugers adgang
-                      </Button>
-                      <InlinePopup
-                        visible={warningKey === "last-admin"}
-                        message="Kan ikke arkivere den sidste administrator i afdelingen."
-                        variant="warning"
-                      />
-                    </div>
-                  )}
-                </ButtonRow>
-              ) : !user ? (
-                <ButtonRow>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => {
-                      setSubmitError(null);
-                      setPendingAction("create");
-                    }}
-                    disabled={!canSubmit}
-                  >
-                    {creatingSysadm ? "Opret sysadm" : "Opret bruger"}
-                  </Button>
-                  <Button variant="secondary" type="button" onClick={() => setPendingAction("close")}>
-                    Fortryd
-                  </Button>
-                </ButtonRow>
-              ) : null}
-            </PageSectionBody>
-          </PageSection>
+            {submitError && <p className="text-sm text-red-700">{submitError}</p>}
+          </SheetPanel>
       </PageShell>
 
       {pendingAction && (

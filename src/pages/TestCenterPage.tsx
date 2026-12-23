@@ -379,8 +379,8 @@ export function TestCenterPage() {
         {isTestMode && (
           <PageSection grow={false} className="gap-4">
             <div>
-              <SectionHeading>Testcenter (kun testmiljø)</SectionHeading>
-              <p className="mt-1 text-sm text-brand-600">
+              {/* No second heading: the page title in the top bar says it (user request 2026-12-23). */}
+              <p className="text-sm text-brand-600">
                 "Seed Test Reservations" opretter 3-7 tilfældige reservationer i
                 hver afdeling (plus én uden sluttidspunkt).
                 <br />

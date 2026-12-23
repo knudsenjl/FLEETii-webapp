@@ -6,12 +6,14 @@ import { nowUtcIso } from "../lib/time";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { InfoCard } from "../components/InfoCard";
-import { SectionHeading } from "../components/SectionHeading";
+import { SheetPanel } from "../components/SheetPanel";
+import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
 import { useScopeDisplayName } from "../hooks/useScopeDisplayName";
 import { supabase } from "../lib/supabase";
 import { isSettingTilladt } from "../lib/settings";
 import { BookingDetailsView, type BookingDetails } from "./BookingDetailsPage";
+import { pageTitle } from "../lib/pageTitle";
 
 /**
  * Landing page for role "user" ("/booking", route-gated via requireRole —
@@ -28,11 +30,12 @@ import { BookingDetailsView, type BookingDetails } from "./BookingDetailsPage";
  * the header's Data Filter re-runs the fetch and shows that department's
  * booking.
  *
- * With none found, shows just the header, plus centered white cards: one
- * pointing at picking a different department in the header's own "Data
- * Filter" popup, and one, gated by Tillad_ny_reservation (same setting/check
- * as BookingsPage.tsx's own), either pointing at asking an admin or offering
- * its own "Opret reservation" button straight to "/reservation".
+ * With none found, shows the header and the white panel (2026-12-23, same as
+ * BookingsPage.tsx's empty state) with centered info cards: one pointing at
+ * picking a different department in the header's own "Data Filter" popup,
+ * and one, gated by Tillad_ny_reservation (same setting/check as
+ * BookingsPage.tsx's own), either pointing at asking an admin or at the
+ * "Opret ny" button pinned at the panel's bottom (to "/reservation").
  */
 export function BookingPage() {
   const navigate = useNavigate();
@@ -120,26 +123,28 @@ export function BookingPage() {
   // reservation once the viewer already has one).
   return (
     <PageShell allowWide={false}>
-      <PageHeader compact title="Din reservation" />
-      <SectionHeading className="shrink-0 pb-1">Reservation i {scopeName}</SectionHeading>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-2">
-        <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
-        <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
-        <InfoCard>
-          {userMayCreateBooking
-            ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"
-            : "Anmod din administrator om at lave en reservation til dig."}
-        </InfoCard>
-        {userMayCreateBooking && (
-          <button
-            type="button"
-            onClick={() => navigate("/reservation")}
-            className="w-full rounded-full border border-brand-200 bg-white px-2 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-50"
-          >
-            Opret reservation
-          </button>
-        )}
-      </div>
+      {/* The department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
+      <PageHeader compact title={pageTitle("Din reservation", scopeName)} />
+      {/* Reservationsdetaljer look (user request 2026-12-23), the same as BookingsPage.tsx's empty state: the white panel with the info texts centered and "Opret ny" pinned at the bottom (when Tillad_ny_reservation allows it). */}
+      <SheetPanel
+        footer={
+          userMayCreateBooking ? (
+            <Button pill variant="primary" type="button" onClick={() => navigate("/reservation")} className="w-full">
+              Opret ny
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
+          <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
+          <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
+          <InfoCard>
+            {userMayCreateBooking
+              ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"
+              : "Anmod din administrator om at lave en reservation til dig."}
+          </InfoCard>
+        </div>
+      </SheetPanel>
     </PageShell>
   );
 }

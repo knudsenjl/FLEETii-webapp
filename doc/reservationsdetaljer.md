@@ -14,7 +14,7 @@ Check that the API provides each of these. Report anything missing **before** bu
 
 | Needed for | Data |
 |---|---|
-| Title row | Number plate, make/model, odometer (km) |
+| Title row | Number plate, make/model |
 | Online icon + pop-up | Vehicle online/offline, time of last report from the vehicle |
 | Startspærre icon + pop-up | Immobiliser (startspærre) active/inactive |
 | Time card | Booking start, end, purpose (Anvendelse) |
@@ -36,12 +36,11 @@ Top to bottom, one screen, no page scrolling:
    - a **scrolling content area** (only scrolls if content is too tall), padding 16 px top / 20 px sides, 10 px gap between blocks;
    - a **fixed footer** pinned to the bottom (1 px top border #eef1f4, padding 8 px 20 px 16 px, 8 px gap). The footer is hidden entirely when it has nothing to show.
 
-**Shared elements must sit in exactly the same place for every role and state**: top bar, map area, title row, time card, Drivmiddel/Batteri tiles, Lås/Lås op row. Role-specific content goes *after* the tiles (content area) or *above* Lås/Lås op (footer).
+**Shared elements must sit in exactly the same place for every role and state**: top bar, map area, title row, time card, Kilometer/Rækkevidde/Drivmiddel/Batteri tiles, Lås/Lås op row. Role-specific content goes *after* the tiles (content area) or *above* Lås/Lås op (footer).
 
 ### 1.1 Title row (content area, first block)
 - Line 1: number plate as `<h2>`, 24 px bold, letter-spacing 0.02em, brand-950 (#0c1d2f). Right-aligned: **online icon** button (§3).
-- Line 2: `"{make model} · {km} km"`, 14 px, brand-600-ish (#425c79). Right-aligned: **startspærre icon** button (§3).
-  - When timestamps are shown (admin, or vehicle offline) append ` · kl. HH:MM` in 12 px.
+- Line 2: `"{make model}"` (the km moved to the Kilometer tile 2026-12-23), 14 px, brand-600-ish (#425c79). Right-aligned: **startspærre icon** button (§3).
 
 ### 1.2 Time card
 Background #f3f5f7, radius 12 px, padding 12×14 px.
@@ -57,11 +56,11 @@ Background #f3f5f7, radius 12 px, padding 12×14 px.
 
 ### 1.3 Tiles
 Two-column grid, 8 px gap. Each tile: 1 px border #e3e7eb, radius 12 px, padding 12×14 px; label 12 px (#425c79), value 16 px semibold, icon 22 px stroke icon on the right.
-- Row 1: `Drivmiddel` → e.g. `El · 82 %` (fuel-pump icon) · `Rækkevidde` → e.g. `174 km` (route icon; 2hire's generic `autonomy_meters`, added 2026-12-22)
-- Row 2, full width: `Batteri` → e.g. `12,6 V` (battery icon; 2hire's specific `external_voltage`)
-- When timestamps are shown, the label becomes `Drivmiddel · HH:MM` / `Rækkevidde · HH:MM` / `Batteri · HH:MM`.
+- Row 1: `Kilometer` → e.g. `12.345 km` (gauge icon; the odometer, moved out of the title row 2026-12-23) · `Rækkevidde` → e.g. `174 km` (route icon; 2hire's generic `autonomy_meters`, added 2026-12-22)
+- Row 2: `Drivmiddel` → e.g. `El · 82 %` (fuel-pump icon) · `Batteri` → e.g. `12,6 V` (battery icon; 2hire's specific `external_voltage`)
+- When timestamps are shown, the label stays plain; the tile's icon becomes a tap button whose pop-up says `Sidst opdateret kl. HH:MM` (changed 2026-12-23: no time in the label).
 
-Do **not** show Anvendelse or Kilometerstand as tiles (they live in the time card and title row).
+Do **not** show Anvendelse as a tile (it lives in the time card).
 
 ### 1.4 Footer (bottom, in this order, all rows 2 equal columns, 10 px gap)
 1. *(Receptionist only)* `Send link igen` (`Button`, secondary, pill) · `Tilbagekald link` (`Button`, danger, pill)
@@ -81,7 +80,7 @@ Base layout above. `Rediger`/`Slet` only if the department setting allows it, an
 
 ### Administrator (phone)
 Same as Bruger, plus:
-- **Live switch** on the map, top-right: white pill, label `Live` + switch (`role="switch"`, `aria-checked`), track accent #1e847a when on.
+- **Live button** on the map: the map's own small `Live` button, under the recenter button (changed 2026-12-23: the earlier white pill switch top-right was too dominant).
 - **Timestamps** on all values (§1.1, §1.3).
 - **Bruger row** after the tiles: full-width tappable row (`<a>`), label `Bruger` (12 px) + name (15 px semibold) + chevron; opens the user's page.
 - `Rediger` + `Slet` always (except as noted in §4).
@@ -102,7 +101,7 @@ Same as Bruger, plus:
 ### Administrator (desktop / laptop): only in wide format (2026-12-21)
 By default the page is shown mobile-first, as on an iPhone, for every role and screen size: the phone layout in a phone-width column (max 448 px, centered). On a 768 px+ screen the header's top icon row has a button that switches to wide format (one choice for all mobile-first pages, remembered on the device). In wide format administrators get the layout below; other roles get the phone layout in a wide column.
 - Same `PageHeaderView` with `title="Reservationsdetaljer"` (title renders 18 px from md up).
-- Below: two columns that wrap on narrow screens: **map** (flex 999 1 560px, min-height 640 px, radius 16 px, Live switch top-right) and **panel** (flex 1 1 380px; white, border, radius 16 px, padding 20 px).
+- Below: two columns that wrap on narrow screens: **map** (flex 999 1 560px, min-height 640 px, radius 16 px, Live button under the recenter button) and **panel** (flex 1 1 380px; white, border, radius 16 px, padding 20 px).
 - Panel content in the same order as phone: title row, time card, tiles, Bruger row; then at the bottom `Rediger`/`Slet` and `Lås`/`Lås op` (min-height 48 px).
 
 ---
@@ -115,10 +114,10 @@ Both are real `<button>`s, 44×44 px touch area, 22 px icon:
 |---|---|---|
 | Online (wifi) | accent #1e847a | `Online · opdateret kl. HH:MM` |
 | Offline (wifi with diagonal line) | red #b91c1c | `Køretøjet offline siden HH:MM` |
-| Startspærre inactive (shield with check) | #425c79 | `Startspærre inaktiv` |
-| Startspærre active | red #b91c1c | `Startspærre aktiv` |
+| Startspærre inactive (shield with check) | shield filled grey #425c79, white check | `Startspærre inaktiv` |
+| Startspærre active | no icon (since 2026-12-23) | – |
 
-Startspærre is the effect of Lås (user, 2026-12-22): on when FLEETii's latest confirmed 2hire command was "stop" (Lås), off after "start" (Lås op, Frigiv køretøj). Pop-up text gets ` · kl. HH:MM` (when that command ran). No command on record: neutral icon, `Startspærre: ingen data endnu`.
+Startspærre is the effect of Lås (user, 2026-12-22): on when FLEETii's latest confirmed 2hire command was "stop" (Lås), off after "start" (Lås op, Frigiv køretøj). Pop-up text gets ` · kl. HH:MM` (when that command ran). No command on record: shield filled red #b91c1c, white check, `Startspærre: ingen data endnu`.
 
 Pop-up: small white card under the icon, right-aligned, 1 px border #c3cbd4, radius 10 px, shadow, 13 px medium text (use `InlinePopup` if it fits).
 Behaviour: opens on tap; closes on a second tap on the icon, on a tap/click anywhere outside, and on Escape. Only one pop-up open at a time. **Never use hover or `title` tooltips.**
@@ -142,7 +141,7 @@ As described above.
 ### Vehicle offline (all roles)
 - Online icon turns red with diagonal line (pop-up `Køretøjet offline siden HH:MM`).
 - Map stays, but greyed (grayscale ~60 %, reduced opacity). No badge on the map.
-- All values show the time of the last report (title row and tiles).
+- All tiles offer the time of the last report (icon pop-up "Sidst opdateret kl. HH:MM").
 - Lås/Lås op disabled, with hint line above them: `Bilen er offline – Lås og Lås op virker ikke lige nu`.
 
 ### Ended
@@ -161,4 +160,4 @@ As described above.
 4. Roles (§2, phone).
 5. States (§4).
 6. Desktop layout for Administrator (§2): only in wide format (header button), since 2026-12-21.
-7. Run `/design-sync`.
+7. ~~Run `/design-sync`.~~ Dropped 2026-12-23: Claude Design is no longer used in this project.

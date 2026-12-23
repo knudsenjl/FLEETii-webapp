@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { isSysadm as isSysadmRole } from "../lib/roles";
@@ -8,16 +7,15 @@ import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { PageSection } from "../components/PageSection";
 import { BlockedBadge } from "../components/BlockedBadge";
-import { TableMessageRow } from "../components/TableMessageRow";
-import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
+import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
 import { Button } from "../components/Button";
-import { SectionHeading } from "../components/SectionHeading";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { supabase } from "../lib/supabase";
+import { pageTitle } from "../lib/pageTitle";
 
-/** A row from the `user_profiles` table, as listed/selected on this page. department_name is resolved via the department_id FK's embedded join (see loadUsers) — used both for display in the table and passed through via router state to UserDetailsPage's create-user form. */
+/** A row from the `user_profiles` table, as listed/selected on this page. department_name is resolved via the department_id FK's embedded join (see loadUsers) — used both for display in the list and passed through via router state to UserDetailsPage's create-user form. */
 type ProfileRow = {
   user_id: string;
   email: string | null;
@@ -48,13 +46,13 @@ type ProfileQueryRow = {
   departments: { name: string } | null;
 };
 
-/** A row of the "Systemadministratorer" table (see DepartmentPage's own doc comment) — deliberately without department_id/costumer_id: for a sysadm those are only the Data Filter pointer, never real membership, so they're neither shown nor fetched here. */
+/** A row of the "Systemadministratorer" list (see DepartmentPage's own doc comment) — deliberately without department_id/costumer_id: for a sysadm those are only the Data Filter pointer, never real membership, so they're neither shown nor fetched here. */
 type SysadmRow = {
   user_id: string;
   email: string | null;
   full_name: string | null;
   phone: string | null;
-  /** Set for a blocked sysadm — still listed, with the same "Blokeret" badge as the user table above. */
+  /** Set for a blocked sysadm — still listed, with the same "Blokeret" badge as the Brugere list above. */
   deleted_at: string | null;
 };
 
@@ -90,7 +88,7 @@ type SysadmRow = {
  * Sysadms are never part of that users list (see loadUsers' own comment).
  * Instead, a sysadm viewing the internal FLEETii costumer (see
  * lib/fleetiiCostumer.ts) gets a second, view-only "Systemadministratorer"
- * table last on the page, listing every sysadm platform-wide. Only the
+ * list (ListCard) last on the page, listing every sysadm platform-wide. Only the
  * viewer's own row is clickable (it opens their own profile, where a sysadm
  * can edit their own Navn/E-mail/Telefon), and the Data Filter's
  * Afdeling/Rolle/Bruger/Navn don't apply to it. The "+" in its heading
@@ -103,8 +101,6 @@ export function DepartmentPage() {
   /** Only emailWarning still travels via router state — see UserDetailsPage.tsx's create-success navigate — a one-off banner flag, unrelated to Kunde/Afdeling scope. */
   const state = location.state as { emailWarning?: boolean } | null;
   const emailWarning = state?.emailWarning ?? false;
-  /** Column count for this table — Bruger/Navn/Afdeling/Rolle, always 4. */
-  const columnCount = 4;
 
   /** A sysadm has no costumer of their own — for them, targetCostumerId just follows the global header directly. */
   const isSysadm = isSysadmRole(profile?.role);
@@ -190,13 +186,13 @@ export function DepartmentPage() {
     // back/forward).
   }, [targetDepartmentId, targetCostumerId, isSysadm]);
 
-  /** Whether the "Systemadministratorer" table is shown at all — only to a sysadm, and only while the Data Filter's Kunde is the internal FLEETii costumer. */
+  /** Whether the "Systemadministratorer" list is shown at all — only to a sysadm, and only while the Data Filter's Kunde is the internal FLEETii costumer. */
   const showSysadms = isSysadm && isFleetiiCostumer(targetCostumerId);
   const [sysadms, setSysadms] = useState<SysadmRow[]>([]);
   const [sysadmsLoading, setSysadmsLoading] = useState(false);
   const [sysadmsError, setSysadmsError] = useState<string | null>(null);
 
-  /** Loads every sysadm platform-wide for the "Systemadministratorer" table — no costumer/department filter (a sysadm belongs to neither), and user_profiles' SELECT RLS already lets a sysadm read them all. Skipped entirely unless showSysadms. */
+  /** Loads every sysadm platform-wide for the "Systemadministratorer" list — no costumer/department filter (a sysadm belongs to neither), and user_profiles' SELECT RLS already lets a sysadm read them all. Skipped entirely unless showSysadms. */
   useEffect(() => {
     if (!showSysadms) {
       setSysadms([]);
@@ -244,7 +240,7 @@ export function DepartmentPage() {
     setFilterNavn("");
   });
 
-  /** Mirrors the Bruger column's own display logic (useUserIdent toggle) so the filter's dropdown values and matching always agree with what's actually shown in the table. */
+  /** Mirrors the Bruger column's own display logic (useUserIdent toggle) so the filter's dropdown values and matching always agree with what's actually shown in the list. */
   const brugerValue = (user: ProfileRow) => (useUserIdent ? user.user_ident || user.email : user.email) ?? "—";
   /** UNLOCKED mode only — the global header's Afdeling (effectiveAfdelingId above) narrows departmentUsers before the Rolle > Bruger/Navn filter hierarchy below applies on top; LOCKED mode's departmentUsers is already just one department, so this is a no-op there. Kept as its own name purely so the rest of this file's filter-chain reads the same as before the local Afdeling picker was removed. */
   const afdelingScopedUsers = effectiveAfdelingId ? departmentUsers.filter((u) => u.department_id === effectiveAfdelingId) : departmentUsers;
@@ -276,7 +272,7 @@ export function DepartmentPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
-            title="Brugeradministration"
+            title={pageTitle("Brugeradministration", targetCostumerName, targetDepartmentName)}
             rolleFilter={{
               label: "Rolle",
               value: filterRolle,
@@ -332,12 +328,7 @@ export function DepartmentPage() {
 
           <PageSection>
             <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
-              <div className="flex items-center justify-between gap-2">
-                <SectionHeading>
-                  Brugere{targetCostumerName ? ` hos ${targetCostumerName}` : ""}
-                  {targetDepartmentName ? ` — ${targetDepartmentName}` : ""}
-                </SectionHeading>
-              </div>
+              {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
 
               {emailWarning && (
                 <p className="text-sm text-red-600">
@@ -345,78 +336,29 @@ export function DepartmentPage() {
                 </p>
               )}
 
-              <div className="flex min-w-0 min-h-0 flex-col overflow-auto rounded-none border border-brand-100">
-                {/* A real <table> (not the CSS-grid-per-row layout used elsewhere)
-                    so column widths are computed once across the header AND every
-                    row together — table-layout:auto sizes each column to fit its
-                    widest actual content, rather than a fixed/1fr split. */}
-                <table className={TABLE_CLASSNAME}>
-                  <thead className={STICKY_THEAD_CLASSNAME}>
-                    <tr>
-                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Bruger</th>
-                      {/* w-full: Navn takes all the width Bruger/Afdeling/Rolle leave over (they shrink to their own content) — paired with max-w-0 + truncate on its cells below, so Navn is the column that gives way (clips with "…") instead of the table scrolling sideways. */}
-                      <th className="w-full whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Navn</th>
-                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Afdeling</th>
-                      <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Rolle</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brand-100 bg-white">
-                    {loading && (
-                      <TableMessageRow colSpan={columnCount}>Indlæser brugere…</TableMessageRow>
-                    )}
-                    {!loading && error && (
-                      <TableMessageRow colSpan={columnCount} variant="error">{error}</TableMessageRow>
-                    )}
-                    {!loading && !error && filteredUsers.length === 0 && (
-                      <TableMessageRow colSpan={columnCount}>
-                        {departmentUsers.length === 0
-                          ? "Ingen brugere fundet."
-                          : hasActiveFilter
-                            ? "Ingen brugere matcher filteret."
-                            : "Ingen brugere fundet."}
-                      </TableMessageRow>
-                    )}
-                    {!loading &&
-                      !error &&
-                      filteredUsers.map((user, index) => {
-                        const isAlternate = index % 2 === 1;
-                        const goToUser = () => navigate(`/user-details/${user.user_id}`, { state: { user } });
-                        return (
-                          <tr
-                            key={user.user_id}
-                            role="button"
-                            tabIndex={0}
-                            onClick={goToUser}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                goToUser();
-                              }
-                            }}
-                            className={`cursor-pointer transition ${
-                              isAlternate
-                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                : "bg-white text-brand-700 hover:bg-brand-50"
-                            }`}
-                          >
-                            <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">
-                              {(useUserIdent ? user.user_ident || user.email : user.email) ?? "—"}
-                            </td>
-                            <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{user.full_name ?? "—"}</td>
-                            <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">{user.department_name ?? "—"}</td>
-                            <td className="whitespace-nowrap px-2 py-0.5">
-                              {user.deleted_at ? (
-                                <BlockedBadge />
-                              ) : (
-                                user.role
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+              {/* Brugere card (user request 2026-12-23: the list layout from /admin's Kunder card), taking the pane's remaining height, with no heading of its own (the page title says it, user decision 2026-12-23; Systemadministratorer below keeps its heading to tell the two lists apart). Each row: Navn, with "Bruger · Afdeling · Rolle" as a second line; "Blokeret" badge for a deleted user. A row opens Brugerdetaljer, as before. */}
+              <ListCard twoLine visibleRows="fill">
+                {loading && <ListCardMessage>Indlæser brugere…</ListCardMessage>}
+                {!loading && error && <ListCardMessage error>{error}</ListCardMessage>}
+                {!loading && !error && filteredUsers.length === 0 && (
+                  <ListCardMessage>
+                    {departmentUsers.length > 0 && hasActiveFilter ? "Ingen brugere matcher filteret." : "Ingen brugere fundet."}
+                  </ListCardMessage>
+                )}
+                {!loading &&
+                  !error &&
+                  filteredUsers.map((user) => (
+                    <ListCardRow
+                      key={user.user_id}
+                      label={user.full_name ?? "—"}
+                      sublabel={[(useUserIdent ? user.user_ident || user.email : user.email) ?? "—", user.department_name ?? "—", user.role]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      badges={user.deleted_at ? <BlockedBadge /> : undefined}
+                      onClick={() => navigate(`/user-details/${user.user_id}`, { state: { user } })}
+                    />
+                  ))}
+              </ListCard>
 
               <div className="flex gap-3">
                 <Button variant="secondary" type="button" onClick={() => navigate("/user-details")} className="flex-1">
@@ -432,86 +374,28 @@ export function DepartmentPage() {
           {/* "Systemadministratorer" — its own pane, last on the page (see this component's own doc comment). grow={false}: only as tall as its own few rows, so the users pane above keeps all the remaining height. View-only apart from the viewer's own row. */}
           {showSysadms && (
             <PageSection grow={false} className="mt-4 gap-4">
-              {/* Heading + a right-aligned "+" (same round icon button as AdminFrontpage.tsx's own "Opret kunde"): opens UserDetailsPage's create form in its "Opret systemadministrator" mode (router state createSysadm — see that page's own creatingSysadm). */}
-              <div className="flex items-center justify-between gap-2">
-                <SectionHeading>Systemadministratorer</SectionHeading>
-                <button
-                  type="button"
-                  onClick={() => navigate("/user-details", { state: { createSysadm: true } })}
-                  aria-label="Opret systemadministrator"
-                  className="tap-target-44 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-white text-brand-700 transition hover:bg-brand-100"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-                    <path d="M12 5v14" />
-                    <path d="M5 12h14" />
-                  </svg>
-                </button>
-              </div>
-
-              <div className="flex max-h-[30vh] min-w-0 flex-col overflow-auto rounded-none border border-brand-100">
-                <table className={TABLE_CLASSNAME}>
-                  <thead className={STICKY_THEAD_CLASSNAME}>
-                    <tr>
-                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Bruger</th>
-                      {/* Same give-way column as the users table above: w-full here, max-w-0 + truncate on its cells. */}
-                      <th className="w-full whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Navn</th>
-                      <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Telefon</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brand-100 bg-white">
-                    {sysadmsLoading && <TableMessageRow colSpan={3}>Indlæser systemadministratorer…</TableMessageRow>}
-                    {!sysadmsLoading && sysadmsError && (
-                      <TableMessageRow colSpan={3} variant="error">{sysadmsError}</TableMessageRow>
-                    )}
-                    {!sysadmsLoading && !sysadmsError && sysadms.length === 0 && (
-                      <TableMessageRow colSpan={3}>Ingen systemadministratorer fundet.</TableMessageRow>
-                    )}
-                    {!sysadmsLoading &&
-                      !sysadmsError &&
-                      sysadms.map((sysadm, index) => {
-                        const isAlternate = index % 2 === 1;
-                        // Only the viewer's own row opens anything: their
-                        // own profile on UserDetailsPage, where a sysadm can
-                        // edit their own Navn/E-mail/Telefon. Every other
-                        // sysadm's row stays a plain, non-interactive row.
-                        const isOwnRow = sysadm.user_id === profile?.user_id;
-                        const goToOwnProfile = () => navigate(`/user-details/${sysadm.user_id}`);
-                        return (
-                        <tr
-                          key={sysadm.user_id}
-                          {...(isOwnRow
-                            ? {
-                                role: "button",
-                                tabIndex: 0,
-                                onClick: goToOwnProfile,
-                                onKeyDown: (e: KeyboardEvent<HTMLTableRowElement>) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    goToOwnProfile();
-                                  }
-                                },
-                              }
-                            : {})}
-                          className={`${isOwnRow ? "cursor-pointer transition " : ""}${
-                            isAlternate
-                              ? `bg-brand-50/70 text-brand-700${isOwnRow ? " hover:bg-brand-100" : ""}`
-                              : `bg-white text-brand-700${isOwnRow ? " hover:bg-brand-50" : ""}`
-                          }`}
-                        >
-                          <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">
-                            <span className="inline-flex items-center gap-2">
-                              {sysadm.email ?? "—"}
-                              {sysadm.deleted_at && <BlockedBadge />}
-                            </span>
-                          </td>
-                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{sysadm.full_name ?? "—"}</td>
-                          <td className="whitespace-nowrap px-2 py-0.5">{sysadm.phone ?? "—"}</td>
-                        </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+              {/* Systemadministratorer card (same list layout): Navn, with "E-mail · Telefon" as a second line. "+" opens UserDetailsPage's create form in its "Opret systemadministrator" mode (router state createSysadm). Only the viewer's own row opens anything (their own profile); the others are plain rows. */}
+              <ListCard
+                title="Systemadministratorer"
+                twoLine
+                visibleRows={4}
+                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: { createSysadm: true } })} />}
+              >
+                {sysadmsLoading && <ListCardMessage>Indlæser systemadministratorer…</ListCardMessage>}
+                {!sysadmsLoading && sysadmsError && <ListCardMessage error>{sysadmsError}</ListCardMessage>}
+                {!sysadmsLoading && !sysadmsError && sysadms.length === 0 && <ListCardMessage>Ingen systemadministratorer fundet.</ListCardMessage>}
+                {!sysadmsLoading &&
+                  !sysadmsError &&
+                  sysadms.map((sysadm) => (
+                    <ListCardRow
+                      key={sysadm.user_id}
+                      label={sysadm.full_name ?? "—"}
+                      sublabel={`${sysadm.email ?? "—"} · ${sysadm.phone ?? "—"}`}
+                      badges={sysadm.deleted_at ? <BlockedBadge /> : undefined}
+                      onClick={sysadm.user_id === profile?.user_id ? () => navigate(`/user-details/${sysadm.user_id}`) : undefined}
+                    />
+                  ))}
+              </ListCard>
             </PageSection>
           )}
     </PageShell>

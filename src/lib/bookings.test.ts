@@ -6,6 +6,7 @@ import {
   VEHICLE_ID_COLUMN,
   computeFreePeriod,
   computeLockButtonState,
+  bookingPeriodLines,
   findAdjacentBookings,
   formatBookingPeriod,
   formatFreePeriod,
@@ -484,6 +485,20 @@ describe("formatKilometerstand", () => {
   });
 });
 
+describe("bookingPeriodLines", () => {
+  it("splits a same-day period into start and end time", () => {
+    expect(bookingPeriodLines({ startDate: "09.07.2026", start: "08:00", endDate: "09.07.2026", end: "14:00" })).toEqual(["09/07 08:00", "- 14:00"]);
+  });
+
+  it("keeps the end date when the period crosses days", () => {
+    expect(bookingPeriodLines({ startDate: "09.07.2026", start: "22:45", endDate: "10.07.2026", end: "03:00" })).toEqual(["09/07 22:45", "- 10/07 03:00"]);
+  });
+
+  it("shows an open-ended period as 'Start' over the start date and time", () => {
+    expect(bookingPeriodLines({ startDate: "09.07.2026", start: "08:00", endDate: null, end: null })).toEqual(["Start", "09/07 08:00"]);
+  });
+});
+
 describe("formatBookingPeriod", () => {
   const sameDay = { startDate: "09.07.2026", start: "08:00", endDate: "09.07.2026", end: "14:00" };
   const crossDay = { startDate: "09.07.2026", start: "22:45", endDate: "10.07.2026", end: "03:00" };
@@ -504,14 +519,14 @@ describe("formatBookingPeriod", () => {
     expect(formatBookingPeriod(crossDay, true)).toBe("09/07 22:45 - 10/07 03:00");
   });
 
-  it("renders an open-ended booking (null endDate/end) as 'Fra {start}', full date", () => {
+  it("renders an open-ended booking (null endDate/end) as 'Start {start}', full date", () => {
     const openEnded = { startDate: "09.07.2026", start: "08:00", endDate: null, end: null };
-    expect(formatBookingPeriod(openEnded)).toBe("Fra 09.07.2026 08:00");
+    expect(formatBookingPeriod(openEnded)).toBe("Start 09.07.2026 08:00");
   });
 
-  it("renders an open-ended booking as 'Fra {start}' with a short date when short is true", () => {
+  it("renders an open-ended booking as 'Start {start}' with a short date when short is true", () => {
     const openEnded = { startDate: "09.07.2026", start: "08:00", endDate: null, end: null };
-    expect(formatBookingPeriod(openEnded, true)).toBe("Fra 09/07 08:00");
+    expect(formatBookingPeriod(openEnded, true)).toBe("Start 09/07 08:00");
   });
 });
 

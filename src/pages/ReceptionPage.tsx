@@ -3,16 +3,17 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
+import { SheetPanel } from "../components/SheetPanel";
 import { Button } from "../components/Button";
 import { BlockedBadge } from "../components/BlockedBadge";
-import { SectionHeading } from "../components/SectionHeading";
 import { TableMessageRow } from "../components/TableMessageRow";
+import { ListCard, ListCardMessage, ListCardMeta, ListCardRow } from "../components/ListCard";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { supabase } from "../lib/supabase";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
-import { BOOKINGS_SELECT_COLUMNS, formatBookingPeriod, formatVehicleIdentLabel, mapBookingRow, type BookingRow } from "../lib/bookings";
+import { BOOKINGS_SELECT_COLUMNS, bookingPeriodLines, formatBookingPeriod, formatVehicleIdentLabel, mapBookingRow, type BookingRow } from "../lib/bookings";
 import { danishLocalToUtcIso, toUtcMs, utcMsToDanishParts } from "../lib/time";
 
 type DropInBooking = ReturnType<typeof mapBookingRow>;
@@ -28,7 +29,7 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * The "receptionist" role's landing page ("/reception", 2026-12-08): their
  * department's drop-in reservations from today onwards — including ones that
  * already ended earlier today, so the front desk can see a car is back — and
- * a "NY DROP-IN RESERVATION" button (in its own pane below the list) into DropInGuestPage.tsx. Clicking a row
+ * an "Opret ny" button (pinned at the bottom of the panel) into DropInGuestPage.tsx. Clicking a row
  * opens BookingDetailsPage, where a receptionist can edit or cancel the
  * drop-in, resend or revoke the guest's link, and lock/unlock within the
  * guest's window.
@@ -94,90 +95,116 @@ export function ReceptionPage() {
   /** Køretøj-ID/Reg.nr + blocked state per listed vehicle, same lookup as AllBookingsPage.tsx. */
   const identByVehicleId = useVehicleIdentLookup(bookings.map((b) => b.vehicle));
   const nowMs = Date.now();
+  /** Wide format: the table; phone layout: the card list (user request 2026-12-23). */
+  const wide = useWideLayoutActive();
 
   return (
     <PageShell minWidth0>
-      <PageHeader title="Drop-in reservationer" />
+      <PageHeader title="Drop-in reservationer - Aktive" />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-        <PageSection>
-          <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
-            <SectionHeading>Drop-in reservationer – i dag og fremover</SectionHeading>
-
-            <div className="flex min-w-0 max-h-[60vh] flex-col overflow-auto rounded-none border border-brand-100">
-              {/* Same give-way layout as AllBookingsPage.tsx: Gæst clips with "…", the other columns shrink to their content. */}
-              <table className={TABLE_CLASSNAME}>
-                <thead className={STICKY_THEAD_CLASSNAME}>
-                  <tr>
-                    <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Gæst</th>
-                    <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
-                    <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Status</th>
-                    <th className="w-px whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-right">Periode</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-brand-100 bg-white">
-                  {loading && <TableMessageRow colSpan={4}>Indlæser drop-in reservationer…</TableMessageRow>}
-                  {!loading && error && (
-                    <TableMessageRow colSpan={4} variant="error">
-                      {error}
-                    </TableMessageRow>
-                  )}
-                  {!loading && !error && bookings.length === 0 && (
-                    <TableMessageRow colSpan={4}>Ingen drop-in reservationer i dag eller fremover.</TableMessageRow>
-                  )}
-                  {!loading &&
-                    !error &&
-                    bookings.map((booking, index) => {
-                      const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
-                      const status = dropInStatus(booking, nowMs);
-                      return (
-                        <tr
-                          key={booking.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={goToBooking}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              goToBooking();
-                            }
-                          }}
-                          className={`cursor-pointer transition ${
-                            index % 2 === 1 ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100" : "bg-white text-brand-700 hover:bg-brand-50"
-                          } ${status === "Afsluttet" ? "text-brand-400" : ""}`}
-                        >
-                          <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5">
-                            {booking.guestName ?? "—"}
-                          </td>
-                          <td
-                            className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium"
-                          >
-                            {formatVehicleIdentLabel(
-                              identByVehicleId[booking.vehicle]?.vehicleIdent,
-                              identByVehicleId[booking.vehicle]?.numberPlate,
-                              useVehicleIdent,
-                            )}
-                            {identByVehicleId[booking.vehicle]?.blocked && <BlockedBadge className="ml-2" />}
-                          </td>
-                          <td className={`whitespace-nowrap border-r border-brand-100 px-2 py-0.5 ${status === "I gang" ? "font-semibold text-accent-600" : ""}`}>
-                            {status}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-0.5 text-right">{formatBookingPeriod(booking, true)}</td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </PageSection>
-
-        <PageSection grow={false}>
-          <Button variant="secondary" type="button" onClick={() => navigate("/drop-in")} className="w-full">
-            NY DROP-IN RESERVATION
+      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with "Opret ny" (was "NY DROP-IN RESERVATION", same wording as /bookings) pinned at the bottom; the list is the table in wide format, the card list on phones. */}
+      <SheetPanel
+        footer={
+          <Button pill variant="primary" type="button" onClick={() => navigate("/drop-in")} className="w-full">
+            Opret ny
           </Button>
-        </PageSection>
-      </div>
+        }
+      >
+
+        {wide ? (
+          <div className="flex min-w-0 max-h-[60vh] flex-col overflow-auto rounded-none border border-brand-100">
+            {/* Same give-way layout as AllBookingsPage.tsx: Gæst clips with "…", the other columns shrink to their content. */}
+            <table className={TABLE_CLASSNAME}>
+              <thead className={STICKY_THEAD_CLASSNAME}>
+                <tr>
+                  <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Gæst</th>
+                  <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
+                  <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Status</th>
+                  <th className="w-px whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-right">Periode</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-brand-100 bg-white">
+                {loading && <TableMessageRow colSpan={4}>Indlæser drop-in reservationer…</TableMessageRow>}
+                {!loading && error && (
+                  <TableMessageRow colSpan={4} variant="error">
+                    {error}
+                  </TableMessageRow>
+                )}
+                {!loading && !error && bookings.length === 0 && (
+                  <TableMessageRow colSpan={4}>Ingen drop-in reservationer i dag eller fremover.</TableMessageRow>
+                )}
+                {!loading &&
+                  !error &&
+                  bookings.map((booking, index) => {
+                    const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
+                    const status = dropInStatus(booking, nowMs);
+                    return (
+                      <tr
+                        key={booking.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={goToBooking}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            goToBooking();
+                          }
+                        }}
+                        className={`cursor-pointer transition ${
+                          index % 2 === 1 ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100" : "bg-white text-brand-700 hover:bg-brand-50"
+                        } ${status === "Afsluttet" ? "text-brand-400" : ""}`}
+                      >
+                        <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5">
+                          {booking.guestName ?? "—"}
+                        </td>
+                        <td
+                          className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium"
+                        >
+                          {formatVehicleIdentLabel(
+                            identByVehicleId[booking.vehicle]?.vehicleIdent,
+                            identByVehicleId[booking.vehicle]?.numberPlate,
+                            useVehicleIdent,
+                          )}
+                          {identByVehicleId[booking.vehicle]?.blocked && <BlockedBadge className="ml-2" />}
+                        </td>
+                        <td className={`whitespace-nowrap border-r border-brand-100 px-2 py-0.5 ${status === "I gang" ? "font-semibold text-accent-600" : ""}`}>
+                          {status}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-0.5 text-right">{formatBookingPeriod(booking, true)}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          // Phone layout: the list layout from /admin's Kunder card (user request 2026-12-23: cards on phones, the table in wide format). No card title: the page title already says "Drop-in reservationer" (user request 2026-12-23). Line 1 Gæst, line 2 "Køretøj · Status", the period at the right on two short lines.
+          <ListCard twoLine visibleRows="fill">
+            {loading && <ListCardMessage>Indlæser drop-in reservationer…</ListCardMessage>}
+            {!loading && error && <ListCardMessage error>{error}</ListCardMessage>}
+            {!loading && !error && bookings.length === 0 && <ListCardMessage>Ingen drop-in reservationer i dag eller fremover.</ListCardMessage>}
+            {!loading &&
+              !error &&
+              bookings.map((booking) => {
+                const ident = identByVehicleId[booking.vehicle];
+                return (
+                  <ListCardRow
+                    key={booking.id}
+                    label={booking.guestName ?? "—"}
+                    sublabel={`${formatVehicleIdentLabel(ident?.vehicleIdent, ident?.numberPlate, useVehicleIdent)} · ${dropInStatus(booking, nowMs)}`}
+                    onClick={() => navigate(`/booking-details/${booking.id}`, { state: { booking } })}
+                    badges={
+                      <>
+                        {ident?.blocked && <BlockedBadge />}
+                        <ListCardMeta lines={bookingPeriodLines(booking)} />
+                      </>
+                    }
+                  />
+                );
+              })}
+          </ListCard>
+        )}
+      </SheetPanel>
     </PageShell>
   );
 }

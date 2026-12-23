@@ -12,7 +12,6 @@ import { PageSection } from "../components/PageSection";
 import { InlinePopup } from "../components/InlinePopup";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { QrScanButton } from "../components/QrScanButton";
-import { SectionHeading } from "../components/SectionHeading";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
 import { DRIVMIDDEL_OPTIONS, formatVehicleIdentLabel } from "../lib/bookings";
@@ -587,7 +586,7 @@ export function VehicleCreatePage() {
           <PageHeader title="Opret køretøj" />
 
           <PageSection className="gap-4 overflow-y-auto">
-            <SectionHeading>Opret køretøj</SectionHeading>
+            {/* No section heading: it only repeated the page title in the top bar (user request 2026-12-23). */}
 
             <div className="rounded-2xl border border-brand-100">
               <div className="divide-y divide-brand-100 rounded-2xl bg-white">

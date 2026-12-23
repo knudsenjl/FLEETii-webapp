@@ -5,14 +5,12 @@ import { isAnyAdmin, isReceptionist, isSysadm as isSysadmRole } from "../lib/rol
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { Button } from "../components/Button";
-import { FieldList } from "../components/FieldList";
-import { RequiredMark } from "../components/RequiredMark";
-import { FieldRow } from "../components/FieldRow";
 import { TimeSelect } from "../components/TimeSelect";
 import { InlinePopup } from "../components/InlinePopup";
-import { PageSection } from "../components/PageSection";
-import { PageSectionBody } from "../components/PageSectionBody";
-import { SectionHeading } from "../components/SectionHeading";
+import { BriefcaseIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon } from "../components/LineIcons";
+import { SheetPanel } from "../components/SheetPanel";
+import { StackedField, TileCard } from "../components/TileCard";
+import { PHONE_INPUT_CLASS } from "../lib/formStyles";
 import { supabase } from "../lib/supabase";
 import type { EditingBooking } from "../lib/bookings";
 import {
@@ -34,7 +32,6 @@ import {
 import { DROP_IN_DEFAULT_ANVENDELSE, dropInLabel, readDropInGuest } from "../lib/dropIn";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useTimedFlag } from "../hooks/useTimedFlag";
-import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /**
  * Every field this page's form needs to fully restore itself — stashed into
@@ -139,10 +136,13 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * decision 2026-09-26; the receptionist can still switch it off), Slut
  * can't be switched off (a drop-in must end — the guest's link window is
  * derived from it), and the guest rides along to AvailablePage/ConfirmPage.
+ *
+ * Layout (2026-12-23): the Reservationsdetaljer look without a map —
+ * SheetPanel with a "Reservation" card (Kunde/afdeling, Bruger, Anvendelse as one
+ * field that becomes a text box on "Andet") and a "Tidspunkt" card (Start/Slut
+ * with "Nu"/"Uden slut" chips), the main button pinned at the bottom.
  */
 export function ReservationPage() {
-  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
-  const wide = useWideLayoutActive();
   const { session, profile, afdelingId, afdeling, costumerName } = useAuth();
   /** Whether afdelingId's department shows the Bruger-ID value (vs. plain E-mail) below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/BookingDetailsPage.tsx: the label is always "Bruger", only the value source swaps — this is the actual required field for picking who a booking is for, not an optional extra. */
   const { useUserIdent } = useIdentSettings(afdelingId);
@@ -177,6 +177,8 @@ export function ReservationPage() {
   const [bruger, setBruger] = useState(formSnapshot?.bruger ?? editing?.userId ?? (isAdmin ? "" : session?.user.id ?? ""));
   const [anvendelseOption, setAnvendelseOption] = useState(formSnapshot?.anvendelseOption ?? "");
   const [anvendelseCustom, setAnvendelseCustom] = useState(formSnapshot?.anvendelseCustom ?? "");
+  /** Set when the user picks "Andet": the Anvendelse text box then takes focus as it appears (not when it appears from a prefill). */
+  const focusAnvendelseText = useRef(false);
   /** The actual "anvendelse" value used downstream — the selected option, or (when ANDET_VALUE is picked) the user's own free-text reason. */
   const anvendelse = anvendelseOption === ANDET_VALUE ? anvendelseCustom : anvendelseOption;
   const [anvendelseOptions, setAnvendelseOptions] = useState<string[]>([]);
@@ -623,247 +625,207 @@ export function ReservationPage() {
     return <Navigate to="/drop-in" replace />;
   }
 
+  /** Whether the footer's main button is usable: a Bruger (or the drop-in guest), an Anvendelse, and for a sysadm a Kunde/afdeling. */
+  const canContinue = (Boolean(bruger) || dropInBrugerLabel !== null) && Boolean(anvendelse.trim()) && (!isSysadm || Boolean(selectedDepartmentId));
+
   return (
     <PageShell>
       <PageHeader title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"} />
 
-          <PageSection>
-            <PageSectionBody>
-              <SectionHeading>
-                {editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"}
-              </SectionHeading>
+      {/* Reservationsdetaljer look without the map (user request 2026-12-23): SheetPanel = the white panel with the main button pinned at the bottom. Two cards: who and why (Reservation), and when (Tidspunkt). */}
+      <SheetPanel
+        footer={
+          editing ? (
+            <div className="grid grid-cols-2 gap-[10px]">
+              <Button pill type="button" onClick={handleCancelEdit}>
+                Fortryd
+              </Button>
+              <Button pill variant="primary" type="button" onClick={handleFindAvailable} disabled={!canContinue}>
+                Bekræft/skift køretøj
+              </Button>
+            </div>
+          ) : (
+            <Button pill variant="primary" type="button" onClick={handleFindAvailable} disabled={!canContinue} className="w-full">
+              Find ledigt køretøj
+            </Button>
+          )
+        }
+      >
+        <TileCard title="Reservation" note="Alle felter skal udfyldes" icon={<BriefcaseIcon />}>
+          {isSysadm && (
+            // sysadm-only: a sysadm has no department of their own, so this booking's department must be picked before AvailablePage can show a scoped vehicle list.
+            <StackedField label="Kunde/afdeling">
+              <select
+                value={selectedDepartmentId}
+                onChange={(e) => {
+                  // Clears the Bruger pick too: the previously selected user may not belong to the newly chosen department (departmentUsers is scoped to it).
+                  setSelectedDepartmentId(e.target.value);
+                  setBruger("");
+                }}
+                className={PHONE_INPUT_CLASS}
+              >
+                <option value="">Vælg kunde/afdeling</option>
+                {departmentOptions.map((department) => (
+                  <option key={department.department_id} value={department.department_id}>
+                    {department.costumerName ? `${department.costumerName} / ${department.name}` : department.name}
+                  </option>
+                ))}
+              </select>
+            </StackedField>
+          )}
+          <StackedField label="Bruger">
+            {dropInBrugerLabel !== null ? (
+              <input type="text" value={dropInBrugerLabel} disabled readOnly className={PHONE_INPUT_CLASS} />
+            ) : isAdmin ? (
+              <select value={bruger} onChange={(e) => setBruger(e.target.value)} disabled={isSysadm && !selectedDepartmentId} className={PHONE_INPUT_CLASS}>
+                <option value="">{isSysadm && !selectedDepartmentId ? "Vælg kunde/afdeling først" : "Vælg bruger"}</option>
+                {departmentUsers.map((u) => (
+                  <option key={u.user_id} value={u.user_id}>
+                    {useUserIdent ? u.user_ident || u.email : u.email}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={(useUserIdent && profile?.user_ident) || profile?.email || session?.user.email || ""}
+                disabled
+                readOnly
+                className={PHONE_INPUT_CLASS}
+              />
+            )}
+          </StackedField>
+          {/* Anvendelse: ONE field (user request 2026-12-23; it used to add a second "Angiv årsag" field). The dropdown of the department's options; picking "Andet" turns this same field into a text box for the user's own wording (focused straight away), and the ">" button at the text box's right end goes back to the dropdown. The stored value is unchanged: the option, or the typed text. */}
+          <StackedField label="Anvendelse">
+            {anvendelseOption === ANDET_VALUE ? (
+              // pr-11 keeps typed text clear of the ">" button.
+              <div className="relative">
+                <input
+                  ref={(el) => {
+                    if (el && focusAnvendelseText.current) {
+                      el.focus();
+                      focusAnvendelseText.current = false;
+                    }
+                  }}
+                  type="text"
+                  required
+                  aria-required="true"
+                  placeholder="Skriv anvendelse"
+                  value={anvendelseCustom}
+                  onChange={(e) => setAnvendelseCustom(e.target.value)}
+                  className={`${PHONE_INPUT_CLASS} pr-11`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setAnvendelseOption("")}
+                  aria-label="Vælg anvendelse fra listen"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-brand-500"
+                >
+                  <ChevronRightIcon className="h-5 w-5" />
+                </button>
+              </div>
+            ) : (
+              // appearance-none hides the browser's own arrow; our "v" sits in the same 44 px slot as the ">" button above, so the two modes line up.
+              <div className="relative">
+                <select
+                  required
+                  aria-required="true"
+                  value={anvendelseOption}
+                  onChange={(e) => {
+                    if (e.target.value === ANDET_VALUE) focusAnvendelseText.current = true;
+                    setAnvendelseOption(e.target.value);
+                  }}
+                  className={`${PHONE_INPUT_CLASS} appearance-none pr-11`}
+                >
+                  <option value="">Vælg anvendelse</option>
+                  {anvendelseOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+                <span className="pointer-events-none absolute inset-y-0 right-0 flex w-11 items-center justify-center text-brand-500">
+                  <ChevronDownIcon className="h-5 w-5" />
+                </span>
+              </div>
+            )}
+          </StackedField>
+        </TileCard>
 
-              <FieldList>
-                  {isSysadm && (
-                    // sysadm-only — a sysadm has no department
-                    // of their own, so this booking's target department must
-                    // be picked explicitly before AvailablePage can even show
-                    // a scoped vehicle list.
-                    <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Kunde/afdeling <RequiredMark /></>}>
-                      <select
-                        value={selectedDepartmentId}
-                        onChange={(e) => {
-                          // Clears the Bruger pick too — the previously
-                          // selected user may not belong to the newly
-                          // chosen department at all (departmentUsers below
-                          // is scoped to it), so keeping the old value would
-                          // silently book on behalf of someone outside the
-                          // department this booking is now being made for.
-                          setSelectedDepartmentId(e.target.value);
-                          setBruger("");
-                        }}
-                        className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                      >
-                        <option value="">Vælg kunde/afdeling</option>
-                        {departmentOptions.map((department) => (
-                          <option key={department.department_id} value={department.department_id}>
-                            {department.costumerName ? `${department.costumerName} / ${department.name}` : department.name}
-                          </option>
-                        ))}
-                      </select>
-                    </FieldRow>
-                  )}
-                  <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Bruger {isAdmin && <RequiredMark />}</>}>
-                    {dropInBrugerLabel !== null ? (
-                      <input
-                        type="text"
-                        value={dropInBrugerLabel}
-                        disabled
-                        readOnly
-                        className="rounded-lg border border-brand-200 bg-brand-100 px-3 py-2 text-sm text-brand-800 outline-none"
-                      />
-                    ) : isAdmin ? (
-                      <select
-                        value={bruger}
-                        onChange={(e) => setBruger(e.target.value)}
-                        disabled={isSysadm && !selectedDepartmentId}
-                        className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed disabled:bg-brand-100"
-                      >
-                        <option value="">{isSysadm && !selectedDepartmentId ? "Vælg kunde/afdeling først" : "Vælg bruger"}</option>
-                        {departmentUsers.map((u) => (
-                          <option key={u.user_id} value={u.user_id}>
-                            {useUserIdent ? u.user_ident || u.email : u.email}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={(useUserIdent && profile?.user_ident) || profile?.email || session?.user.email || ""}
-                        disabled
-                        readOnly
-                        className="rounded-lg border border-brand-200 bg-brand-100 px-3 py-2 text-sm text-brand-800 outline-none"
-                      />
-                    )}
-                  </FieldRow>
-                  {/* Anvendelse + (conditionally) Angiv årsag are wrapped
-                      together in one div so they count as a SINGLE child of
-                      the parent's divide-y — that border only ever lands
-                      between direct children, so nesting both rows one level
-                      deeper guarantees no line can appear between them,
-                      rather than relying on a border-t-0 override to beat it
-                      on specificity. */}
-                  <div>
-                    <FieldRow className={`grid grid-cols-2 gap-3 p-3 ${wide ? "sm:p-4" : ""}`} label={<>Anvendelse <RequiredMark /></>}>
-                      {/* text-[16px], not text-sm — every role (incl. plain "user" on a phone) reaches this field, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's own inputs (see its comment) — unlike the sysadm-only Kunde/afdeling and admin-only Bruger <select>s above, which stay text-sm since a Bruger never focuses those. */}
-                      <select
-                        required
-                        aria-required="true"
-                        value={anvendelseOption}
-                        onChange={(e) => setAnvendelseOption(e.target.value)}
-                        className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-[16px] text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                      >
-                        <option value="">Vælg anvendelse</option>
-                        {anvendelseOptions.map((option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-                    </FieldRow>
-                    {anvendelseOption === ANDET_VALUE && (
-                      <FieldRow
-                        className={`grid grid-cols-2 gap-3 px-3 pb-3 ${wide ? "sm:px-4 sm:pb-4" : ""}`}
-                        labelClassName="flex items-center justify-end text-sm font-medium text-brand-700"
-                        label={<>Angiv årsag <RequiredMark /></>}
-                      >
-                        {/* text-[16px] — same iOS-zoom reasoning as the Anvendelse <select> above. */}
-                        <input
-                          type="text"
-                          required
-                          aria-required="true"
-                          value={anvendelseCustom}
-                          onChange={(e) => setAnvendelseCustom(e.target.value)}
-                          className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-[16px] text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                        />
-                      </FieldRow>
-                    )}
-                  </div>
-                  <div className={`relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 ${wide ? "sm:p-4" : ""}`}>
-                    <label className="flex items-center text-sm font-medium text-brand-700">
-                      Start
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleNowToggle(!startIsNow)}
-                      aria-pressed={startIsNow}
-                      aria-label="Nu"
-                      className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-                        startIsNow
-                          ? "border-brand-600 bg-brand-100 text-brand-700"
-                          : "border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-100"
-                      }`}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                        <circle cx="12" cy="12" r="10" />
-                        <polyline points="12 6 12 12 16 14" />
-                      </svg>
-                    </button>
-                    {/* text-[16px] — same iOS-zoom reasoning as the Anvendelse fields above. */}
-                    <input
-                      type="date"
-                      value={startDate}
-                      disabled={startIsNow}
-                      onChange={(e) => applyStartDateTime(e.target.value, startTime, true)}
-                      className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-[16px] text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                    <TimeSelect
-                      value={startTime}
-                      options={timeOptions}
-                      onChange={(t) => applyStartDateTime(startDate, t, false)}
-                      disabled={startIsNow}
-                    />
-                    <InlinePopup visible={warningKey === "start"} message="Start kan ikke være før nu" variant="warning" />
-                  </div>
-                  <div className={`relative grid grid-cols-[4rem_3.5rem_1fr_1fr] items-center gap-0.5 p-3 ${wide ? "sm:p-4" : ""}`}>
-                    <label className="flex items-center text-sm font-medium text-brand-700">
-                      Slut
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleEndIgnoreToggle}
-                      aria-pressed={endIgnored}
-                      aria-label="Ignorer slut"
-                      className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-                        endIgnored
-                          ? "border-brand-600 bg-brand-100 text-brand-700"
-                          : "border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-100"
-                      }`}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                        <circle cx="12" cy="12" r="10" />
-                        <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-                      </svg>
-                    </button>
-                    {endIgnored ? (
-                      <div className="col-span-2 rounded-lg border border-brand-200 bg-brand-100 px-3 py-2 text-sm italic text-brand-600">
-                        Ingen slutdato
-                      </div>
-                    ) : (
-                      <>
-                        <input
-                          type="date"
-                          value={endDate}
-                          onChange={(e) => applyEndDateTime(e.target.value, endTime)}
-                          className="rounded-lg border border-brand-200 bg-brand-50/60 px-3 py-2 text-[16px] text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                        />
-                        <TimeSelect
-                          value={endTime}
-                          options={timeOptions.filter((t) => startDate !== endDate || t > startTime)}
-                          onChange={(t) => applyEndDateTime(endDate, t)}
-                        />
-                      </>
-                    )}
-                    <InlinePopup visible={warningKey === "end"} message="Slut kan ikke være før Start" variant="warning" />
-                    <InlinePopup
-                      visible={warningKey === "endRequired"}
-                      message="En drop-in reservation skal have en sluttid"
-                      variant="warning"
-                    />
-                    <InlinePopup
-                      visible={warningKey === "endBlocked"}
-                      message="Du har ikke tilladelse til reservationer uden sluttid"
-                      variant="warning"
-                    />
-                  </div>
-              </FieldList>
-
-              <p className="text-right text-xs text-brand-500">
-                <span className="text-red-600">*</span> Feltet skal udfyldes
-              </p>
-
-              {error && <p className="text-sm text-red-600">{error}</p>}
-
-              {editing ? (
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={handleFindAvailable}
-                    disabled={(!bruger && dropInBrugerLabel === null) || !anvendelse.trim() || (isSysadm && !selectedDepartmentId)}
-                    className="w-full"
-                  >
-                    Bekræft/skift køretøj
-                  </Button>
-                  <Button variant="secondary" type="button" onClick={handleCancelEdit} className="w-full">
-                    Fortryd
-                  </Button>
-                </div>
-              ) : (
-                <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={handleFindAvailable}
-                    disabled={(!bruger && dropInBrugerLabel === null) || !anvendelse.trim() || (isSysadm && !selectedDepartmentId)}
-                    className="w-full"
-                  >
-                    Find ledigt køretøj
-                  </Button>
-                </div>
+        <TileCard title="Tidspunkt" icon={<ClockIcon />}>
+          {/* Start: "Nu" chip (start right now; date/time then locked) in the label row, then date + time. */}
+          <div className="relative flex flex-col gap-1">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <span className="text-xs text-brand-500">Start</span>
+              <ToggleChip pressed={startIsNow} onClick={() => handleNowToggle(!startIsNow)}>
+                Nu
+              </ToggleChip>
+            </div>
+            <div className="grid grid-cols-[1fr_7rem] gap-2">
+              <input
+                type="date"
+                aria-label="Startdato"
+                value={startDate}
+                disabled={startIsNow}
+                onChange={(e) => applyStartDateTime(e.target.value, startTime, true)}
+                className={PHONE_INPUT_CLASS}
+              />
+              <TimeSelect value={startTime} options={timeOptions} onChange={(t) => applyStartDateTime(startDate, t, false)} disabled={startIsNow} />
+            </div>
+            <InlinePopup visible={warningKey === "start"} message="Start kan ikke være før nu" variant="warning" />
+          </div>
+          {/* Slut: "Uden slut" chip (an open-ended booking) in the label row, then date + time, or "Ingen slutdato". */}
+          <div className="relative flex flex-col gap-1">
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <span className="text-xs text-brand-500">Slut</span>
+              {/* No "Uden slut" for a drop-in (user request 2026-12-23): a drop-in must always end, since the guest's link window is derived from it. */}
+              {!dropInGuest && (
+                <ToggleChip pressed={endIgnored} onClick={handleEndIgnoreToggle}>
+                  Uden slut
+                </ToggleChip>
               )}
-            </PageSectionBody>
-          </PageSection>
+            </div>
+            {endIgnored ? (
+              <div className="flex min-h-11 items-center rounded-[10px] border border-brand-200 bg-brand-100 px-3 text-sm text-brand-600 italic">Ingen slutdato</div>
+            ) : (
+              <div className="grid grid-cols-[1fr_7rem] gap-2">
+                <input type="date" aria-label="Slutdato" value={endDate} onChange={(e) => applyEndDateTime(e.target.value, endTime)} className={PHONE_INPUT_CLASS} />
+                <TimeSelect
+                  value={endTime}
+                  options={timeOptions.filter((t) => startDate !== endDate || t > startTime)}
+                  onChange={(t) => applyEndDateTime(endDate, t)}
+                />
+              </div>
+            )}
+            <InlinePopup visible={warningKey === "end"} message="Slut kan ikke være før Start" variant="warning" />
+            <InlinePopup visible={warningKey === "endRequired"} message="En drop-in reservation skal have en sluttid" variant="warning" />
+            <InlinePopup visible={warningKey === "endBlocked"} message="Du har ikke tilladelse til reservationer uden sluttid" variant="warning" />
+          </div>
+        </TileCard>
+
+        {error && <p className="text-sm text-red-700">{error}</p>}
+      </SheetPanel>
     </PageShell>
+  );
+}
+
+/**
+ * A small on/off chip in a field's label row ("Nu", "Uden slut"): grey
+ * outline when off, filled brand-600 when on. 28 px tall, with a 44 px tap
+ * area (tap-target-44, UI rules). Replaces the unlabelled clock/crossed-circle
+ * icon buttons (2026-12-23), so the choice is readable without guessing.
+ */
+function ToggleChip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`tap-target-44 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+        pressed ? "border-brand-600 bg-brand-600 text-white" : "border-brand-200 bg-white text-brand-700 hover:bg-brand-50"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

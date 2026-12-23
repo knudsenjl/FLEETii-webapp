@@ -1,7 +1,7 @@
 // The FLEETii wordmark image, optionally clickable to jump to the user's
 // role-appropriate home page. Used standalone on the loading/login screens
-// (plain image). The markup itself lives in FleetiiLogoView.tsx (props-only,
-// shipped in the design system library); this wrapper adds the router/auth
+// (plain image). The markup itself lives in FleetiiLogoView.tsx (props-only);
+// this wrapper adds the router/auth
 // wiring for linkToHome.
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";

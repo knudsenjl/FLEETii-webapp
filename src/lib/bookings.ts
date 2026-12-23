@@ -245,18 +245,33 @@ export type BookingPeriod = { startDate: string; start: string; endDate: string 
  * "dd/mm" dates instead of the full "dd.mm.yyyy" — pair that with the
  * default (full) call as a hover tooltip, rather than showing only the
  * short form. An open-ended booking (null endDate/end) renders as
- * "Fra {start}", matching formatFreePeriod's existing vocabulary for the
- * same "known start, unbounded end" shape of fact.
+ * "Start {start}" (was "Fra {start}" until 2026-12-23, user request; the
+ * free-period "Fra …" in formatFreePeriod is a different fact and keeps it).
  */
 export function formatBookingPeriod(period: BookingPeriod, short = false): string {
   const startDate = short ? shortDanishDate(period.startDate) : period.startDate;
   if (period.endDate === null || period.end === null) {
-    return `Fra ${startDate} ${period.start}`;
+    return `Start ${startDate} ${period.start}`;
   }
   const endDate = short ? shortDanishDate(period.endDate) : period.endDate;
   return period.startDate === period.endDate
     ? `${startDate} ${period.start} - ${period.end}`
     : `${startDate} ${period.start} - ${endDate} ${period.end}`;
+}
+
+/**
+ * The same period as formatBookingPeriod(period, true), split over two short
+ * lines for the right side of a phone list row (ListCard, 2026-12-23):
+ * ["09/07 08:00", "- 14:00"] on one day, ["09/07 22:45", "- 10/07 03:00"]
+ * across days, ["Start", "09/07 08:00"] when open-ended: "Start" then sits
+ * on the row's first line, beside the vehicle (user request 2026-12-23).
+ */
+export function bookingPeriodLines(period: BookingPeriod): [string, string] {
+  const startDate = shortDanishDate(period.startDate);
+  if (period.endDate === null || period.end === null) return ["Start", `${startDate} ${period.start}`];
+  return period.startDate === period.endDate
+    ? [`${startDate} ${period.start}`, `- ${period.end}`]
+    : [`${startDate} ${period.start}`, `- ${shortDanishDate(period.endDate)} ${period.end}`];
 }
 
 // "Now", time arithmetic and every Danish-time conversion live in ./time.ts

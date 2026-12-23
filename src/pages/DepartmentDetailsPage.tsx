@@ -4,24 +4,47 @@ import { useAuth } from "../contexts/AuthContext";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
-import { DashboardTile } from "../components/DashboardTile";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard, StackedField } from "../components/TileCard";
 import { Button } from "../components/Button";
-import { ButtonRow } from "../components/ButtonRow";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
-import { FieldList } from "../components/FieldList";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Modal } from "../components/Modal";
 import { CountBadge } from "../components/CountBadge";
 import { InlinePopup } from "../components/InlinePopup";
-import { TableMessageRow } from "../components/TableMessageRow";
-import { SectionHeading } from "../components/SectionHeading";
+import { BriefcaseIcon } from "../components/LineIcons";
+import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
+import { LeafletMap } from "../components/LeafletMap";
+import { DepartmentSettingsPanel } from "./SettingsAdminPage";
+import { MapOverlayMessage } from "../components/MapOverlayMessage";
+import { use2hireGPS, use2hireVehicle } from "../contexts/VehicleContext";
+import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
+import { formatVehicleIdentLabel, toDisplayVehicle } from "../lib/bookings";
+import { BlockedBadge } from "../components/BlockedBadge";
+import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
+import { getVehicleHealthIssues } from "../lib/vehicleHealth";
+import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
 import { useScopeSwitchGroup } from "../hooks/useScopeSwitchGroup";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
 import { supabase } from "../lib/supabase";
+import { pageTitle } from "../lib/pageTitle";
 
 /** A row from the `departments` table, scoped to this costumer. */
 type Department = { department_id: string; name: string | null; address: string | null };
+
+/** One row of the department card's "Brugere" list (user_profiles). */
+type DepartmentUser = {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  user_ident: string | null;
+  role: string;
+  deleted_at: string | null;
+};
+
+/** Map center when the department has no vehicle with a GPS position: all of Denmark (same as /fleet-map). */
+const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
 
 /** sessionStorage key prefix for the last-selected department, one entry per costumer (see the selection-persistence effect below). */
 const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
@@ -85,6 +108,11 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  * whole-costumer approximation) — so the quick-jump only ever offers
  * vehicles/users that actually belong to the row currently selected above,
  * not the whole costumer regardless of it.
+ *
+ * 2026-12-23 redesign (Reservationsdetaljer look): SheetPanel with an
+ * Afdelinger ListCard ("+" = Opret afdeling modal, sysadm) and a TileCard for
+ * the selected department (Kort · Køretøjer · Brugere · Indstillinger); the
+ * sysadm's "Slet afdeling" sits in the sheet's footer behind a ConfirmDialog.
  */
 export function DepartmentDetailsPage() {
   const navigate = useNavigate();
@@ -128,8 +156,10 @@ export function DepartmentDetailsPage() {
   });
   const [isAddingDepartment, setIsAddingDepartment] = useState(false);
   const [newDepartmentName, setNewDepartmentName] = useState("");
+  /** Adresse typed in the Opret afdeling modal (optional). */
+  const [newDepartmentAddress, setNewDepartmentAddress] = useState("");
   const [departmentError, setDepartmentError] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<"create-department" | "delete-department" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"delete-department" | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** Row counts for the KØRETØJER/BRUGERE quick-nav below — see CostumerDetailsPage.tsx's own version of the same badge. Scoped to the selected department (matching those buttons' own department_id-filtered navigation below), not the whole costumer — re-fetched whenever selectedDepartmentId changes. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
@@ -146,6 +176,76 @@ export function DepartmentDetailsPage() {
   );
 
   const canSubmitDepartment = newDepartmentName.trim().length > 0;
+
+  /**
+   * The map at the top of the page (user request 2026-12-23, replacing the
+   * department card's "Kort" button): the selected department's vehicles
+   * that have a GPS position, from the same live VehicleContext data as
+   * /fleet-map. Sorted by vehicleId so the "primary" marker stays stable.
+   */
+  const gpsPositions = use2hireGPS();
+  const twoHireVehicles = use2hireVehicle();
+  const departmentVehicleIds = new Set(
+    twoHireVehicles.filter((v) => selectedDepartmentId && v.departmentIds.includes(selectedDepartmentId)).map((v) => v.vehicleId),
+  );
+  const mapPositions = gpsPositions.filter((g) => departmentVehicleIds.has(g.vehicleId)).sort((a, b) => a.vehicleId.localeCompare(b.vehicleId));
+  const activeVehicleIds = new Set(twoHireVehicles.filter((v) => v.tripDetected === "TRUE").map((v) => v.vehicleId));
+  /**
+   * What the top area shows: the map, or — after a tap on "Køretøjer",
+   * "Brugere" or "Indstillinger" — the department's vehicle list, user list
+   * or settings (DepartmentSettingsPanel, as on /department-settings) in its
+   * place. Leaving Indstillinger without Opdater drops unsaved changes (user
+   * request 2026-12-23). A second tap on the same button brings the map
+   * back. Not remembered between visits.
+   */
+  const [topView, setTopView] = useState<"map" | "vehicles" | "users" | "settings">("map");
+  /** The element (between the settings and the department card) that DepartmentSettingsPanel portals its Fortryd · Opdater pair into while "Indstillinger" is open. */
+  const [settingsFooterElement, setSettingsFooterElement] = useState<HTMLDivElement | null>(null);
+  const showVehicleList = topView === "vehicles";
+  /** The department's users for the "Brugere" list (home department = this one, sysadm excluded, as on /department). Fetched when the list is opened, and again on a department change while it is open. */
+  const [departmentUsers, setDepartmentUsers] = useState<DepartmentUser[] | null>(null);
+  const [departmentUsersError, setDepartmentUsersError] = useState<string | null>(null);
+  useEffect(() => {
+    if (topView !== "users" || !selectedDepartmentId) return;
+    let cancelled = false;
+    setDepartmentUsers(null);
+    setDepartmentUsersError(null);
+    void supabase
+      .from("user_profiles")
+      .select("user_id, full_name, email, user_ident, role, deleted_at")
+      .eq("department_id", selectedDepartmentId)
+      .neq("role", "sysadm")
+      .order("full_name", { ascending: true })
+      .returns<DepartmentUser[]>()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) setDepartmentUsersError(error.message);
+        else setDepartmentUsers(data ?? []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [topView, selectedDepartmentId]);
+  /** The selected department's vehicles for the list, in the /fleet-table phone layout (Køretøj, model, Blokeret + status icons), sorted by Køretøj. */
+  const departmentVehicles = twoHireVehicles
+    .filter((v) => departmentVehicleIds.has(v.vehicleId))
+    .map(toDisplayVehicle)
+    .sort((a, b) => a.plate.localeCompare(b.plate, "da"));
+  /** Each listed vehicle's "!" health issues (lib/vehicleHealth.ts), as on /fleet-table. Only while the list shows, so the stale-signal refresh doesn't run for a hidden list. */
+  const healthEntries = showVehicleList
+    ? departmentVehicles.map((vehicle) => ({
+        vehicleId: vehicle.vehicleId,
+        issues: getVehicleHealthIssues(vehicle, gpsPositions.find((g) => g.vehicleId === vehicle.vehicleId)?.updatedAtIso ?? null),
+      }))
+    : [];
+  useStaleSignalRefresh(healthEntries);
+  /** Køretøj-ID/nummerplade and blocked state for every vehicle in the department (map labels and the list's Blokeret badge). */
+  const identByVehicleId = useVehicleIdentLookup(Array.from(departmentVehicleIds));
+  /** A marker's always-visible label: Køretøj-ID / nummerplade as the department shows it, plus " (Blokeret)". */
+  const vehicleLabel = (vehicleId: string): string =>
+    formatVehicleIdentLabel(identByVehicleId[vehicleId]?.vehicleIdent, identByVehicleId[vehicleId]?.numberPlate, useVehicleIdent) +
+    (identByVehicleId[vehicleId]?.blocked ? " (Blokeret)" : "");
+  const [primaryPosition, ...otherPositions] = mapPositions;
 
   /** Flådestyring/KØRETØJER/BRUGERE below target selectedDepartmentId (guaranteed non-null whenever these render — see the auto-select-first effect above), which can legitimately differ from the header's own live afdelingId while just browsing rows here — so each button switches the header to match before navigating, since the destination pages (FleetManagementPage/VehiclesPage/DepartmentPage) now read scope purely from context. One shared useScopeSwitchGroup rather than 3 independent useScopeSwitch instances — see its own doc comment: each button still shows its OWN "Vent…"/error, but a second click while the first is still resolving is ignored rather than racing two switchDepartment calls against each other. */
   const scopeSwitch = useScopeSwitchGroup();
@@ -316,7 +416,7 @@ export function DepartmentDetailsPage() {
     setIsSubmitting(true);
     setDepartmentError(null);
 
-    const { error } = await supabase.from("departments").insert({ name: newDepartmentName.trim(), costumer_id: costumerId });
+    const { error } = await supabase.from("departments").insert({ name: newDepartmentName.trim(), address: newDepartmentAddress.trim() || null, costumer_id: costumerId });
 
     if (error) {
       setDepartmentError(error.message);
@@ -328,6 +428,7 @@ export function DepartmentDetailsPage() {
     setPendingAction(null);
     setIsAddingDepartment(false);
     setNewDepartmentName("");
+    setNewDepartmentAddress("");
     await loadDepartments(costumerId);
   };
 
@@ -367,226 +468,260 @@ export function DepartmentDetailsPage() {
 
   const selectedDepartment = departments.find((department) => department.department_id === selectedDepartmentId) ?? null;
 
-  const handleConfirm = async () => {
-    if (pendingAction === "create-department") {
-      await handleCreateDepartment();
-      return;
-    }
-    if (pendingAction === "delete-department") {
-      await handleDeleteDepartment();
-    }
-  };
+
+
+  /** A map marker tap: switch the header to the selected department, then open the vehicle (same switch-then-navigate as the buttons). */
+  const openVehicle = (vehicleId: string) => void scopeSwitch.switchAndNavigate("map", selectedDepartmentId, costumerId, `/vehicle-details/${vehicleId}`);
+  /** A tap on a user in the Brugere list: switch the header to the selected department, then open the user. */
+  const openUser = (userId: string) => void scopeSwitch.switchAndNavigate("map", selectedDepartmentId, costumerId, `/user-details/${userId}`);
 
   return (
     <>
       <PageShell>
-          <PageHeader
-            title="Afdelingsadministration"
-            hideAfdelingAlle
-            koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
-            brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}
-            onSwitcherOpenChange={(open) => {
-              if (open) setQuickJumpEnabled(true);
-            }}
-          />
+        <PageHeader
+          title={pageTitle("Afdelingsadministration", costumerName)}
+          hideAfdelingAlle
+          koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
+          brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}
+          onSwitcherOpenChange={(open) => {
+            if (open) setQuickJumpEnabled(true);
+          }}
+        />
 
-          {/* Two stacked panes in one scrolling column (same layout as AdminFrontpage.tsx): the department table (+ sysadm's Opret/Slet afdeling) first, then the selected department's own action buttons — the panes' own gap replaces the <hr> dividers that used to separate these inside a single card. */}
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-          <PageSection grow={false} className="gap-4">
-            <SectionHeading>Afdelinger hos {costumerName ?? "—"}</SectionHeading>
-
-            <div className="flex max-h-[50vh] flex-col overflow-auto rounded-none border border-brand-100">
-              <table className="w-full border-collapse text-sm">
-                <thead className="sticky top-0 z-10 bg-brand-50 text-xs font-semibold uppercase tracking-wide text-brand-700">
-                  <tr>
-                    <th className="whitespace-nowrap border-b border-brand-200 px-2 py-1 text-left">Afdeling</th>
-                    <th className="whitespace-nowrap border-b border-brand-200 px-2 py-1 text-left">Adresse</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-brand-100 bg-white">
-                  {departmentsLoading && (
-                    <TableMessageRow colSpan={2}>Indlæser…</TableMessageRow>
-                  )}
-                  {!departmentsLoading && departmentsError && (
-                    <TableMessageRow colSpan={2} variant="error">{departmentsError}</TableMessageRow>
-                  )}
-                  {!departmentsLoading && !departmentsError && departments.length === 0 && (
-                    <TableMessageRow colSpan={2}>Ingen afdelinger fundet.</TableMessageRow>
-                  )}
-                  {!departmentsLoading &&
-                    !departmentsError &&
-                    departments.map((department) => {
-                      const isSelected = selectedDepartmentId === department.department_id;
-                      return (
-                        <tr
-                          key={department.department_id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSelectedDepartmentId(department.department_id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setSelectedDepartmentId(department.department_id);
-                            }
-                          }}
-                          className={`cursor-pointer transition ${isSelected ? "bg-accent-50" : "hover:bg-brand-50"}`}
-                        >
-                          <td className="px-2 py-1">
-                            <span className="text-sm font-medium text-brand-800">{department.name ?? "—"}</span>
-                          </td>
-                          <td className="px-2 py-1">
-                            <span className="text-sm text-brand-800">{department.address ?? "—"}</span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
+        {/*
+          Redesign 2026-12-23 (user gave free hands): one white sheet with two
+          cards — the Afdelinger list (tap = select) and a card for the selected
+          department with everything you can do with it. Kept on one page
+          rather than split into list + detail pages: the department card is
+          small, and a split would add a tap and a back-navigation to every
+          visit. Sysadm-only: "+" on the list opens Opret afdeling, and the
+          footer holds "Slet afdeling" (ConfirmDialog, UI rules).
+        */}
+        <SheetPanel
+          footer={
+            isSysadm && departments.length > 0 ? (
+              <Button
+                pill
+                variant="danger"
+                type="button"
+                onClick={() => {
+                  setDepartmentError(null);
+                  setPendingAction("delete-department");
+                }}
+                disabled={!selectedDepartmentId}
+                className="w-full"
+              >
+                Slet afdeling
+              </Button>
+            ) : undefined
+          }
+        >
+          {/* The selected department's vehicles on a map, at the top (user request 2026-12-23); it fills all the height the cards below leave free (flex-1), at least 224 px. Fits all markers when it opens (key remounts it per department); a marker tap opens the vehicle, switching the header's Afdeling first like the buttons below. */}
+          {selectedDepartment && showVehicleList && (
+            <div className="relative flex min-h-56 flex-1 flex-col">
+              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
+              <ListCard twoLine visibleRows="fill">
+                {departmentVehicles.length === 0 && <ListCardMessage>Ingen køretøjer i afdelingen.</ListCardMessage>}
+                {departmentVehicles.map((vehicle, index) => (
+                  <ListCardRow
+                    key={vehicle.vehicleId}
+                    label={vehicle.plate}
+                    sublabel={vehicle.vehicle || "—"}
+                    onClick={() => openVehicle(vehicle.vehicleId)}
+                    badges={
+                      <>
+                        {identByVehicleId[vehicle.vehicleId]?.blocked && <BlockedBadge />}
+                        <VehicleStatusIcons vehicle={vehicle} healthIssues={healthEntries[index]?.issues ?? []} />
+                      </>
+                    }
+                  />
+                ))}
+              </ListCard>
             </div>
+          )}
+          {selectedDepartment && topView === "users" && (
+            <div className="relative flex min-h-56 flex-1 flex-col">
+              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
+              <ListCard twoLine visibleRows="fill">
+                {departmentUsersError && <ListCardMessage error>{departmentUsersError}</ListCardMessage>}
+                {!departmentUsersError && departmentUsers === null && <ListCardMessage>Indlæser…</ListCardMessage>}
+                {departmentUsers?.length === 0 && <ListCardMessage>Ingen brugere i afdelingen.</ListCardMessage>}
+                {departmentUsers?.map((user) => (
+                  <ListCardRow
+                    key={user.user_id}
+                    label={user.full_name ?? "—"}
+                    sublabel={[(useUserIdent ? user.user_ident || user.email : user.email) ?? "—", user.role].join(" · ")}
+                    badges={user.deleted_at ? <BlockedBadge /> : undefined}
+                    onClick={() => openUser(user.user_id)}
+                  />
+                ))}
+              </ListCard>
+            </div>
+          )}
+          {/* The settings scroll inside their own box (min 224 px, otherwise all free height), so the department card with its buttons below always stays in view — without this the tall settings pushed the buttons off-screen and there was no way back to the map (user report 2026-12-23). */}
+          {selectedDepartment && topView === "settings" && costumerId && (
+            <div className="-mx-1 flex min-h-56 flex-1 basis-0 flex-col gap-[10px] overflow-y-auto px-1">
+              <DepartmentSettingsPanel
+                key={selectedDepartment.department_id}
+                departmentId={selectedDepartment.department_id}
+                actionsContainer={settingsFooterElement}
+                onSaved={() => void loadDepartments(costumerId)}
+              />
+            </div>
+          )}
+          {/* The settings' Fortryd · Opdater pair is portalled here: right under the settings and above the department card, so the department buttons stay lowest (user request 2026-12-23), not in the sheet footer. */}
+          {selectedDepartment && topView === "settings" && <div ref={setSettingsFooterElement} className="shrink-0" />}
+          {selectedDepartment && topView === "map" && (
+            <div className="relative isolate min-h-56 flex-1 overflow-hidden rounded-xl border border-brand-100">
+              <LeafletMap
+                key={selectedDepartment.department_id}
+                lat={primaryPosition?.lat ?? DENMARK_CENTER.lat}
+                lng={primaryPosition?.lng ?? DENMARK_CENTER.lng}
+                zoom={primaryPosition ? 13 : 6}
+                showMarker={Boolean(primaryPosition)}
+                markerActive={primaryPosition ? activeVehicleIds.has(primaryPosition.vehicleId) : false}
+                markerTooltip={primaryPosition ? vehicleLabel(primaryPosition.vehicleId) : undefined}
+                onMarkerClick={primaryPosition ? () => openVehicle(primaryPosition.vehicleId) : undefined}
+                extraMarkers={otherPositions.map((g) => ({
+                  id: g.vehicleId,
+                  lat: g.lat,
+                  lng: g.lng,
+                  tooltip: vehicleLabel(g.vehicleId),
+                  onClick: () => openVehicle(g.vehicleId),
+                  active: activeVehicleIds.has(g.vehicleId),
+                }))}
+                recenterFitsAllMarkers
+                cluster
+                permanentTooltips
+                showMarkerIcon={false}
+                className="absolute inset-0"
+              />
+              {!primaryPosition && <MapOverlayMessage>Ingen køretøjer med GPS-position i afdelingen</MapOverlayMessage>}
+              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
+            </div>
+          )}
 
-            {/* Create/delete stays sysadm-only — same boundary the old two-page split enforced via this page's own former sysadm-only route gate (now relaxed to requireAdmin so a regular admin can still reach the table above for their own costumer). Moved directly under the table (rather than after the KØRETØJER/BRUGERE/Flådestyring grid) at the user's request 2026-08-28, so creating/deleting departments doesn't require scrolling past the quick-nav grid first — it sits right under the table, in the same pane. */}
-            {isSysadm && (
-              <>
-                {isAddingDepartment && (
-                  <FieldList>
-                    <RequiredFieldRow label="Opret afdeling:" value={newDepartmentName} onChange={setNewDepartmentName} />
-                  </FieldList>
-                )}
+          {/* The Afdelinger list is for the sysadm only (create/delete, user request 2026-12-23). An admin arrives with one department already chosen (the /admin Afdelinger dropdown, or the header's Afdeling select) and sees just that department's card; the header's Afdeling select switches to another. */}
+          {isSysadm && (
+            <ListCard
+              title="Afdelinger"
+              twoLine
+              visibleRows={5}
+              headerAction={
+                isSysadm ? (
+                  <ListCardAddButton
+                    label="Opret afdeling"
+                    onClick={() => {
+                      setNewDepartmentName("");
+                      setNewDepartmentAddress("");
+                      setDepartmentError(null);
+                      setIsAddingDepartment(true);
+                    }}
+                  />
+                ) : undefined
+              }
+            >
+              {departmentsLoading && <ListCardMessage>Indlæser…</ListCardMessage>}
+              {!departmentsLoading && departmentsError && <ListCardMessage error>{departmentsError}</ListCardMessage>}
+              {!departmentsLoading && !departmentsError && departments.length === 0 && <ListCardMessage>Ingen afdelinger fundet.</ListCardMessage>}
+              {!departmentsLoading &&
+                !departmentsError &&
+                departments.map((department) => (
+                  <ListCardRow
+                    key={department.department_id}
+                    label={department.name ?? "—"}
+                    sublabel={department.address ?? "—"}
+                    selected={selectedDepartmentId === department.department_id}
+                    onClick={() => setSelectedDepartmentId(department.department_id)}
+                  />
+                ))}
+            </ListCard>
+          )}
+          {!isSysadm && departmentsLoading && <p className="text-sm text-brand-500">Indlæser…</p>}
+          {!isSysadm && departmentsError && <p className="text-sm text-red-700">{departmentsError}</p>}
 
-                {departmentError && <p className="text-sm text-red-600">{departmentError}</p>}
-
-                {isAddingDepartment ? (
-                  <ButtonRow>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => setPendingAction("create-department")}
-                      disabled={!canSubmitDepartment}
-                    >
-                      Opret afdeling
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => {
-                        setNewDepartmentName("");
-                        setIsAddingDepartment(false);
-                      }}
-                    >
-                      Annuller
-                    </Button>
-                  </ButtonRow>
-                ) : (
-                  <ButtonRow>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() => {
-                        setNewDepartmentName("");
-                        setDepartmentError(null);
-                        setIsAddingDepartment(true);
-                      }}
-                    >
-                      Opret afdeling
-                    </Button>
-                    <Button
-                      variant="danger"
-                      type="button"
-                      onClick={() => setPendingAction("delete-department")}
-                      disabled={!selectedDepartmentId}
-                    >
-                      Slet afdeling
-                    </Button>
-                  </ButtonRow>
-                )}
-              </>
-            )}
-
-          </PageSection>
-
-            {!departmentsLoading && !departmentsError && departments.length > 0 && (
-              <PageSection grow={false}>
-                <div className="grid grid-cols-[repeat(2,max-content)] justify-center gap-3">
-                  {/* Was a plain <h3> label above the grid — now a row inside it, same width/centering, just a slightly darker background (bg-brand-100 vs the buttons' bg-brand-50) and no hover/click affordance, since it's a status label, not an action. */}
-                  <div className="col-span-2 rounded-lg border border-brand-200 bg-brand-100 px-2 py-1.5 text-center text-sm font-semibold text-brand-700">
-                    {selectedDepartment ? (selectedDepartment.name ?? "—") : "Ingen afdeling valgt"}
-                  </div>
-                  {/* KORT OVER FLÅDEN (Flådestyring) — a col-span-2 row directly under the department label, same width as it (2026-10-01, at the user's request; was a full-width button above the grid, separated by dividers). Same switch-then-navigate pattern as KØRETØJER/BRUGERE/Indstillinger below. */}
-                  <div className="relative col-span-2">
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={scopeSwitch.isSwitching}
-                      onClick={() => void scopeSwitch.switchAndNavigate("fleet", selectedDepartmentId, costumerId, "/fleet-map")}
-                      className="w-full"
-                    >
-                      {scopeSwitch.activeKey === "fleet" && scopeSwitch.isSwitching ? "Vent…" : "KORT OVER FLÅDEN"}
-                    </Button>
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "fleet" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </div>
-                  <DashboardTile
-                    onClick={() => void scopeSwitch.switchAndNavigate("koretojer", selectedDepartmentId, costumerId, "/fleet-table")}
-                    disabled={scopeSwitch.isSwitching}
-                    label={scopeSwitch.activeKey === "koretojer" && scopeSwitch.isSwitching ? "Vent…" : "KØRETØJER"}
-                  >
-                    <CountBadge count={vehiclesCount} />
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "koretojer" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </DashboardTile>
-                  <DashboardTile
-                    onClick={() => void scopeSwitch.switchAndNavigate("brugere", selectedDepartmentId, costumerId, "/department")}
-                    disabled={scopeSwitch.isSwitching}
-                    label={scopeSwitch.activeKey === "brugere" && scopeSwitch.isSwitching ? "Vent…" : "BRUGERE"}
-                  >
-                    <CountBadge count={usersCount} />
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "brugere" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </DashboardTile>
-                  {/* Indstillinger — a col-span-2 row in this SAME grid (both roles now: 2026-09-14, opened to sysadm too, alongside App.tsx's /department-settings route relaxing to requireAdmin — see this page's own top doc comment), sized to match KØRETØJER+BRUGERE's own combined width instead of the section's full width, and grouped with them (and KORT OVER FLÅDEN above) as one visual cluster with no divider, since they all belong together once a department is selected. Same switch-then-navigate pattern as Flådestyring/KØRETØJER/BRUGERE. */}
-                  <div className="relative col-span-2">
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={scopeSwitch.isSwitching}
-                      onClick={() => void scopeSwitch.switchAndNavigate("indstillinger", selectedDepartmentId, costumerId, "/department-settings")}
-                      className="w-full"
-                    >
-                      {scopeSwitch.activeKey === "indstillinger" && scopeSwitch.isSwitching ? "Vent…" : "Indstillinger"}
-                    </Button>
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "indstillinger" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </div>
-                </div>
-              </PageSection>
-            )}
-          </div>
+          {/* The selected department's card: its name as the title (address as the note), then Køretøjer / Brugere (each swaps the map for that list; with counts) · Indstillinger (the map above replaced "Kort", 2026-12-23). Every pill switches the header's Afdeling to this department before navigating, as before. */}
+          {!departmentsLoading && !departmentsError && selectedDepartment && (
+            <TileCard title={selectedDepartment.name ?? "—"} note={selectedDepartment.address ?? undefined} icon={<BriefcaseIcon />}>
+              <div className="grid grid-cols-3 gap-[10px]">
+                {/* Køretøjer swaps the map above for the vehicle list (and back); it doesn't leave the page. Open = accent look, like the fold buttons on /new-vehicle. */}
+                <Button
+                  pill
+                  type="button"
+                  aria-pressed={showVehicleList}
+                  onClick={() => setTopView((prev) => (prev === "vehicles" ? "map" : "vehicles"))}
+                  className={`flex w-full items-center justify-center gap-1.5 ${showVehicleList ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}`}
+                >
+                  Køretøjer
+                  <CountBadge inline count={vehiclesCount} />
+                </Button>
+                {/* Brugere swaps the map for the department's user list (and back), like Køretøjer. */}
+                <Button
+                  pill
+                  type="button"
+                  aria-pressed={topView === "users"}
+                  onClick={() => setTopView((prev) => (prev === "users" ? "map" : "users"))}
+                  className={`flex w-full items-center justify-center gap-1.5 ${topView === "users" ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}`}
+                >
+                  Brugere
+                  <CountBadge inline count={usersCount} />
+                </Button>
+                {/* Indstillinger swaps the map for the department's settings (and back), like Køretøjer/Brugere; Fortryd · Opdater then sit in the footer. */}
+                <Button
+                  pill
+                  type="button"
+                  aria-pressed={topView === "settings"}
+                  onClick={() => setTopView((prev) => (prev === "settings" ? "map" : "settings"))}
+                  className={topView === "settings" ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}
+                >
+                  Indstillinger
+                </Button>
+              </div>
+            </TileCard>
+          )}
+        </SheetPanel>
       </PageShell>
 
-      {pendingAction && (
+      {/* Opret afdeling (sysadm): Navn * and Adresse, Fortryd · Opret. Not destructive, so no extra ConfirmDialog (UI rules). */}
+      {isAddingDepartment && (
+        <Modal>
+          <div className="flex flex-col gap-3">
+            <h2 className="text-base font-semibold text-brand-900">Opret afdeling</h2>
+            <StackedField label="Navn *">
+              <input
+                type="text"
+                value={newDepartmentName}
+                onChange={(e) => setNewDepartmentName(e.target.value)}
+                className={STACKED_INPUT_CLASS}
+                autoFocus
+              />
+            </StackedField>
+            <StackedField label="Adresse">
+              <input type="text" value={newDepartmentAddress} onChange={(e) => setNewDepartmentAddress(e.target.value)} className={STACKED_INPUT_CLASS} />
+            </StackedField>
+            {departmentError && <p className="text-sm text-red-700">{departmentError}</p>}
+            <div className="grid grid-cols-2 gap-[10px]">
+              <Button pill type="button" onClick={() => setIsAddingDepartment(false)} disabled={isSubmitting}>
+                Fortryd
+              </Button>
+              <Button pill variant="primary" type="button" onClick={() => void handleCreateDepartment()} disabled={!canSubmitDepartment || isSubmitting}>
+                {isSubmitting ? "Opretter…" : "Opret"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {pendingAction === "delete-department" && (
         <ConfirmDialog
-          message={
-            pendingAction === "create-department"
-              ? "Er du sikker på, at du vil oprette denne afdeling?"
-              : "Er du sikker på, at du vil slette denne afdeling?"
-          }
+          message={`Er du sikker på, at du vil slette afdelingen ${selectedDepartment?.name ?? ""}?`}
           error={departmentError}
+          cancelLabel="Fortryd"
+          confirmLabel="Slet"
           onCancel={() => setPendingAction(null)}
-          onConfirm={() => void handleConfirm()}
+          onConfirm={() => void handleDeleteDepartment()}
           isPending={isSubmitting}
-          confirmPendingLabel={pendingAction === "delete-department" ? "Sletter…" : "Vent…"}
+          confirmPendingLabel="Sletter…"
         />
       )}
     </>

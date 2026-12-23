@@ -31,14 +31,17 @@
 // Opdater/Fortryd click governs the WHOLE personal-settings section (Standard
 // varighed/interval/Login timeout AND the Anvendelser list) rather than
 // Anvendelser saving each of its own edits immediately regardless.
+//
+// Look (since 2026-12-23): a list card like ListCard.tsx (white rounded card,
+// 16 px `heading` title row, hairline-divided rows with the label and "?" on
+// the left and the control on the right; a "custom" row renders its own <li>),
+// with pill Fortryd · Opdater below. The old settings table is gone.
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CHECKBOX_CLASSNAME } from "../lib/inputStyles";
 import { FieldInfoButton } from "./FieldInfoButton";
 import { Button } from "./Button";
-import { ButtonRow } from "./ButtonRow";
-import { FieldRow } from "./FieldRow";
-import { TableMessageRow } from "./TableMessageRow";
 import { supabase } from "../lib/supabase";
 import { invalidateIdentSettingsCache } from "../hooks/useIdentSettings";
 
@@ -64,6 +67,10 @@ interface StandardSettingsProps {
   onExtraCommit?: () => Promise<{ error: string | null }>;
   /** deferSave only: called by "Fortryd" alongside its own `values` revert, to also discard whatever `extraDirty` was tracking — the other half of onExtraCommit, no network call needed on this side either (mirrors handleRevertAll's own local-only reset). */
   onExtraRevert?: () => void;
+  /** The card's title, e.g. "Indstillinger". Empty: no title row (SettingsAdminPage: the "Vis indstillinger" button above says what it is). */
+  heading?: string;
+  /** deferSave only: where to render the Fortryd · Opdater pair instead of under the card, e.g. SettingsAdminPage's pinned footer (that page can fold this card away, and the pair must stay reachable since it also saves the page's other cards). Rendered there through a portal, so it works even while this card is hidden. Null (element not mounted yet): the pair isn't shown. */
+  actionsContainer?: HTMLElement | null;
 }
 
 /** One row this component can manage — inputType "time"/"number" read/write value_text (placeholder/unit/min/max only apply to these); inputType "checkbox" reads/writes value_bool instead (placeholder/unit/min/max are irrelevant and omitted). defaultValue is shown (but not persisted) whenever a scope has no saved row yet, matching the "no row = fall back to a sensible default" pattern used elsewhere (e.g. isSettingTilladt) — "true"/"false" for a checkbox row, the real default string otherwise. A checkbox row's readOnly makes it a pure DISPLAY of the EFFECTIVE value (this scope's own row if set, else departmentId's own department_settings row, else false — see effectiveValue below) with no click handling at all — used for SettingsUserPage's Tillad_* rows (a user may no longer change their own rights; only an admin can, via UserDetailsPage/RettighederSettings, which keeps its own separate editable widget with Nulstil/ceiling-check that this simpler read-only row doesn't attempt to replicate). */
@@ -162,6 +169,8 @@ export function StandardSettings({
   extraDirty = false,
   onExtraCommit,
   onExtraRevert,
+  heading = "Indstillinger",
+  actionsContainer,
 }: StandardSettingsProps) {
   const [values, setValues] = useState<Record<string, string>>({});
   /** deferSave only: the last-known-PERSISTED value per setting, i.e. what "Fortryd" reverts `values` back to, and what "Opdater" diffs `values` against to know which rows actually need writing. Kept in sync with `values` on load and right after a successful "Opdater" — meaningless (never read) when deferSave is false, since `values` itself is always already-saved in that mode. */
@@ -380,161 +389,142 @@ export function StandardSettings({
     setPendingRevert(false);
   };
 
+  /** One row per setting ("custom" rows render their own list items). */
+  const rows = settings.map((setting) => {
+      /** Label text + optional "?" info popover, together on the left — shared by every row, "custom" included (passed to its render). */
+      const labelContent = (
+        <div className="relative flex min-w-0 items-center gap-1 text-sm text-brand-900">
+          {/* Word-wraps instead of truncating with "…" — the
+              longest label ("Tillad reservationer uden
+              sluttidspunkt") needs two lines in the 14rem column,
+              not a clipped one. min-w-0 on both this flex
+              container and the span lets it actually shrink and
+              wrap instead of overflowing (flex items don't wrap
+              by default). */}
+          <span className="min-w-0 break-words">{setting.label}</span>
+          {setting.info && (
+            <>
+              <FieldInfoButton
+                open={openInfoName === setting.name}
+                onToggle={() => setOpenInfoName((prev) => (prev === setting.name ? null : setting.name))}
+                message={setting.info}
+              />
+            </>
+          )}
+        </div>
+      );
+
+      // "custom" rows own their entire row set (label row + however
+      // many full-width rows they need below it) — see the render
+      // prop's own doc comment on StandardSetting.
+      if (setting.inputType === "custom") {
+        return <Fragment key={setting.name}>{setting.render(labelContent)}</Fragment>;
+      }
+
+      /** The row's value control: checkbox, select with unit, or text/number/time input with unit. */
+      const control = (
+        <>
+          {setting.inputType === "checkbox" ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={
+                  setting.readOnly
+                    ? effectiveValue(setting.name, setting.defaultValue)
+                    : (values[setting.name] ?? setting.defaultValue) === "true"
+                }
+                disabled={readOnly || setting.readOnly || (deferSave ? isUpdating : savingName === setting.name)}
+                readOnly={readOnly || setting.readOnly}
+                onChange={readOnly || setting.readOnly ? undefined : (e) => void handleToggle(setting.name, e.target.checked)}
+                className={CHECKBOX_CLASSNAME}
+              />
+              {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
+            </div>
+          ) : setting.inputType === "select" ? (
+            <div className="flex items-center gap-2">
+              <select
+                value={values[setting.name] ?? setting.defaultValue}
+                disabled={readOnly || (deferSave ? isUpdating : savingName === setting.name)}
+                onChange={readOnly ? undefined : (e) => void handleChange(setting.name, setting.inputType, e.target.value)}
+                className="w-16 shrink-0 rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed"
+              >
+                {setting.options.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              <span className="text-left text-sm text-brand-600">{setting.unit}</span>
+              {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <input
+                type={setting.inputType}
+                value={values[setting.name] ?? setting.defaultValue}
+                placeholder={setting.placeholder}
+                min={setting.inputType === "number" ? (setting.min ?? 1) : undefined}
+                max={setting.inputType === "number" ? (setting.max ?? 59) : undefined}
+                disabled={readOnly || (deferSave ? isUpdating : savingName === setting.name)}
+                onChange={readOnly ? undefined : (e) => void handleChange(setting.name, setting.inputType, e.target.value)}
+                style={
+                  setting.inputType === "number"
+                    ? ({ MozAppearance: "number-input" } as unknown as CSSProperties)
+                    : undefined
+                }
+                className={`shrink-0 rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed ${
+                  // "time" needs more room than "nn:nn" alone
+                  // suggests — the browser's own native
+                  // hh:mm picker UI (steppers/clock icon) eats
+                  // into the box too, and clips at w-16 (16
+                  // fits a plain "MM" number input snugly, but
+                  // not this).
+                  setting.inputType === "time" ? "w-24" : "w-16 number-spinner-always"
+                }`}
+              />
+              <span className="text-left text-sm text-brand-600">{setting.unit}</span>
+              {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
+            </div>
+          )}
+        </>
+      );
+      return (
+        <li key={setting.name} className="flex min-h-7 items-center justify-between gap-2 px-[14px] py-1">
+          {labelContent}
+          <span className="flex shrink-0 items-center">{control}</span>
+        </li>
+      );
+    });
+
+  /** deferSave only: the Fortryd · Opdater pair (under the card, or in actionsContainer). */
+  const actions = (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button pill type="button" onClick={() => setPendingRevert(true)} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
+        Fortryd
+      </Button>
+      <Button pill variant="primary" type="button" onClick={() => setPendingUpdate(true)} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
+        Opdater
+      </Button>
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      {/* rounded-2xl AND bg-white both live on this outer div (not overflow-hidden,
-          and not on the divide-y row list below, which stays transparent) —
-          painting the background on the same element that's rounded means the
-          corners render correctly with no clipping needed at all. Deliberately
-          NOT overflow-hidden (unlike the rounded corners might suggest by
-          habit) — a "?" info popover is an absolutely positioned descendant of
-          a row's label cell, and would get clipped the moment it overflows
-          this box's edge otherwise (same fix as
-          RettighederSettings.tsx/UserDetailsPage.tsx, which use the same
-          rounded-div-paints-its-own-background trick). */}
-      <div className="rounded-2xl border border-brand-100 bg-white">
-        {/* Plain divide-y <div> rows, not a <table> — same convention as
-            RettighederSettings.tsx and every hand-rolled field row in
-            UserDetailsPage.tsx/SettingsAdminPage.tsx (unified 2026-09-14).
-            The earlier <table>-based version had a real column-alignment
-            bug: table-layout:fixed only ever reads column widths from a
-            colgroup or the first row's own cells, and this table's actual
-            first row was a colSpan={2} header with no width, so a `w-*`
-            class on any LATER row's label <td> was silently never read —
-            confirmed via a real Playwright inspection, the value column
-            rendered ~330px further right than every grid-based table on the
-            same page. A grid row's own columns are independent of every
-            OTHER row, so that whole class of bug can't happen here. */}
-        <div className="divide-y divide-brand-100 rounded-2xl">
-          {loading && <TableMessageRow as="div">Indlæser indstillinger…</TableMessageRow>}
-          {!loading && loadError && (
-            <TableMessageRow as="div" variant="error">
-              {loadError}
-            </TableMessageRow>
-          )}
-          {!loading &&
-            !loadError &&
-            settings.map((setting) => {
-              /** Label text + optional "?" info popover — shared by every row, "custom" included (same label column shape either way). font-medium/text-brand-700 live here now (this used to be the label <td>'s own classes) since there's no cell to hold them any more — this div IS the grid's first column, directly. */
-              const labelContent = (
-                <div className="relative flex min-w-0 items-center justify-between gap-1 font-medium text-brand-700">
-                  {/* Word-wraps instead of truncating with "…" — the
-                      longest label ("Tillad reservationer uden
-                      sluttidspunkt") needs two lines in the 14rem column,
-                      not a clipped one. min-w-0 on both this flex
-                      container and the span lets it actually shrink and
-                      wrap instead of overflowing (flex items don't wrap
-                      by default). */}
-                  <span className="min-w-0 break-words">{setting.label}:</span>
-                  {setting.info && (
-                    <>
-                      <FieldInfoButton
-                        open={openInfoName === setting.name}
-                        onToggle={() => setOpenInfoName((prev) => (prev === setting.name ? null : setting.name))}
-                        message={setting.info}
-                      />
-                    </>
-                  )}
-                </div>
-              );
-
-              // "custom" rows own their entire row set (label row + however
-              // many full-width rows they need below it) — see the render
-              // prop's own doc comment on StandardSetting.
-              if (setting.inputType === "custom") {
-                return <Fragment key={setting.name}>{setting.render(labelContent)}</Fragment>;
-              }
-
-              return (
-                <FieldRow key={setting.name} variant="settings" rawLabel label={labelContent}>
-                  {setting.inputType === "checkbox" ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={
-                          setting.readOnly
-                            ? effectiveValue(setting.name, setting.defaultValue)
-                            : (values[setting.name] ?? setting.defaultValue) === "true"
-                        }
-                        disabled={readOnly || setting.readOnly || (deferSave ? isUpdating : savingName === setting.name)}
-                        readOnly={readOnly || setting.readOnly}
-                        onChange={readOnly || setting.readOnly ? undefined : (e) => void handleToggle(setting.name, e.target.checked)}
-                        className={CHECKBOX_CLASSNAME}
-                      />
-                      {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
-                    </div>
-                  ) : setting.inputType === "select" ? (
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={values[setting.name] ?? setting.defaultValue}
-                        disabled={readOnly || (deferSave ? isUpdating : savingName === setting.name)}
-                        onChange={readOnly ? undefined : (e) => void handleChange(setting.name, setting.inputType, e.target.value)}
-                        className="w-16 shrink-0 rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed"
-                      >
-                        {setting.options.map((option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="text-left text-sm text-brand-600">{setting.unit}</span>
-                      {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type={setting.inputType}
-                        value={values[setting.name] ?? setting.defaultValue}
-                        placeholder={setting.placeholder}
-                        min={setting.inputType === "number" ? (setting.min ?? 1) : undefined}
-                        max={setting.inputType === "number" ? (setting.max ?? 59) : undefined}
-                        disabled={readOnly || (deferSave ? isUpdating : savingName === setting.name)}
-                        onChange={readOnly ? undefined : (e) => void handleChange(setting.name, setting.inputType, e.target.value)}
-                        style={
-                          setting.inputType === "number"
-                            ? ({ MozAppearance: "number-input" } as unknown as CSSProperties)
-                            : undefined
-                        }
-                        className={`shrink-0 rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed ${
-                          // "time" needs more room than "nn:nn" alone
-                          // suggests — the browser's own native
-                          // hh:mm picker UI (steppers/clock icon) eats
-                          // into the box too, and clips at w-16 (16
-                          // fits a plain "MM" number input snugly, but
-                          // not this).
-                          setting.inputType === "time" ? "w-24" : "w-16 number-spinner-always"
-                        }`}
-                      />
-                      <span className="text-left text-sm text-brand-600">{setting.unit}</span>
-                      {errorByName[setting.name] && <span className="text-xs text-red-600">{errorByName[setting.name]}</span>}
-                    </div>
-                  )}
-                </FieldRow>
-              );
-            })}
-        </div>
-      </div>
-      {/* deferSave only — SettingsAdminPage.tsx's own table has no equivalent, since every edit there still saves immediately on change/blur/toggle. Disabled with nothing to do (no dirty rows, or a save already in flight) rather than hidden, so the row doesn't jump around as edits are made/reverted. Neither button acts directly anymore — each opens its own ConfirmDialog below instead (guarding both the discard and the actual write behind an explicit "Er du sikker?" step, same as every other confirmable action in this app). */}
-      {deferSave && !readOnly && !loading && !loadError && (
-        <ButtonRow>
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => setPendingRevert(true)}
-            disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}
-          >
-            Fortryd
-          </Button>
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => setPendingUpdate(true)}
-            disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}
-          >
-            Opdater
-          </Button>
-        </ButtonRow>
-      )}
+      {/* ListCard.tsx's frame, without its scroll box, so the "?" pop-ups in the rows aren't clipped. */}
+      <section className="flex flex-col gap-2 rounded-xl border border-brand-100 bg-white px-[14px] py-3">
+        {heading && (
+          <div className="flex min-h-11 items-center">
+            <h2 className="text-base font-semibold text-brand-900">{heading}</h2>
+          </div>
+        )}
+        <ul className={`-mx-[14px] divide-y divide-brand-100 ${heading ? "border-t border-brand-100" : "-my-3"}`}>
+          {loading && <li className="px-[14px] py-1 text-sm text-brand-500">Indlæser indstillinger…</li>}
+          {!loading && loadError && <li className="px-[14px] py-1 text-sm text-red-700">{loadError}</li>}
+          {!loading && !loadError && rows}
+        </ul>
+      </section>
+      {/* deferSave only. Disabled with nothing to do (no dirty rows, or a save already in flight) rather than hidden, so the row doesn't jump around as edits are made/reverted. Neither button acts directly anymore — each opens its own ConfirmDialog below instead (guarding both the discard and the actual write behind an explicit "Er du sikker?" step, same as every other confirmable action in this app). */}
+      {deferSave && !readOnly && !loading && !loadError && (actionsContainer === undefined ? actions : actionsContainer && createPortal(actions, actionsContainer))}
 
       {pendingRevert && (
         <ConfirmDialog

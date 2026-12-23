@@ -10,7 +10,6 @@ import { ButtonRow } from "../components/ButtonRow";
 import { FieldList } from "../components/FieldList";
 import { RequiredFieldRow } from "../components/RequiredFieldRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SectionHeading } from "../components/SectionHeading";
 import { TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
 import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
@@ -262,12 +261,10 @@ export function CostumerNewPage() {
   return (
     <>
       <PageShell>
-          <PageHeader title="Opret kunde" />
+          {/* The title follows the step (it used to be a second heading under a fixed "Opret kunde" title; user request 2026-12-23). */}
+          <PageHeader title={step === "success" ? "Kunde registreret" : step === "register" ? "Registrer kunde i 2hire" : "Opret kunde"} />
 
           <PageSection className="gap-4 overflow-y-auto">
-            <SectionHeading>
-              {step === "success" ? "Kunde registreret" : step === "register" ? "Registrer kunde i 2hire" : "Opret kunde"}
-            </SectionHeading>
 
             {step === "success" ? (
               <>

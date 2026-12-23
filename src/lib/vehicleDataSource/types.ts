@@ -47,6 +47,8 @@ export interface Vehicle2Hire {
   autonomyRangeUpdatedAtIso?: string | null;
   /** The 12 V starter battery's voltage, Danish-formatted with one decimal ("12,5 V"), from 2hire's "external_voltage" specific signal ("" if never received). Optional for the same mock-fixture reason as tripDetected. Shown in BookingDetailsPage.tsx's "Batteri" tile. */
   externalVoltage?: string;
+  /** The same voltage as a number in volts (null if never received), for rules such as battery.ts's isBatteryLow. Optional for the same mock-fixture reason as tripDetected. */
+  externalVoltageVolts?: number | null;
   /** When that voltage was measured, as an ISO timestamp (null if never received). */
   externalVoltageUpdatedAtIso?: string | null;
   brakingSystemWarning: string;

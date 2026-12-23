@@ -17,7 +17,6 @@ import { PageSection } from "../components/PageSection";
 import { DashboardTile } from "../components/DashboardTile";
 import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
 import { ButtonRow } from "../components/ButtonRow";
-import { SectionHeading } from "../components/SectionHeading";
 import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing } from "../lib/textNormalization";
@@ -26,6 +25,7 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useScopeSwitchGroup } from "../hooks/useScopeSwitchGroup";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
 import { callFunction } from "../lib/callFunction";
+import { pageTitle } from "../lib/pageTitle";
 
 /** The costumer row, as passed in via router state from CostumerAdministrationPage. The address is three separate lines (street+number, postal code+city, country) rather than one free-text field — see supabase/applied/costumers_split_address_into_three_fields.sql. */
 type Costumer = {
@@ -555,7 +555,7 @@ export function CostumerDetailsPage() {
     <>
       <PageShell>
           <PageHeader
-            title="Kundedetaljer"
+            title={pageTitle(isEditing ? "Rediger kunde" : "Kundedetaljer", costumer.name)}
             kundePage={
               costumerId
                 ? {
@@ -583,9 +583,7 @@ export function CostumerDetailsPage() {
           {/* Two stacked panes in one scrolling column (same layout as DepartmentDetailsPage.tsx/AdminFrontpage.tsx): the costumer's own details + Rediger/Bloker buttons first, then its quick-nav buttons — the panes' own gap replaces the <hr> dividers that used to separate these inside a single card. The second pane is hidden while editing, as those buttons were before. */}
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <PageSection grow={false} className="gap-4">
-            <SectionHeading>
-              {isEditing ? `Rediger ${costumer.name ?? "—"}` : (costumer.name ?? "—")}
-            </SectionHeading>
+            {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
 
             {isEditing ? (
               <>
@@ -782,7 +780,7 @@ export function CostumerDetailsPage() {
             {!isEditing && (
               <PageSection grow={false}>
                 <div className="grid grid-cols-[repeat(2,max-content)] justify-center gap-3">
-                  {/* KORT OVER FLÅDEN — a col-span-2 row at the top of the grid, same width as the two tile columns below it (2026-10-01, at the user's request, matching DepartmentDetailsPage.tsx; was a full-width button above the grid, separated by dividers). Same switch-then-navigate pattern as the tiles below. */}
+                  {/* KORT OVER KØRETØJER — a col-span-2 row at the top of the grid, same width as the two tile columns below it (2026-10-01, at the user's request, matching DepartmentDetailsPage.tsx; was a full-width button above the grid, separated by dividers). Same switch-then-navigate pattern as the tiles below. */}
                   <div className="relative col-span-2">
                     <Button
                       variant="secondary"
@@ -791,7 +789,7 @@ export function CostumerDetailsPage() {
                       onClick={() => void scopeSwitch.switchAndNavigate("fleet", null, costumer.costumer_id, "/fleet-map")}
                       className="w-full"
                     >
-                      {scopeSwitch.activeKey === "fleet" && scopeSwitch.isSwitching ? "Vent…" : "KORT OVER FLÅDEN"}
+                      {scopeSwitch.activeKey === "fleet" && scopeSwitch.isSwitching ? "Vent…" : "KORT OVER KØRETØJER"}
                     </Button>
                     <InlinePopup
                       visible={scopeSwitch.activeKey === "fleet" && Boolean(scopeSwitch.error)}

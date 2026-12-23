@@ -12,13 +12,13 @@ import { BlockedBadge } from "../components/BlockedBadge";
 import { BookingTimeCard } from "../components/BookingTimeCard";
 import { VehicleValueTile } from "../components/VehicleValueTile";
 import { IconPopupButton } from "../components/IconPopupButton";
-import { LiveSwitch } from "../components/LiveSwitch";
 import { PadlockGlyph } from "../components/PadlockGlyph";
 import {
   BatteryIcon,
   ChevronRightIcon,
   ClockIcon,
   FuelIcon,
+  GaugeIcon,
   RouteIcon,
   ShieldCheckIcon,
   WifiIcon,
@@ -39,6 +39,7 @@ import {
 } from "../lib/bookings";
 import { bookingPhase, bookingTimeCardModel } from "../lib/bookingTimeCard";
 import { formatDanishClock, formatDanishWeekdayDate, utcToDanishParts } from "../lib/time";
+import { immobilizerIcon, immobilizerStatusText } from "../lib/immobilizer";
 import { useNow } from "../hooks/useNow";
 import { useDropInGuest } from "../hooks/useDropInGuest";
 import { PageHeader } from "../components/PageHeader";
@@ -320,14 +321,11 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const plate = vehicleIdentInfo
     ? formatVehicleIdentLabel(vehicleIdentInfo.vehicleIdent, vehicleIdentInfo.numberPlate, useVehicleIdent)
     : (twoHireVehicle?.plate ?? "—");
-  /** Title row line 2: "{make model} · {km}", plus the mileage's own time when data ages are shown. */
-  const subtitle = [
-    twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}`.trim() : "",
-    twoHireVehicle?.distanceCovered ? formatKilometerstand(twoHireVehicle.distanceCovered) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const subtitleTime = showTimes ? clock(twoHireVehicle?.distanceCoveredUpdatedAtIso) : null;
+  /** Title row line 2: "{make model}". The mileage has its own Kilometer tile (user request 2026-12-23). */
+  const subtitle = twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}`.trim() : "";
+  /** Kilometer tile: the odometer, "12.345 km". */
+  const kmValue = twoHireVehicle?.distanceCovered ? formatKilometerstand(twoHireVehicle.distanceCovered) : "—";
+  const kmTime = showTimes ? clock(twoHireVehicle?.distanceCoveredUpdatedAtIso) : null;
   const offlineSince = clock(twoHireVehicle?.onlineFalseSinceIso ?? twoHireVehicle?.onlineUpdatedAtIso);
   const onlineMessage = offline
     ? offlineSince
@@ -342,11 +340,8 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const fuelTime = showTimes ? clock(twoHireVehicle?.autonomyPercentageUpdatedAtIso) : null;
   /** Startspærre icon (doc/reservationsdetaljer.md §3): on after Lås, off after Lås op (see the file comment). */
   const immobilizerActive = twoHireVehicle?.immobilizerActive ?? null;
-  const immobilizerTime = clock(twoHireVehicle?.immobilizerUpdatedAtIso);
-  const immobilizerMessage =
-    immobilizerActive === null
-      ? "Startspærre: ingen data endnu"
-      : `Startspærre ${immobilizerActive ? "aktiv" : "inaktiv"}${immobilizerTime ? ` · ${immobilizerTime}` : ""}`;
+  const immobilizerMessage = immobilizerStatusText(immobilizerActive, twoHireVehicle?.immobilizerUpdatedAtIso, nowIso);
+  const immobilizerIconState = immobilizerIcon(immobilizerActive);
   /** Rækkevidde tile: remaining range, "174 km" (2hire's autonomy_meters signal). */
   const rangeValue = twoHireVehicle?.autonomyRange || "—";
   const rangeTime = showTimes ? clock(twoHireVehicle?.autonomyRangeUpdatedAtIso) : null;
@@ -386,10 +381,11 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             markerPopupLinkLabel="Vis køretøj"
             className="absolute inset-0"
             followMarker
+            liveToggle={isAdmin ? { active: liveEnabled, onToggle: () => setLiveEnabled((prev) => !prev) } : undefined}
           />
         </div>
         {!position && <MapOverlayMessage>Der er ingen GPS position tilgængelig for dette køretøj</MapOverlayMessage>}
-        {isAdmin && <LiveSwitch checked={liveEnabled} onChange={setLiveEnabled} className="absolute top-3 right-3 z-[1000]" />}
+        {/* Admins: the small "Live" map button under the recenter button (LeafletMap's liveToggle) — a big pill switch top-right was too dominant (user 2026-12-23). */}
         {/* Address line at the bottom of the map; empty while Live is on. */}
         {position && !liveEnabled && (
           <div className={`pointer-events-none absolute inset-x-0 ${addressBottom} z-[1000] flex justify-center px-4`}>
@@ -440,31 +436,30 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm text-brand-500">
             {subtitle || "—"}
-            {subtitleTime && <span className="text-xs"> · {subtitleTime}</span>}
           </p>
-          <IconPopupButton
-            label="Startspærre"
-            icon={<ShieldCheckIcon />}
-            tone={immobilizerActive ? "problem" : "neutral"}
-            message={immobilizerMessage}
-            open={openPopup === "startspaerre"}
-            onToggle={() => setOpenPopup((current) => (current === "startspaerre" ? null : "startspaerre"))}
-            onClose={closePopup}
-          />
+          {/* Startspærre icon: hidden while on, grey-filled when off, red-filled without data (immobilizerIcon, user decision 2026-12-23). */}
+          {immobilizerIconState !== "hidden" && (
+            <IconPopupButton
+              label="Startspærre"
+              icon={<ShieldCheckIcon fill={immobilizerIconState} />}
+              tone="neutral"
+              message={immobilizerMessage}
+              open={openPopup === "startspaerre"}
+              onToggle={() => setOpenPopup((current) => (current === "startspaerre" ? null : "startspaerre"))}
+              onClose={closePopup}
+            />
+          )}
         </div>
       </div>
 
       <BookingTimeCard purpose={booking.use} model={timeCard} />
 
+      {/* Tiles in a 2×2 grid (user request 2026-12-23): Kilometer · Rækkevidde, then Drivmiddel · Batteri. */}
       <div className="grid grid-cols-2 gap-2">
-        <VehicleValueTile label={fuelTime ? `Drivmiddel · ${fuelTime}` : "Drivmiddel"} value={fuelValue} icon={<FuelIcon />} />
-        <VehicleValueTile label={rangeTime ? `Rækkevidde · ${rangeTime}` : "Rækkevidde"} value={rangeValue} icon={<RouteIcon />} />
-        <VehicleValueTile
-          className="col-span-2"
-          label={batteryTime ? `Batteri · ${batteryTime}` : "Batteri"}
-          value={batteryValue}
-          icon={<BatteryIcon />}
-        />
+        <VehicleValueTile label="Kilometer" updated={kmTime} value={kmValue} icon={<GaugeIcon />} />
+        <VehicleValueTile label="Rækkevidde" updated={rangeTime} value={rangeValue} icon={<RouteIcon />} />
+        <VehicleValueTile label="Drivmiddel" updated={fuelTime} value={fuelValue} icon={<FuelIcon />} />
+        <VehicleValueTile label="Batteri" updated={batteryTime} value={batteryValue} icon={<BatteryIcon />} />
       </div>
 
       {isAdmin && !booking.isGuest && (
@@ -560,7 +555,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
             <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
 
-            <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-t-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
+            <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
               <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{content}</div>
               {showFooter && <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footerRows}</div>}
             </div>

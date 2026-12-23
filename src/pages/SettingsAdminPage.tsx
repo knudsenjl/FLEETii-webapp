@@ -37,15 +37,13 @@
 // indstillingerSettings and the Afdelingsoplysninger state below.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { CHECKBOX_CLASSNAME, TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
+import { SheetPanel } from "../components/SheetPanel";
+import { Button } from "../components/Button";
+import { StackedField, TileCard } from "../components/TileCard";
 import { FieldInfoButton } from "../components/FieldInfoButton";
-import { FieldRow, SETTINGS_ROW_CLASSNAME } from "../components/FieldRow";
-import { TableMessageRow } from "../components/TableMessageRow";
-import { SettingsSectionHeading } from "../components/SettingsSectionHeading";
 import { AnvendelseSettings } from "../components/AnvendelseSettings";
 import { StandardSettings, STANDARDER, type StandardSetting } from "../components/StandardSettings";
 import { RettighederSettings, type RettighederSettingsHandle } from "../components/RettighederSettings";
@@ -55,14 +53,60 @@ import { supabase } from "../lib/supabase";
 /** Raw shape of the two use_*_ident rows as selected in the Afdelingsoplysninger fetch below. */
 type IdentRow = { name: string; value_bool: boolean | null };
 
-/** Settings page for role "admin". */
+/** Settings page ("/department-settings"): the header's current department (afdelingId) in a SheetPanel, with the shared Fortryd · Opdater pair pinned in the footer. The content itself is DepartmentSettingsPanel below, which DepartmentDetailsPage.tsx also shows in place (user request 2026-12-23). */
 export function SettingsAdminPage() {
   const { afdelingId } = useAuth();
+  /** The SheetPanel footer element: StandardSettings portals the shared Fortryd · Opdater pair into it, so the pair stays visible while the Indstillinger card is folded (it saves every card on the page). State, not a ref, so StandardSettings re-renders once the element exists. */
+  const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
+
+  return (
+    <PageShell>
+      {/* "* skal udfyldes" sits in the title bar (user request 2026-12-23, as on UserDetailsPage). */}
+      <PageHeader
+        title="Afdelingens indstillinger"
+        titleAside={<span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span>}
+      />
+      <SheetPanel footer={<div ref={setFooterElement} />}>
+        <DepartmentSettingsPanel departmentId={afdelingId} actionsContainer={footerElement} />
+      </SheetPanel>
+    </PageShell>
+  );
+}
+
+interface DepartmentSettingsPanelProps {
+  /** The department whose settings are shown and saved. */
+  departmentId: string | null;
+  /** Where the shared Fortryd · Opdater pair is portalled (usually a SheetPanel footer); null until that element exists. */
+  actionsContainer: HTMLElement | null;
+  /** Called after a successful Opdater, e.g. so a page listing the department can reload its name/address. */
+  onSaved?: () => void;
+}
+
+/**
+ * One department's settings, in the Reservationsdetaljer look: the
+ * Afdelingsoplysninger card (Navn, Adresse, the two ID choices and the
+ * "Vis tilladelser"/"Vis indstillinger" fold buttons), then the folded
+ * Tilladelser and Indstillinger cards. All three save together through one
+ * Fortryd · Opdater pair (rendered by StandardSettings into actionsContainer).
+ * Used by SettingsAdminPage and in place on DepartmentDetailsPage.tsx.
+ */
+export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsContainer, onSaved }: DepartmentSettingsPanelProps) {
   /** RettighederSettings' own exposed save()/revert() (see RettighederSettings.tsx's forwardRef) — wired into StandardSettings' onExtraCommit/onExtraRevert below so ONE "Opdater"/"Fortryd" governs every table together, rather than Tilladelser saving each toggle immediately regardless. */
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Mirrors RettighederSettings' own dirty/clean state (via its onDirtyChange prop) so StandardSettings' Opdater/Fortryd pair knows to stay enabled even when its OWN rows (Standard varighed/interval/Login timeout/Anvendelser) have nothing pending but Tilladelser (or Afdelingsoplysninger, below) does. */
   const [rettighederDirty, setRettighederDirty] = useState(false);
-
+  /** The Tilladelser and Indstillinger cards are folded away until "Vis tilladelser"/"Vis indstillinger" is pressed (user request 2026-12-23, same as UserDetailsPage). Folded cards stay mounted, so drafts survive and the shared Opdater still saves them. */
+  const [showPermissions, setShowPermissions] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  /** The folding cards' wrappers: scrolled into view when unfolded, since they open below the fold. */
+  const permissionsRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showPermissions) permissionsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showPermissions]);
+  useEffect(() => {
+    if (showSettings) settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showSettings]);
   // Afdelingsoplysninger's own draft state — Navn/Adresse (departments.name/
   // address, a different table entirely from department_settings) alongside
   // the two use_user_ident/use_vehicle_ident checkboxes (department_settings
@@ -197,29 +241,9 @@ export function SettingsAdminPage() {
     setUseVehicleIdent(savedUseVehicleIdent);
   };
 
-  /** A leading "Indstillinger" subheader row (plain full-width label, no value cell — see the "custom" inputType's own doc comment), then STANDARDER's duration/interval/timeout rows, then a trailing "Anvendelser" row embedding AnvendelseSettings itself (see StandardSettings.tsx's "custom" inputType). The 4 Tillad_* permission checkboxes and the Navn/Adresse/ID-checkbox fields live in their own separate tables instead (rendered above this one, see the JSX below) — no longer merged in here. Memoized since the last row's render() closes over afdelingId — StandardSettings' load effect depends on this array by reference, so an unmemoized inline array would re-trigger a refetch every render. */
+  /** STANDARDER's (the card's "Indstillinger" title comes from StandardSettings' heading prop in its card look) duration/interval/timeout rows, then a trailing "Anvendelser" row embedding AnvendelseSettings itself (see StandardSettings.tsx's "custom" inputType). The 4 Tillad_* permission checkboxes and the Navn/Adresse/ID-checkbox fields live in their own separate tables instead (rendered above this one, see the JSX below) — no longer merged in here. Memoized since the last row's render() closes over afdelingId — StandardSettings' load effect depends on this array by reference, so an unmemoized inline array would re-trigger a refetch every render. */
   const indstillingerSettings = useMemo<StandardSetting[]>(
     () => [
-      {
-        name: "Indstillinger_header",
-        label: "Indstillinger",
-        inputType: "custom",
-        render: () => (
-          // rounded-t-2xl matches StandardSettings.tsx's own outer wrapper
-          // rounding — this row's own distinct background would otherwise
-          // show square corners poking past the wrapper's rounded top edge,
-          // since it's the FIRST row and that wrapper isn't overflow-hidden
-          // (see its own doc comment on why). Plain div, not <tr>/<td> —
-          // StandardSettings' rows are div-based now (2026-09-14 unification,
-          // see its own doc comment), so a leftover table-cell here rendered
-          // as an orphan table-cell display box with no real <table> to size
-          // itself against, silently losing its background bar (fixed
-          // 2026-09-14: confirmed via a real screenshot next to the
-          // Afdelingsoplysninger/Tilladelser headers, which use this same div
-          // convention and looked correctly grey).
-          <SettingsSectionHeading>Indstillinger</SettingsSectionHeading>
-        ),
-      },
       ...STANDARDER,
       {
         name: "Anvendelser_row",
@@ -240,112 +264,115 @@ export function SettingsAdminPage() {
   );
 
   return (
-    <PageShell>
-      <PageHeader title="Afdelingens indstillinger" />
-
-          <PageSection className="gap-4 overflow-y-auto">
-            {/* Afdelingsoplysninger — same rounded-2xl/bg-white + header-bar
-                convention as the tables below, hand-rolled since Navn/Adresse
-                (departments.name/address) don't fit StandardSettings' own
-                single table/scopeId model, which the two ID checkboxes here
-                are ALSO scoped to (department_settings) but rendered by hand
-                too, to keep this whole table's draft/commit/revert in one
-                place. */}
-            <div className="rounded-2xl border border-brand-100 bg-white">
-              <div className="divide-y divide-brand-100 rounded-2xl">
-                <SettingsSectionHeading>Afdelingsoplysninger</SettingsSectionHeading>
-                {afdelingsoplysningerLoading && <TableMessageRow as="div">Indlæser…</TableMessageRow>}
-                {!afdelingsoplysningerLoading && afdelingsoplysningerError && (
-                  <TableMessageRow as="div" variant="error">
-                    {afdelingsoplysningerError}
-                  </TableMessageRow>
-                )}
-                {!afdelingsoplysningerLoading && !afdelingsoplysningerError && (
-                  <>
-                    <RequiredFieldRow label="Navn:" value={deptName} onChange={setDeptName} className={SETTINGS_ROW_CLASSNAME} />
-                    <FieldRow variant="settings" rawLabel label={<label className="text-sm font-medium text-brand-700">Adresse:</label>}>
-                      <input
-                        type="text"
-                        value={deptAddress}
-                        onChange={(e) => setDeptAddress(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
+    <>
+      {/* Reservationsdetaljer look (user request 2026-12-23), like UserDetailsPage: the white panel with the Afdelingsoplysninger card, whose "Vis tilladelser"/"Vis indstillinger" buttons unfold those two cards below it. The one shared Fortryd · Opdater pair (rendered by StandardSettings) is pinned in the footer. */}
+        {/* Afdelingsoplysninger: no title row (the page title says it). Navn/Adresse are stacked fields; the two ID choices are rows like the Tilladelser card's (label and "?" left, checkbox right). Hand-rolled, since Navn/Adresse live on the departments row, not in department_settings. */}
+        <TileCard>
+          {afdelingsoplysningerLoading && <p className="text-sm text-brand-500">Indlæser…</p>}
+          {!afdelingsoplysningerLoading && afdelingsoplysningerError && <p className="text-sm text-red-700">{afdelingsoplysningerError}</p>}
+          {!afdelingsoplysningerLoading && !afdelingsoplysningerError && (
+            <>
+              <StackedField label="Navn *">
+                <input
+                  type="text"
+                  required
+                  aria-required="true"
+                  value={deptName}
+                  onChange={(e) => setDeptName(e.target.value)}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+              <StackedField label="Adresse">
+                <input type="text" value={deptAddress} onChange={(e) => setDeptAddress(e.target.value)} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              <ul className="-mx-[14px] divide-y divide-brand-100 border-y border-brand-100">
+                {(
+                  [
+                    {
+                      name: "use_user_ident",
+                      label: "Anvender Bruger-ID",
+                      checked: useUserIdent,
+                      onToggle: setUseUserIdent,
+                      info: "Brugere kan identificeres med jeres medarbejder nummer eller lign. efter jeres eget valg. Ellers anvendes E-mail som identifikation",
+                    },
+                    {
+                      name: "use_vehicle_ident",
+                      label: "Anvender Køretøj-ID",
+                      checked: useVehicleIdent,
+                      onToggle: setUseVehicleIdent,
+                      info: "Jeres køretøjer kan identificeres med et køretøjsnummer eller lign. efter jeres eget valg. Ellers anvendes registreringsnummeret på køretøjet som identifikation",
+                    },
+                  ] as const
+                ).map((row) => (
+                  <li key={row.name} className="flex min-h-7 items-center justify-between gap-2 px-[14px] py-1">
+                    {/* relative: anchors the "?" pop-up to this label. */}
+                    <div className="relative flex min-w-0 items-center gap-1">
+                      <label htmlFor={`afdelingsoplysning-${row.name}`} className="min-w-0 text-sm text-brand-900">
+                        {row.label}
+                      </label>
+                      <FieldInfoButton
+                        open={openInfoName === row.name}
+                        onToggle={() => setOpenInfoName((prev) => (prev === row.name ? null : row.name))}
+                        message={row.info}
                       />
-                    </FieldRow>
-                    {(
-                      [
-                        {
-                          name: "use_user_ident",
-                          label: "Anvender Bruger-ID",
-                          checked: useUserIdent,
-                          onToggle: setUseUserIdent,
-                          info: "Brugere kan identificeres med jeres medarbejder nummer eller lign. efter jeres eget valg. Ellers anvendes E-mail som identifikation",
-                        },
-                        {
-                          name: "use_vehicle_ident",
-                          label: "Anvender Køretøj-ID",
-                          checked: useVehicleIdent,
-                          onToggle: setUseVehicleIdent,
-                          info: "Jeres køretøjer kan identificeres med et køretøjsnummer eller lign. efter jeres eget valg. Ellers anvendes registreringsnummeret på køretøjet som identifikation",
-                        },
-                      ] as const
-                    ).map((row) => (
-                      <FieldRow
-                        key={row.name}
-                        variant="settings"
-                        rawLabel
-                        label={
-                          <div className="relative flex items-center justify-between gap-1">
-                            <label htmlFor={`afdelingsoplysning-${row.name}`} className="text-sm font-medium text-brand-700">
-                              {row.label}:
-                            </label>
-                            <FieldInfoButton
-                              open={openInfoName === row.name}
-                              onToggle={() => setOpenInfoName((prev) => (prev === row.name ? null : row.name))}
-                              message={row.info}
-                            />
-                          </div>
-                        }
-                      >
-                        <input
-                          id={`afdelingsoplysning-${row.name}`}
-                          type="checkbox"
-                          checked={row.checked}
-                          onChange={(e) => row.onToggle(e.target.checked)}
-                          className={CHECKBOX_CLASSNAME}
-                        />
-                      </FieldRow>
-                    ))}
-                  </>
-                )}
-              </div>
-            </div>
+                    </div>
+                    <input
+                      id={`afdelingsoplysning-${row.name}`}
+                      type="checkbox"
+                      checked={row.checked}
+                      onChange={(e) => row.onToggle(e.target.checked)}
+                      className="h-4 w-4 shrink-0 rounded border-brand-300 text-brand-600 focus:ring-accent-500"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {/* The two fold buttons, as wide as the fields (like UserDetailsPage's "Vis tilladelser"). */}
+          <div className="flex flex-col gap-[10px]">
+            <Button pill type="button" onClick={() => setShowPermissions((shown) => !shown)} aria-expanded={showPermissions}>
+              {showPermissions ? "Skjul tilladelser" : "Vis tilladelser"}
+            </Button>
+            <Button pill type="button" onClick={() => setShowSettings((shown) => !shown)} aria-expanded={showSettings}>
+              {showSettings ? "Skjul indstillinger" : "Vis indstillinger"}
+            </Button>
+          </div>
+        </TileCard>
 
-            <RettighederSettings
-              ref={rettighederRef}
-              table="department_settings"
-              scopeColumn="department_id"
-              scopeId={afdelingId}
-              deferSave
-              onDirtyChange={setRettighederDirty}
-            />
-            <StandardSettings
-              table="department_settings"
-              scopeColumn="department_id"
-              scopeId={afdelingId}
-              settings={indstillingerSettings}
-              deferSave
-              extraDirty={rettighederDirty || afdelingsoplysningerDirty}
-              onExtraCommit={async () => {
-                const deptResult = await commitAfdelingsoplysninger();
-                if (deptResult.error) return deptResult;
-                return (await rettighederRef.current?.save()) ?? { error: null };
-              }}
-              onExtraRevert={() => {
-                revertAfdelingsoplysninger();
-                rettighederRef.current?.revert();
-              }}
-            />
-          </PageSection>
-    </PageShell>
+        <div ref={permissionsRef} className={showPermissions ? "" : "hidden"}>
+          <RettighederSettings
+            heading=""
+            ref={rettighederRef}
+            table="department_settings"
+            scopeColumn="department_id"
+            scopeId={afdelingId}
+            deferSave
+            onDirtyChange={setRettighederDirty}
+          />
+        </div>
+        <div ref={settingsRef} className={showSettings ? "" : "hidden"}>
+          <StandardSettings
+            heading=""
+            actionsContainer={actionsContainer}
+            table="department_settings"
+            scopeColumn="department_id"
+            scopeId={afdelingId}
+            settings={indstillingerSettings}
+            deferSave
+            extraDirty={rettighederDirty || afdelingsoplysningerDirty}
+            onExtraCommit={async () => {
+              const deptResult = await commitAfdelingsoplysninger();
+              if (deptResult.error) return deptResult;
+              const result = (await rettighederRef.current?.save()) ?? { error: null };
+              if (!result.error) onSaved?.();
+              return result;
+            }}
+            onExtraRevert={() => {
+              revertAfdelingsoplysninger();
+              rettighederRef.current?.revert();
+            }}
+          />
+        </div>
+    </>
   );
 }

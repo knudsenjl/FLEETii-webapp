@@ -58,7 +58,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { ButtonRow } from "./ButtonRow";
-import { FieldRow } from "./FieldRow";
 import { TableMessageRow } from "./TableMessageRow";
 import { supabase } from "../lib/supabase";
 import { ANDET_VALUE, sortAnvendelserWithAndetLast } from "../lib/settings";
@@ -316,30 +315,10 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
     setPendingAction("delete");
   };
 
-  return (
+  /** "+" (Tilføj anvendelse): opens the "Ny anvendelse" dialog. */
+  const plusButton = (
     <>
-      {/* Row 1: same shape as every ordinary settings row — a grid, label
-          (passed in from StandardSettings.tsx) in the 14rem column, this
-          scope's own Anvendelse list in the value column. items-start on
-          the row (not items-center, the default for ordinary rows) since
-          the list box is usually taller than one line of label text —
-          the div-row equivalent of the old table row's align-top on both
-          cells. */}
-      <FieldRow
-        variant="settings"
-        rawLabel
-        align="start"
-        label={
-          <div className="relative font-medium text-brand-700">
-          {/* "+" (Tilføj anvendelse) — absolutely positioned so it sits
-              immediately to the LEFT of labelCell's own "?" info button
-              (which stays flush against this box's right edge, unchanged)
-              rather than injecting into that opaque, shared label block
-              from the outside. right-6 = "?"'s own width (h-5 = 20px) plus a
-              small gap; z-20 keeps it clickable above labelCell's own
-              "fixed inset-0 z-10" click-outside overlay while the "?"
-              popover is open. */}
-          {!readOnly && (
+      {!readOnly && (
             <button
               type="button"
               onClick={() => {
@@ -348,7 +327,7 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
                 setMode("add");
               }}
               aria-label="Tilføj anvendelse"
-              className="absolute right-6 top-1/2 z-20 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -356,159 +335,150 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
               </svg>
             </button>
           )}
-          {labelCell}
-          </div>
-        }
-      >
-        <div className="select-none">
-          <div className="select-none max-h-64 overflow-auto rounded-none border border-brand-100">
-            <table className="w-full border-collapse text-sm">
-              <tbody className="divide-y divide-brand-100 bg-white">
-                {loading && (
-                  <TableMessageRow>Indlæser anvendelser…</TableMessageRow>
-                )}
-                {!loading && loadError && (
-                  <TableMessageRow variant="error">{loadError}</TableMessageRow>
-                )}
-                {!loading && !loadError && displayList.length === 0 && (
-                  <TableMessageRow>Ingen anvendelser fundet.</TableMessageRow>
-                )}
-                {!loading &&
-                  !loadError &&
-                  displayList.map((anvendelse, index) => {
-                    const isSelected = index === selectedIndex;
-                    const isEditingThisRow = mode === "edit" && isSelected;
-                    const isDeletable = !readOnly && !isProtected(anvendelse);
-                    return (
-                      <tr
-                        // Position-based, not value-based — this component's own
-                        // selection model (selectedIndex, see above) already
-                        // identifies a row by its position in displayList, not
-                        // by its text, so this stays consistent with that AND
-                        // avoids a React key collision if the array ever
-                        // contains a duplicate value (handleCreate/handleUpdate
-                        // guard against creating new ones, but pre-existing data
-                        // could still have one).
-                        key={index}
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={isSelected}
-                        // Re-clicking the row already being edited must NOT
-                        // re-run enterInlineEdit — it would reset fieldValue
-                        // back to the original text, silently wiping out
-                        // whatever's been typed so far.
-                        onClick={() => {
-                          if (isEditingThisRow) return;
-                          enterInlineEdit(index, anvendelse);
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !isEditingThisRow) {
-                            e.preventDefault();
-                            enterInlineEdit(index, anvendelse);
-                          }
-                        }}
-                        className={`select-none transition ${isEditingThisRow ? "" : "cursor-pointer"} ${
-                          isSelected ? "bg-brand-100 text-brand-800" : "bg-white text-brand-700 hover:bg-brand-50"
-                        }`}
-                      >
-                        <td className="break-words px-2 py-0.5 text-left font-medium">
-                          {isEditingThisRow ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                autoFocus
-                                value={fieldValue}
-                                onChange={(e) => setFieldValue(e.target.value)}
-                                onClick={(e) => e.stopPropagation()}
-                                className="w-full min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                              />
-                              {/* Commit/discard right on the row itself —
-                                  replaces the old shared "Opdater anvendelse"/
-                                  "Fortryd" row below the table. Commit still
-                                  goes through the same Fortryd/Ja
-                                  ConfirmDialog as every other confirmable
-                                  action here (pendingAction "update", handled
-                                  below) — only the trigger moved. */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (!canSubmitField) return;
-                                  setPendingAction("update");
-                                }}
-                                disabled={!canSubmitField}
-                                aria-label="Opdater anvendelse"
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-brand-100 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                                  <polyline points="20 6 9 17 4 12" />
-                                </svg>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setFieldValue("");
-                                  setEditingOriginalValue(null);
-                                  setSubmitError(null);
-                                  setMode("view");
-                                }}
-                                aria-label="Fortryd"
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-red-50 hover:text-red-600"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                                  <line x1="18" y1="6" x2="6" y2="18" />
-                                  <line x1="6" y1="6" x2="18" y2="18" />
-                                </svg>
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="min-w-0 select-none break-words">{anvendelse}</span>
-                              {isDeletable && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    requestDelete(index);
-                                  }}
-                                  aria-label={`Slet ${anvendelse}`}
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-red-50 hover:text-red-600"
-                                >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                                    <polyline points="3 6 5 6 21 6" />
-                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                    <path d="M10 11v6" />
-                                    <path d="M14 11v6" />
-                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                                  </svg>
-                                </button>
-                              )}
-                            </div>
+    </>
+  );
+  /** This scope's Anvendelse list (the user's own plus, for user_settings, the department's), each entry tap-to-edit with a trash icon. */
+  const listBox = (
+    <div className="select-none">
+      <div className="max-h-64 select-none overflow-auto border-t border-brand-100">
+        <table className="w-full border-collapse text-sm">
+          <tbody className="divide-y divide-brand-100 bg-white">
+            {loading && (
+              <TableMessageRow>Indlæser anvendelser…</TableMessageRow>
+            )}
+            {!loading && loadError && (
+              <TableMessageRow variant="error">{loadError}</TableMessageRow>
+            )}
+            {!loading && !loadError && displayList.length === 0 && (
+              <TableMessageRow>Ingen anvendelser fundet.</TableMessageRow>
+            )}
+            {!loading &&
+              !loadError &&
+              displayList.map((anvendelse, index) => {
+                const isSelected = index === selectedIndex;
+                const isEditingThisRow = mode === "edit" && isSelected;
+                const isDeletable = !readOnly && !isProtected(anvendelse);
+                return (
+                  <tr
+                    // Position-based, not value-based — this component's own
+                    // selection model (selectedIndex, see above) already
+                    // identifies a row by its position in displayList, not
+                    // by its text, so this stays consistent with that AND
+                    // avoids a React key collision if the array ever
+                    // contains a duplicate value (handleCreate/handleUpdate
+                    // guard against creating new ones, but pre-existing data
+                    // could still have one).
+                    key={index}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    // Re-clicking the row already being edited must NOT
+                    // re-run enterInlineEdit — it would reset fieldValue
+                    // back to the original text, silently wiping out
+                    // whatever's been typed so far.
+                    onClick={() => {
+                      if (isEditingThisRow) return;
+                      enterInlineEdit(index, anvendelse);
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && !isEditingThisRow) {
+                        e.preventDefault();
+                        enterInlineEdit(index, anvendelse);
+                      }
+                    }}
+                    className={`select-none transition ${isEditingThisRow ? "" : "cursor-pointer"} ${
+                      isSelected ? "bg-brand-100 text-brand-800" : "bg-white text-brand-700 hover:bg-brand-50"
+                    }`}
+                  >
+                    <td className="break-words px-[14px] py-1 text-left">
+                      {isEditingThisRow ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={fieldValue}
+                            onChange={(e) => setFieldValue(e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
+                          />
+                          {/* Commit/discard right on the row itself —
+                              replaces the old shared "Opdater anvendelse"/
+                              "Fortryd" row below the table. Commit still
+                              goes through the same Fortryd/Ja
+                              ConfirmDialog as every other confirmable
+                              action here (pendingAction "update", handled
+                              below) — only the trigger moved. */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!canSubmitField) return;
+                              setPendingAction("update");
+                            }}
+                            disabled={!canSubmitField}
+                            aria-label="Opdater anvendelse"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-brand-100 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFieldValue("");
+                              setEditingOriginalValue(null);
+                              setSubmitError(null);
+                              setMode("view");
+                            }}
+                            aria-label="Fortryd"
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-red-50 hover:text-red-600"
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                              <line x1="18" y1="6" x2="6" y2="18" />
+                              <line x1="6" y1="6" x2="18" y2="18" />
+                            </svg>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 select-none break-words">{anvendelse}</span>
+                          {isDeletable && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                requestDelete(index);
+                              }}
+                              aria-label={`Slet ${anvendelse}`}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-brand-500 transition hover:bg-red-50 hover:text-red-600"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6" />
+                                <path d="M14 11v6" />
+                                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                              </svg>
+                            </button>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </FieldRow>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+  /** The "Ny anvendelse" dialog, an inline edit's error, and the confirm dialog. Modal/ConfirmDialog are fixed overlays, so where they sit in the markup doesn't matter for layout. */
+  const trailingParts = (
+    <>
 
-      {/* mode==="add"/pendingAction below still get a plain wrapping <div>
-          (not just rendering <Modal>/<ConfirmDialog> bare as a sibling) —
-          both render a `fixed inset-0` overlay of their own, and a bare
-          fixed-position element sitting directly in this divide-y list
-          would have divide-y's border-top land on ITS OWN root box, i.e. a
-          stray 1px line pinned to the very TOP OF THE VIEWPORT for as long
-          as the modal/dialog is open (fixed positioning ignores this
-          wrapper's layout, but not its own CSS box). The wrapper itself
-          has no padding/fixed positioning, so it collapses to ~0 height in
-          normal flow and just absorbs that stray border harmlessly at
-          whatever point it naturally falls among the real rows — same
-          outcome the old <tr><td colSpan={2} className="p-0"> wrapper gave
-          this when it was a real table cell. */}
+      {/* Modal/ConfirmDialog are fixed overlays (portalled into the phone frame), so their wrapping <div>s take no space in the list item. */}
       {/* Adding a brand-new entry is its own popup dialog (triggered by the
           "+" icon in the label above), not an inline row — there's no
           existing row to attach an inline input to, and a dedicated
@@ -555,17 +525,10 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
           icon next to the "Anvendelser" label), and editing an existing
           entry commits/discards via the checkmark/x icons right on its own
           row (see isEditingThisRow above) rather than a shared row below the
-          table. borderTopWidth:0 (an inline style, so it beats the
-          divide-y utility class regardless of specificity) keeps this row
-          reading as PART of the Anvendelser block above it rather than a
-          separate settings row of its own — the div-based equivalent of the
-          old <tr>'s borderTopStyle:"hidden" (that trick was specific to
-          border-collapse's cell-border conflict resolution, which doesn't
-          exist for plain CSS box borders; a plain style override does the
-          same job here). */}
+          list. */}
       {mode === "edit" && submitError && (
-        <div style={{ borderTopWidth: 0 }} className="px-2 py-0.5">
-          <p className="text-sm text-red-600">{submitError}</p>
+        <div className="px-[14px] py-1">
+          <p className="text-sm text-red-700">{submitError}</p>
         </div>
       )}
 
@@ -586,5 +549,17 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
         </div>
       )}
     </>
+  );
+
+  // One list item for StandardSettings' card <ul>: the label row with "+" at the right, then the entries below a hairline.
+  return (
+    <li className="flex flex-col">
+      <div className="relative flex min-h-7 items-center justify-between gap-2 px-[14px] py-1">
+        {labelCell}
+        {plusButton}
+      </div>
+      {listBox}
+      {trailingParts}
+    </li>
   );
 });

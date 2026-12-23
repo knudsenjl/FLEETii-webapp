@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
-import { CHECKBOX_CLASSNAME, TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { PageShell } from "../components/PageShell";
-import { STICKY_THEAD_CLASSNAME } from "../lib/tableStyles";
+import { ListCard, ListCardCheckRow, ListCardMessage } from "../components/ListCard";
 import { Button } from "../components/Button";
 import { QrScanButton } from "../components/QrScanButton";
 import { InlinePopup } from "../components/InlinePopup";
-import { PageSection } from "../components/PageSection";
-import { PageSectionBody } from "../components/PageSectionBody";
-import { SectionHeading } from "../components/SectionHeading";
+import { SheetPanel } from "../components/SheetPanel";
+import { StackedField, TileCard } from "../components/TileCard";
+import { CarIcon } from "../components/LineIcons";
 import { useAuth } from "../contexts/AuthContext";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { useRefreshVehicles } from "../contexts/VehicleContext";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
-import { DRIVMIDDEL_OPTIONS, formatKilometerstand, shortSignalTimestamp } from "../lib/bookings";
+import { DRIVMIDDEL_OPTIONS } from "../lib/bookings";
 import type { DepartmentOption } from "../lib/departments";
 import { normalizeNumberSpacing } from "../lib/textNormalization";
 import {
@@ -111,6 +111,13 @@ export function HandleVehiclePage() {
   const [filterProfilesByVehicle, setFilterProfilesByVehicle] = useState(true);
   /** Whether the "i" popup showing the selected profile's raw JSON is open. */
   const [showProfileJson, setShowProfileJson] = useState(false);
+  /** sysadm: the 2hire card is folded away until "Vis 2hire" is pressed (user request 2026-12-23: saves vertical space); it stays mounted, so its picks survive folding and Gem still saves them. */
+  const [showTwoHire, setShowTwoHire] = useState(false);
+  /** The 2hire card's wrapper: scrolled into view when unfolded. */
+  const twoHireRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showTwoHire) twoHireRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showTwoHire]);
   const profileJsonRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,7 +128,7 @@ export function HandleVehiclePage() {
   const [homeDepartmentId, setHomeDepartmentId] = useState<string | null>(null);
   /** The vehicle's own current costumer_id (vehicle_profiles.costumer_id), fetched alongside its other fields — the departments-loading effect and handleSave's own update both key off this, NOT the viewer's own costumer, so a sysadm (no costumer of their own) can still edit a vehicle belonging to any costumer without silently reassigning it. Null while still loading. */
   const [vehicleCostumerId, setVehicleCostumerId] = useState<string | null>(null);
-  /** Whether this vehicle's own home department shows the "Køretøj-ID:" row below at all — see useIdentSettings' own doc comment. */
+  /** Whether this vehicle's own home department uses Køretøj-ID: the field is editable, otherwise greyed and locked (see useIdentSettings' own doc comment). */
   const { useVehicleIdent } = useIdentSettings(homeDepartmentId);
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
   const [selectedDepartmentIds, setSelectedDepartmentIds] = useState<Set<string>>(new Set());
@@ -296,14 +303,6 @@ export function HandleVehiclePage() {
   if (!vehicle) {
     return null;
   }
-
-  /** [label, value] — the UpdatedAt timestamps are shortened to "dd/mm HH:MM" (dropping the year). Just Kilometerstand — Drivmiddelniveau is rendered explicitly further down instead, appended onto the same row as the editable Drivmiddel select (it can't be folded into a [label, value] string pair since that row isn't plain text). */
-  const readOnlyRows: [string, string][] = [
-    [
-      "Kilometerstand:",
-      `${vehicle.distanceCovered ? formatKilometerstand(vehicle.distanceCovered) : "—"}${vehicle.distanceCoveredUpdatedAt ? ` (${shortSignalTimestamp(vehicle.distanceCoveredUpdatedAt)})` : ""}`,
-    ],
-  ];
 
   const canSave =
     !loading &&
@@ -488,328 +487,235 @@ export function HandleVehiclePage() {
     });
   };
 
+  /** Hjemmeafdeling is locked (shown as text) when the costumer has one department, or when exactly one department is ticked (it can only be that one). */
+  const homeDepartmentLocked = departmentOptions.length === 1 || Boolean(soleSelectedDepartment);
+  /** The Afdeling(er) checklist shows only when there's a real choice (more than one department). */
+  const showDepartmentList = departmentOptions.length !== 1;
+  /** The Hjemmeafdeling control: locked text, or a select of the ticked departments. */
+  const homeDepartmentControl = homeDepartmentLocked ? (
+    <input
+      type="text"
+      readOnly
+      disabled
+      value={departmentOptions.length === 1 ? departmentOptions[0].name : (soleSelectedDepartment?.name ?? "")}
+      className={STACKED_INPUT_CLASS}
+    />
+  ) : (
+    <select required aria-required="true" value={homeDepartmentId ?? ""} onChange={(e) => setHomeDepartmentId(e.target.value || null)} className={STACKED_INPUT_CLASS}>
+      <option value="">Vælg hjemmeafdeling</option>
+      {departmentOptions
+        .filter((department) => selectedDepartmentIds.has(department.department_id))
+        .map((department) => (
+          <option key={department.department_id} value={department.department_id}>
+            {department.name}
+          </option>
+        ))}
+    </select>
+  );
+
   return (
     <PageShell>
-      <PageHeader title="Rediger køretøj" />
+      {/* "* skal udfyldes" and the car icon in the title bar, like UserDetailsPage (user request 2026-12-23). */}
+      <PageHeader
+        title="Rediger køretøj"
+        titleAside={
+          <span className="flex shrink-0 items-center gap-2 text-brand-500">
+            <span className="text-xs whitespace-nowrap italic">* skal udfyldes</span>
+            <CarIcon className="h-[22px] w-[22px]" />
+          </span>
+        }
+      />
 
-          <PageSection>
-            <PageSectionBody>
-              <SectionHeading>Køretøj detaljer</SectionHeading>
+      {/* Reservationsdetaljer look (user request 2026-12-23), same structure as UserDetailsPage: the departments first as a card of their own (they decide e.g. whether Køretøj-ID applies), then the vehicle's details, then (sysadm only) the 2hire card; Fortryd · Gem pinned at the bottom. */}
+      <SheetPanel
+        footer={
+          <div className="grid grid-cols-2 gap-[10px]">
+            <Button pill type="button" onClick={() => navigate(-1)} disabled={isSaving}>
+              Fortryd
+            </Button>
+            <Button pill variant="primary" type="button" onClick={() => void handleSave()} disabled={!canSave || isSaving}>
+              {isSaving ? "Gemmer…" : "Gem"}
+            </Button>
+          </div>
+        }
+      >
+        {loading && <p className="text-sm text-brand-500">Indlæser…</p>}
+        {!loading && loadError && <p className="text-sm text-red-700">{loadError}</p>}
 
-              {loading && <p className="text-sm text-brand-500">Indlæser…</p>}
-              {!loading && loadError && <p className="text-sm text-red-600">{loadError}</p>}
-
-              {!loading && !loadError && (
-                <div className="overflow-hidden rounded-none border border-brand-100">
-                  <div className="divide-y divide-brand-100 bg-white">
-                    {useVehicleIdent && (
-                      <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                        <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Køretøj-ID:</label>
-                        <input
-                          type="text"
-                          value={vehicleIdent}
-                          onChange={(e) => setVehicleIdent(e.target.value)}
-                          placeholder="valgfri — bruger Nummerplade hvis tom"
-                          className={TEXT_INPUT_CLASSNAME}
+        {!loading && !loadError && (
+          <>
+            {/* Afdeling(er): a label like the fields', a checklist (ticked = the vehicle may be used there; 3 rows before it scrolls), then Hjemmeafdeling (one of the ticked departments) and P-plads side by side, both about where the car belongs (user request 2026-12-23: saves vertical space). One department: no checklist. */}
+            <TileCard>
+              {showDepartmentList && (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-brand-500">Afdeling(er) *</span>
+                  <ListCard visibleRows={3}>
+                    {departmentsLoading && <ListCardMessage>Indlæser…</ListCardMessage>}
+                    {!departmentsLoading && departmentsError && <ListCardMessage error>{departmentsError}</ListCardMessage>}
+                    {!departmentsLoading && !departmentsError && departmentOptions.length === 0 && <ListCardMessage>Ingen afdelinger fundet.</ListCardMessage>}
+                    {!departmentsLoading &&
+                      !departmentsError &&
+                      departmentOptions.map((department) => (
+                        <ListCardCheckRow
+                          key={department.department_id}
+                          label={department.name}
+                          checked={selectedDepartmentIds.has(department.department_id)}
+                          onChange={(checked) => toggleDepartment(department, checked)}
                         />
-                      </div>
-                    )}
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Nummerplade:</label>
-                      <input
-                        type="text"
-                        value={plate}
-                        onChange={(e) => setPlate(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </div>
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Mærke:</label>
-                      <input
-                        type="text"
-                        value={make}
-                        onChange={(e) => setMake(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </div>
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Model:</label>
-                      <input
-                        type="text"
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </div>
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Årgang:</label>
-                      <input
-                        type="text"
-                        value={year}
-                        onChange={(e) => setYear(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </div>
-                    {readOnlyRows.map(([label, value]) => (
-                      <div key={label} className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                        <div className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">{label}</div>
-                        <div className="whitespace-nowrap rounded-lg border border-transparent px-2 py-0.5">{value}</div>
-                      </div>
-                    ))}
-                    {/* Drivmiddelniveau (fuel/battery %) is appended next to the select rather than shown as its own row — the two are closely related enough not to need a separate label. */}
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Drivmiddel:</label>
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={drivmiddel}
-                          onChange={(e) => setDrivmiddel(e.target.value)}
-                          className={TEXT_INPUT_CLASSNAME}
-                        >
-                          {DRIVMIDDEL_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                        {vehicle.autonomyPercentage && (
-                          <span className="whitespace-nowrap text-brand-800">
-                            {vehicle.autonomyPercentage}
-                            {vehicle.autonomyPercentageUpdatedAt ? ` (${shortSignalTimestamp(vehicle.autonomyPercentageUpdatedAt)})` : ""}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {/* Afdeling(er) + Hjemmeafdeling share this box rather
-                        than being two separate rows in the outer field list
-                        — they're tightly coupled (Hjemmeafdeling can only
-                        ever be one of whichever departments are checked
-                        "Tilladt" here). */}
-                    <div className="rounded-none border border-brand-100 bg-brand-50/40">
-                      <div>
-                        {departmentOptions.length !== 1 && (
-                          <div className="grid grid-cols-[0.4fr_1fr] items-start px-1 py-0.5 text-sm text-brand-700">
-                            <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Afdeling(er):</label>
-                            <div className="py-0.5">
-                              {departmentsLoading && <span className="text-brand-500">Indlæser…</span>}
-                              {!departmentsLoading && departmentsError && (
-                                <span className="text-red-600">{departmentsError}</span>
-                              )}
-                              {!departmentsLoading && !departmentsError && (
-                                <div className="max-h-32 overflow-auto rounded-none border border-brand-100">
-                                  <table className="w-full border-collapse text-sm">
-                                    <thead className={STICKY_THEAD_CLASSNAME}>
-                                      <tr>
-                                        <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">
-                                          Afdeling
-                                        </th>
-                                        <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-center">
-                                          Tilladt
-                                        </th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-brand-100 bg-white">
-                                      {departmentOptions.length === 0 && (
-                                        <tr>
-                                          <td colSpan={2} className="px-2 py-1 text-center text-brand-500">
-                                            Ingen afdelinger fundet.
-                                          </td>
-                                        </tr>
-                                      )}
-                                      {departmentOptions.map((department) => (
-                                        <tr key={department.department_id}>
-                                          <td className="whitespace-nowrap px-2 py-0.5 font-medium text-brand-700">
-                                            {department.name}
-                                          </td>
-                                          <td className="px-2 py-0.5 text-center">
-                                            <input
-                                              type="checkbox"
-                                              checked={selectedDepartmentIds.has(department.department_id)}
-                                              onChange={(e) => toggleDepartment(department, e.target.checked)}
-                                              className={CHECKBOX_CLASSNAME}
-                                            />
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                        <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                          <div className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">Hjemmeafdeling:</div>
-                          {departmentOptions.length === 1 || soleSelectedDepartment ? (
-                            <input
-                              type="text"
-                              readOnly
-                              disabled
-                              value={departmentOptions.length === 1 ? departmentOptions[0].name : (soleSelectedDepartment?.name ?? "")}
-                              className="cursor-not-allowed rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800"
-                            />
-                          ) : (
-                            <select
-                              value={homeDepartmentId ?? ""}
-                              onChange={(e) => setHomeDepartmentId(e.target.value || null)}
-                              className={TEXT_INPUT_CLASSNAME}
-                            >
-                              <option value="" className="bg-brand-100">Vælg hjemmeafdeling:</option>
-                              {departmentOptions
-                                .filter((department) => selectedDepartmentIds.has(department.department_id))
-                                .map((department) => (
-                                  <option key={department.department_id} value={department.department_id}>
-                                    {department.name}
-                                  </option>
-                                ))}
-                            </select>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    {/* P-plads — placed right after Afdeling(er)/Hjemmeafdeling, same order as VehicleDetailsPage's read-only rows. */}
-                    <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                      <label className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">P-plads:</label>
-                      <input
-                        type="text"
-                        value={parking}
-                        onChange={(e) => setParking(e.target.value)}
-                        placeholder="valgfri"
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </div>
-                    {/* sysadm-only — 2hire-board device internals, not fleet-management info a regular admin manages. Same box/picker as VehicleCreatePage.tsx's own "Registrér køretøj i 2hire" QR-kode/2hire-profil section (incl. the same QrScanButton and live 2hire-board-profiles fetch), but purely to correct OUR OWN already-stored twohire_profile label — saving via "Gem ændringer" never calls 2hire itself (see vehicle_profiles_add_twohire_profile.sql), it doesn't re-associate anything with 2hire. The "Registrér køretøj i 2hire" button below is a deliberate placeholder, not wired to any action yet — a REAL re-registration would call 2hire's registerVehicle again, which returns a brand-new vehicleId distinct from this vehicle's existing one (vehicle_profiles.vehicle_id IS 2hire's own real vehicleId, used everywhere — bookings, lock/unlock, webhook signals — and must never be regenerated independently of an actual 2hire registration), so what should happen to the vehicle's identity on a real re-registration needs resolving with 2hire first before this can be implemented. */}
-                    {isSysadm && (
-                      <div className="rounded-none border border-brand-100 bg-brand-50/40">
-                        <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                          <span className="flex items-center justify-between gap-2 border-r border-brand-100 pr-1">
-                            <label className="whitespace-nowrap font-medium">QR-kode:</label>
-                            <QrScanButton onScan={setIotId} />
-                          </span>
-                          <input
-                            type="text"
-                            value={iotId}
-                            onChange={(e) => setIotId(e.target.value)}
-                            className="rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                          />
-                        </div>
-                        <div className="grid grid-cols-[0.4fr_1fr] items-center px-1 py-0.5 text-sm text-brand-700">
-                          <div className="flex flex-col items-start border-r border-brand-100 pr-1">
-                            <label className="whitespace-nowrap font-medium">2hire-profil:</label>
-                            {/* The i/funnel buttons get their own 44 px line under the label, 24 px apart (gap-6) and 12 px in (pl-3), so each 20 px button's 44 px tap area (tap-target-44, UI rules) fits without covering its neighbour. */}
-                            <div className="flex h-11 items-center gap-6 pl-3">
-                              <div className="relative" ref={profileJsonRef}>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowProfileJson((prev) => !prev)}
-                                  aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
-                                  className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
-                                >
-                                  i
-                                </button>
-                                <InlinePopup
-                                  visible={showProfileJson}
-                                  align="right"
-                                  message={
-                                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-[0.65rem]">
-                                      {selectedProfile
-                                        ? JSON.stringify(selectedProfile, null, 2)
-                                        : selectedProfileId
-                                          ? `Ingen profildata fundet for id: ${selectedProfileId}`
-                                          : profiles.length > 0
-                                            ? // No profile picked yet — dumps 2hire's ENTIRE raw fetched list instead (not just visibleProfiles, which may already be narrowed by the filter toggle), same reasoning as VehicleCreatePage.tsx's own identical popup.
-                                              JSON.stringify(profiles, null, 2)
-                                            : "Ingen profiler indlæst."}
-                                    </pre>
-                                  }
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setFilterProfilesByVehicle((prev) => !prev)}
-                                aria-label={filterProfilesByVehicle ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                                className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
-                                  filterProfilesByVehicle
-                                    ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
-                                    : "border-brand-300 text-brand-600 hover:bg-brand-50"
-                                }`}
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
-                                  <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
-                                </svg>
-                              </button>
-                              {visibleProfiles.length > 1 && (
-                                <span
-                                  aria-label={`${visibleProfiles.length} profiler i listen`}
-                                  role="img"
-                                  className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
-                                >
-                                  {visibleProfiles.length}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          {profilesLoading ? (
-                            <span className="text-sm text-brand-500">Indlæser…</span>
-                          ) : profilesError ? (
-                            <span className="text-sm text-red-600">{profilesError}</span>
-                          ) : visibleProfiles.length === 0 ? (
-                            <span className="text-sm font-medium text-red-600">
-                              Ingen profil matcher køretøjet — behold gemt værdi
-                            </span>
-                          ) : (
-                            <select
-                              value={selectedProfileId}
-                              onChange={(e) => setSelectedProfileId(e.target.value)}
-                              className="rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                            >
-                              <option value="">
-                                {twohireProfileOriginal ? `Vælg profil… (gemt: ${twohireProfileOriginal})` : "Vælg profil…"}
-                              </option>
-                              {visibleProfiles.map((profile) => (
-                                <option key={boardProfileId(profile)} value={boardProfileId(profile)}>
-                                  {boardProfileLabel(profile)}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                        <div className="px-1 py-0.5">
-                          <button
-                            type="button"
-                            disabled
-                            className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            Registrér køretøj i 2hire
-                          </button>
-                          {/* Why it's disabled, as visible text (UI rules: no hover tooltips). */}
-                          <p className="mt-1 text-xs text-brand-500">
-                            Endnu ikke implementeret — kræver afklaring med 2hire af hvordan køretøjets vehicle_id håndteres ved en reel gen-registrering.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                      ))}
+                  </ListCard>
                 </div>
               )}
-
-              {saveError && <p className="text-sm text-red-600">{saveError}</p>}
-
-              <div className="flex flex-row gap-3">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => void handleSave()}
-                  disabled={!canSave || isSaving}
-                  className="flex-1"
-                >
-                  {isSaving ? "Gemmer…" : "Gem ændringer"}
-                </Button>
-                <Button variant="secondary" type="button" onClick={() => navigate(-1)} disabled={isSaving} className="flex-1">
-                  Fortryd
-                </Button>
+              <div className="grid grid-cols-2 gap-[10px]">
+                <StackedField label={homeDepartmentLocked ? "Hjemmeafdeling" : "Hjemmeafdeling *"}>{homeDepartmentControl}</StackedField>
+                <StackedField label="P-plads">
+                  <input type="text" value={parking} onChange={(e) => setParking(e.target.value)} placeholder="Valgfri" className={STACKED_INPUT_CLASS} />
+                </StackedField>
               </div>
-            </PageSectionBody>
-          </PageSection>
+            </TileCard>
+
+            <TileCard>
+              {/* Short fields two to a row (user request 2026-12-23: saves vertical space). Køretøj-ID is always shown (as Bruger-ID on UserDetailsPage); a department that doesn't use it gets a greyed, locked field saying so, and the stored value is kept as it is. */}
+              <div className="grid grid-cols-2 gap-[10px]">
+                <StackedField label="Nummerplade *">
+                  <input type="text" required aria-required="true" value={plate} onChange={(e) => setPlate(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Køretøj-ID">
+                  <input
+                    type="text"
+                    readOnly={!useVehicleIdent}
+                    disabled={!useVehicleIdent}
+                    value={useVehicleIdent ? vehicleIdent : ""}
+                    onChange={(e) => setVehicleIdent(e.target.value)}
+                    placeholder={useVehicleIdent ? "Valgfri" : "Anvendes ikke"}
+                    aria-label={useVehicleIdent ? "Køretøj-ID, valgfri — nummerpladen bruges hvis tom" : "Køretøj-ID: afdelingen anvender ikke Køretøj-ID"}
+                    className={STACKED_INPUT_CLASS}
+                  />
+                </StackedField>
+                <StackedField label="Mærke *">
+                  <input type="text" required aria-required="true" value={make} onChange={(e) => setMake(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Model *">
+                  <input type="text" required aria-required="true" value={model} onChange={(e) => setModel(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Årgang *">
+                  <input type="text" required aria-required="true" value={year} onChange={(e) => setYear(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Drivmiddel">
+                  <select value={drivmiddel} onChange={(e) => setDrivmiddel(e.target.value)} className={STACKED_INPUT_CLASS}>
+                    {DRIVMIDDEL_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </StackedField>
+              </div>
+              {isSysadm && (
+                <Button pill type="button" onClick={() => setShowTwoHire((shown) => !shown)} aria-expanded={showTwoHire}>
+                  {showTwoHire ? "Skjul 2hire" : "Vis 2hire"}
+                </Button>
+              )}
+            </TileCard>
+
+            {/* sysadm-only — 2hire-board device internals, not fleet-management info a regular admin manages. Same picker as VehicleCreatePage.tsx's own "Registrér køretøj i 2hire" QR-kode/2hire-profil section (incl. the same QrScanButton and live 2hire-board-profiles fetch), but purely to correct OUR OWN already-stored twohire_profile label — saving via "Gem" never calls 2hire itself (see vehicle_profiles_add_twohire_profile.sql), it doesn't re-associate anything with 2hire. The "Registrér køretøj i 2hire" button below is a deliberate placeholder, not wired to any action yet — a REAL re-registration would call 2hire's registerVehicle again, which returns a brand-new vehicleId distinct from this vehicle's existing one (vehicle_profiles.vehicle_id IS 2hire's own real vehicleId, used everywhere — bookings, lock/unlock, webhook signals — and must never be regenerated independently of an actual 2hire registration), so what should happen to the vehicle's identity on a real re-registration needs resolving with 2hire first before this can be implemented. */}
+            {isSysadm && (
+              <div ref={twoHireRef} className={showTwoHire ? "" : "hidden"}>
+                <TileCard>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs text-brand-500">QR-kode</span>
+                    <div className="flex items-center gap-2">
+                      <input type="text" value={iotId} onChange={(e) => setIotId(e.target.value)} className={STACKED_INPUT_CLASS} />
+                      <QrScanButton onScan={setIotId} />
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {/* Label row: "2hire-profil" on the left; the i (JSON) and funnel (filter) buttons and the profile count on the right, 24 px apart so each 20 px button's 44 px tap area (tap-target-44, UI rules) fits without covering its neighbour. */}
+                    <div className="flex h-11 items-center justify-between gap-2">
+                      <span className="text-xs text-brand-500">2hire-profil</span>
+                      <div className="flex items-center gap-6 pr-3">
+                        {visibleProfiles.length > 1 && (
+                          <span
+                            aria-label={`${visibleProfiles.length} profiler i listen`}
+                            role="img"
+                            className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
+                          >
+                            {visibleProfiles.length}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setFilterProfilesByVehicle((prev) => !prev)}
+                          aria-label={filterProfilesByVehicle ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
+                          aria-pressed={filterProfilesByVehicle}
+                          className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
+                            filterProfilesByVehicle ? "border-accent-500 bg-accent-50 text-accent-700" : "border-brand-300 text-brand-600 hover:bg-brand-50"
+                          }`}
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
+                            <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
+                          </svg>
+                        </button>
+                        <div className="relative" ref={profileJsonRef}>
+                          <button
+                            type="button"
+                            onClick={() => setShowProfileJson((prev) => !prev)}
+                            aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
+                            className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] leading-none font-bold text-brand-600 italic transition hover:bg-brand-50"
+                          >
+                            i
+                          </button>
+                          <InlinePopup
+                            visible={showProfileJson}
+                            align="right"
+                            message={
+                              <pre className="max-h-64 overflow-auto text-[0.65rem] break-all whitespace-pre-wrap">
+                                {selectedProfile
+                                  ? JSON.stringify(selectedProfile, null, 2)
+                                  : selectedProfileId
+                                    ? `Ingen profildata fundet for id: ${selectedProfileId}`
+                                    : profiles.length > 0
+                                      ? // No profile picked yet — dumps 2hire's ENTIRE raw fetched list instead (not just visibleProfiles, which may already be narrowed by the filter toggle), same reasoning as VehicleCreatePage.tsx's own identical popup.
+                                        JSON.stringify(profiles, null, 2)
+                                      : "Ingen profiler indlæst."}
+                              </pre>
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    {profilesLoading ? (
+                      <span className="text-sm text-brand-500">Indlæser…</span>
+                    ) : profilesError ? (
+                      <span className="text-sm text-red-700">{profilesError}</span>
+                    ) : visibleProfiles.length === 0 ? (
+                      <span className="text-sm font-medium text-red-700">Ingen profil matcher køretøjet — behold gemt værdi</span>
+                    ) : (
+                      <select value={selectedProfileId} onChange={(e) => setSelectedProfileId(e.target.value)} className={STACKED_INPUT_CLASS}>
+                        <option value="">{twohireProfileOriginal ? `Vælg profil… (gemt: ${twohireProfileOriginal})` : "Vælg profil…"}</option>
+                        {visibleProfiles.map((profile) => (
+                          <option key={boardProfileId(profile)} value={boardProfileId(profile)}>
+                            {boardProfileLabel(profile)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <Button pill type="button" disabled>
+                    Registrér køretøj i 2hire
+                  </Button>
+                  {/* Why it's disabled, as visible text (UI rules: no hover tooltips). */}
+                  <p className="-mt-1 text-xs text-brand-500">
+                    Endnu ikke implementeret — kræver afklaring med 2hire af hvordan køretøjets vehicle_id håndteres ved en reel gen-registrering.
+                  </p>
+                </TileCard>
+              </div>
+            )}
+          </>
+        )}
+
+        {saveError && <p className="text-sm text-red-700">{saveError}</p>}
+      </SheetPanel>
     </PageShell>
   );
 }

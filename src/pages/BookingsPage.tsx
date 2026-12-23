@@ -3,24 +3,26 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { use2hireVehicle } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
-import { CarGlyph } from "../components/CarGlyph";
+import { SheetPanel } from "../components/SheetPanel";
+import { Button } from "../components/Button";
+import { ListCard, ListCardMessage, ListCardMeta, ListCardRow } from "../components/ListCard";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { useScopeDisplayName } from "../hooks/useScopeDisplayName";
 import { supabase } from "../lib/supabase";
 import { PageShell } from "../components/PageShell";
 import { InfoCard } from "../components/InfoCard";
-import { SectionHeading } from "../components/SectionHeading";
 import { isSettingTilladt } from "../lib/settings";
 import {
   BOOKINGS_SELECT_COLUMNS,
   USER_ID_COLUMN,
-  formatBookingPeriod,
+  bookingPeriodLines,
   formatVehicleIdentLabel,
   mapBookingRow,
   type BookingRow,
 } from "../lib/bookings";
 import { nowUtcIso, toUtcMs } from "../lib/time";
+import { pageTitle } from "../lib/pageTitle";
 
 /** A booking as rendered on this page (see MappedBooking in lib/bookings.ts, which this mirrors). startIso/endIso are kept (unlike the original table-only version of this type) to drive the "Aktiv nu" badge below (UTC instants, compared numerically — see lib/time.ts). */
 type Booking = {
@@ -40,15 +42,15 @@ type Booking = {
 
 /**
  * "My reservations" page ("/bookings", route-gated to role "user" via
- * requireRole — see App.tsx): a mobile-first card list of the viewer's own
- * upcoming bookings, ordered soonest-first — tapping a card navigates
- * straight to BookingDetailsPage (view/cancel a booking from there); a
- * teal "Aktiv nu" badge marks whichever one is currently in progress (see
- * isBookingActive below). Role "user" also has a dedicated landing page for
- * just their own current/next booking (BookingPage.tsx, "/booking") — this
- * page is the full list reached from there via its "Alle" button, not a
- * replacement for it. AllBookingsPage is the separate admin-only
- * cross-department equivalent (still the original table layout) —
+ * requireRole — see App.tsx): the viewer's own upcoming bookings,
+ * soonest-first, as a ListCard list in the Reservationsdetaljer panel
+ * (redesigned 2026-12-23, same rows as AllBookingsPage's phone layout) —
+ * tapping a row navigates straight to BookingDetailsPage (view/cancel a
+ * booking from there); a teal "Aktiv nu" badge marks whichever one is
+ * currently in progress (see isBookingActive below). Reached from
+ * BookingDetailsPage's "Alle dine reservationer" row, and after creating a
+ * booking. AllBookingsPage is the separate admin-only cross-department
+ * equivalent —
  * admin/sysadm are routed there instead (see ConfirmPage.tsx), never
  * here, so this page no longer needs its own admin branch.
  */
@@ -124,57 +126,23 @@ export function BookingsPage() {
     return started && !expired;
   };
 
-  /** Renders one reservation as a tappable card (native <button>, so Enter/Space activation is free) navigating to BookingDetailsPage on click. */
-  const renderBookingCard = (booking: Booking, onClick: () => void) => {
-    const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
-    const modelLabel = twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : booking.vehicle;
-    const identLabel = formatVehicleIdentLabel(
-      identByVehicleId[booking.vehicle]?.vehicleIdent,
-      identByVehicleId[booking.vehicle]?.numberPlate,
-      useVehicleIdent,
-    );
-    return (
-      <button
-        key={booking.id}
-        type="button"
-        onClick={onClick}
-        className="flex items-center gap-3 rounded-[20px] border border-brand-100 bg-white p-3.5 text-left shadow-sm shadow-brand-900/5 transition hover:bg-brand-50"
-      >
-        <CarGlyph className="h-7 w-11 shrink-0 text-brand-600" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-brand-800">{modelLabel}</span>
-            {isBookingActive(booking) && (
-              <span className="shrink-0 rounded-full bg-accent-100 px-2 py-0.5 text-[0.62rem] font-bold uppercase tracking-wide text-accent-700">
-                Aktiv nu
-              </span>
-            )}
-          </div>
-          <span className="truncate text-xs text-brand-500">{identLabel}</span>
-          <span className="truncate text-xs text-brand-700">{formatBookingPeriod(booking, true)}</span>
-        </div>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-brand-300">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </button>
-    );
-  };
-
   return (
     <PageShell allowWide={false}>
-      <PageHeader compact title="Alle dine reservationer" />
+      {/* The department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
+      <PageHeader compact title={pageTitle("Alle dine reservationer", scopeName)} />
 
-      <SectionHeading className="shrink-0 pb-1">Reservationer i {scopeName}</SectionHeading>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {loading && <p className="py-3 text-center text-sm text-brand-500">Indlæser reservationer…</p>}
-        {!loading && error && <p className="py-3 text-center text-sm text-red-600">{error}</p>}
-        {!loading && !error && departmentBookings.length === 0 && (
-          // flex-1 + centered (unlike the plain top-aligned list below) —
-          // this empty state is a short, self-contained explanation, not a
-          // list, so it reads better centered in the available space
-          // rather than pinned to the top of the page. Same card styling
-          // as BookingPage.tsx's own identical empty state.
+      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with "Opret ny" (was "Opret reservation", user request 2026-12-23) pinned at the bottom (when the department allows it), and the reservations in the same card list as /allbookings — no card title (the page title says it); line 1 Køretøj (+ "Aktiv nu"), line 2 Model, the period at the right. */}
+      <SheetPanel
+        footer={
+          canShowNewBookingButton ? (
+            <Button pill variant="primary" type="button" onClick={() => navigate("/reservation")} className="w-full">
+              Opret ny
+            </Button>
+          ) : undefined
+        }
+      >
+        {!loading && !error && departmentBookings.length === 0 ? (
+          // The empty state is a short explanation, not a list: centered in the panel. Same texts as BookingPage.tsx's own empty state.
           <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
             <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
             <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
@@ -184,31 +152,37 @@ export function BookingsPage() {
                 : "Anmod din administrator om at lave en reservation til dig."}
             </InfoCard>
           </div>
+        ) : (
+          <ListCard twoLine visibleRows="fill">
+            {loading && <ListCardMessage>Indlæser reservationer…</ListCardMessage>}
+            {!loading && error && <ListCardMessage error>{error}</ListCardMessage>}
+            {!loading &&
+              !error &&
+              departmentBookings.map((booking) => {
+                const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
+                const ident = identByVehicleId[booking.vehicle];
+                return (
+                  <ListCardRow
+                    key={booking.id}
+                    label={formatVehicleIdentLabel(ident?.vehicleIdent, ident?.numberPlate, useVehicleIdent)}
+                    sublabel={twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : "—"}
+                    onClick={() => navigate(`/booking-details/${booking.id}`, { state: { booking } })}
+                    badges={
+                      <>
+                        {isBookingActive(booking) && (
+                          <span className="shrink-0 rounded-full bg-accent-100 px-2 py-0.5 text-[0.62rem] font-bold tracking-wide text-accent-700 uppercase">
+                            Aktiv nu
+                          </span>
+                        )}
+                        <ListCardMeta lines={bookingPeriodLines(booking)} />
+                      </>
+                    }
+                  />
+                );
+              })}
+          </ListCard>
         )}
-        {!loading && !error && departmentBookings.length > 0 && (
-          <div className="flex flex-col gap-2.5 pb-4">
-            {departmentBookings.map((booking) =>
-              renderBookingCard(booking, () => navigate(`/booking-details/${booking.id}`, { state: { booking } })),
-            )}
-          </div>
-        )}
-
-        {canShowNewBookingButton && (
-          // sticky (not shrink-0 outside the scroller): sits right after the list
-          // when everything fits, but pins to the viewport bottom — bg-brand-50
-          // matching the page background masks list items scrolling underneath —
-          // once the list overflows, so only the list itself scrolls.
-          <div className="sticky bottom-0 border-t border-brand-100 bg-brand-50 pb-5 pt-3">
-            <button
-              type="button"
-              onClick={() => navigate("/reservation")}
-              className="w-full rounded-full border border-brand-200 bg-white px-2 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-50"
-            >
-              Opret reservation
-            </button>
-          </div>
-        )}
-      </div>
+      </SheetPanel>
     </PageShell>
   );
 }

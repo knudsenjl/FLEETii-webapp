@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { CHECKBOX_CLASSNAME, TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { FieldInfoButton } from "../components/FieldInfoButton";
-import { FieldRow } from "../components/FieldRow";
-import { RequiredMark } from "../components/RequiredMark";
-import { PageSection } from "../components/PageSection";
 import { PageShell } from "../components/PageShell";
-import { PageSectionBody } from "../components/PageSectionBody";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
+import { SheetPanel } from "../components/SheetPanel";
+import { StackedField, TileCard } from "../components/TileCard";
+import { DetailRow } from "../components/DetailRow";
+import { CarIcon } from "../components/LineIcons";
 import { Modal } from "../components/Modal";
-import { SectionHeading } from "../components/SectionHeading";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
 import { DRIVMIDDEL_OPTIONS } from "../lib/bookings";
@@ -51,7 +50,7 @@ export function NewVehiclePage() {
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
   /** Whichever department's "Køretøj-ID:" gate applies — the sysadm's own pick when relevant, otherwise the viewing admin's own fixed afdelingId (unchanged from before this page had a picker at all). */
   const identGateDepartmentId = isSysadm ? selectedDepartmentId || null : afdelingId;
-  /** Whether identGateDepartmentId's department shows the "Køretøj-ID:" row below at all — see useIdentSettings' own doc comment. */
+  /** Whether identGateDepartmentId's department uses Køretøj-ID: the field is editable, otherwise greyed and locked (see useIdentSettings' own doc comment). */
   const { useVehicleIdent } = useIdentSettings(identGateDepartmentId);
 
   /** Redirects back to "/admin" if a sysadm reaches this page with the header fully unscoped (no costumerId — "Alle") — see this component's own doc comment. A regular admin always has their own costumerId/afdelingId regardless, so this never fires for them. */
@@ -96,8 +95,6 @@ export function NewVehiclePage() {
   const [brand, setBrand] = useState("");
   const [maerke, setMaerke] = useState("");
   const [aargang, setAargang] = useState("");
-  /** Fuel level at the time of the request — optional (not always known, e.g. a genuinely new vehicle), free-text same as the other fields here (see costumer_orders_add_fuel_level_and_mileage.sql). */
-  const [fuelLevel, setFuelLevel] = useState("");
   /** costumer_orders.drivmiddel — left blank until explicitly chosen (or filled by the MotorAPI lookup below); an empty submission falls back to the column's own "Benzin" default server-side (see send-vehicle-request.mts), so leaving it unset here doesn't lose that default, it just avoids silently pre-selecting it for every request. */
   const [drivmiddel, setDrivmiddel] = useState("");
   /** Whether a NEW FLEETii device needs to be installed — unticked when the vehicle already has one (an existing IoT device moved from elsewhere, or pre-installed), in which case fleetiiDeviceId identifies it instead. */
@@ -115,6 +112,29 @@ export function NewVehiclePage() {
   const [duplicatePlateOpen, setDuplicatePlateOpen] = useState(false);
   /** Which (if either) of the FLEETii-device "?" info popovers is open — mirrors UserDetailsPage.tsx's own Afdeling(er)/Hjemmeafdeling popover pattern. */
   const [openInfoPopover, setOpenInfoPopover] = useState<"device" | "deviceId" | null>(null);
+  /** The FLEETii device card is folded away until "Vis FLEETii device info" is pressed (user request 2026-12-23: saves vertical space; the default, "skal installeres", fits most orders). It stays mounted, so its answers survive folding and are sent. */
+  const [showDevice, setShowDevice] = useState(false);
+  /** The comments card is folded away the same way, behind "Kommentarer" (user request 2026-12-23). */
+  const [showComments, setShowComments] = useState(false);
+  /** The contact card (pre-filled from the profile) is folded away the same way, behind "Kontakt" (user request 2026-12-23). */
+  const [showContact, setShowContact] = useState(false);
+  /** The contact card's wrapper: scrolled into view when unfolded. */
+  const contactRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showContact) contactRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showContact]);
+  /** "Send bestilling til FLEETii" first opens a confirmation with what happens next and FLEETii's direct contact details (user request 2026-12-23); "Afsend" there sends. */
+  const [confirmSendOpen, setConfirmSendOpen] = useState(false);
+  /** The comments card's wrapper: scrolled into view when unfolded. */
+  const commentsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showComments) commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showComments]);
+  /** The device card's wrapper: scrolled into view when unfolded. */
+  const deviceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showDevice) deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [showDevice]);
 
   /** Pre-fills Kontaktperson/Kontakt e-mail/Kontakt tlf. from the logged-in user's own profile once it's loaded (profile is null until AuthContext's async fetch resolves) — seeded once via this ref rather than on every profile change, so it doesn't clobber anything the user has already typed/edited (e.g. after a "Data Filter" refresh). */
   const contactSeededRef = useRef(false);
@@ -124,6 +144,10 @@ export function NewVehiclePage() {
     setKontaktperson(profile.full_name ?? "");
     setKontaktemail(profile.email ?? "");
     setKontaktnummer(profile.phone ?? "");
+    // The contact card is folded by default; open it when the profile leaves a required field empty or badly formatted, so it's clear why Send is greyed out.
+    const email = (profile.email ?? "").trim();
+    const phone = (profile.phone ?? "").trim();
+    if (!profile.full_name?.trim() || !EMAIL_PATTERN.test(email) || !PHONE_PATTERN.test(phone)) setShowContact(true);
   }, [profile]);
 
   /** MotorAPI lookup (see motorapi-vehicle-lookup.mts) for the Nummerplade row's lookup button (state/fetch/popup in useMotorApiLookup + MotorApiLookupButton) — same button/icon and { data } | { error } JSON popup as VehicleCreatePage.tsx's own identical Køretøj-row button. Unlike that page (a fixed, already-saved order's plate), nummerplade here is still being typed, so no "fetch once and cache forever" guard — see handleOpenMotorApiPopup below. */
@@ -217,7 +241,6 @@ export function NewVehiclePage() {
           brand,
           maerke,
           aargang,
-          fuelLevel,
           drivmiddel,
           needsFleetiiDevice,
           fleetiiDeviceId: needsFleetiiDevice ? null : fleetiiDeviceId,
@@ -247,280 +270,280 @@ export function NewVehiclePage() {
   return (
     <>
       <PageShell>
-          <PageHeader title="Opret køretøj" />
+        {/* "* skal udfyldes" and the car icon in the title bar, like /edit-vehicle (user request 2026-12-23). */}
+        <PageHeader
+          title="Opret køretøj"
+          titleAside={
+            <span className="flex shrink-0 items-center gap-2 text-brand-500">
+              <span className="text-xs whitespace-nowrap italic">* skal udfyldes</span>
+              <CarIcon className="h-[22px] w-[22px]" />
+            </span>
+          }
+        />
 
-          <PageSection>
-            <PageSectionBody>
-              <SectionHeading>Opret køretøj</SectionHeading>
-
-              <div className="rounded-2xl border border-brand-100">
-                {/* rounded-2xl lives here too (not just on the outer border,
-                    with no overflow-hidden at all) so the FLEETii-device "?"
-                    popovers below — absolutely positioned descendants —
-                    aren't clipped when they overflow this box's edge (same
-                    fix as RettighederSettings.tsx/UserDetailsPage.tsx). */}
-                <div className="divide-y divide-brand-100 rounded-2xl bg-white">
-                  {isSysadm ? (
-                    <>
-                      {/* sysadm-only Kunde (read-only, from router state — see this component's own doc comment) / Afdeling (a real required select — see canSend/handleSend above) rows. */}
-                      <FieldRow label="Kunde:">
-                        <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                          {costumerName ?? "—"}
-                        </span>
-                      </FieldRow>
-                      <FieldRow
-                        label={
-                          <>
-                            Afdeling: <RequiredMark />
-                          </>
-                        }
-                      >
-                        <select
-                          required
-                          aria-required="true"
-                          disabled={departmentOptions.length <= 1}
-                          value={selectedDepartmentId}
-                          onChange={(e) => setSelectedDepartmentId(e.target.value)}
-                          className="rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <option value="" className="bg-brand-100">
-                            {selectedCostumerId ? "Vælg afdeling:" : "Vælg kunde først"}
-                          </option>
-                          {departmentOptions.map((department) => (
-                            <option key={department.department_id} value={department.department_id}>
-                              {department.name}
-                            </option>
-                          ))}
-                        </select>
-                      </FieldRow>
-                    </>
-                  ) : (
-                    <FieldRow label="Afdeling:">
-                      <span className="text-sm text-brand-800">{afdeling ?? "—"}</span>
-                    </FieldRow>
-                  )}
-                  <FieldRow label="P-plads:">
-                    <input
-                      type="text"
-                      value={parking}
-                      onChange={(e) => setParking(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    />
-                  </FieldRow>
-                  {useVehicleIdent && (
-                    <FieldRow label="Køretøj-ID:">
-                      <input
-                        type="text"
-                        value={vehicleIdent}
-                        onChange={(e) => setVehicleIdent(e.target.value)}
-                        placeholder="valgfri — bruger Nummerplade hvis tom"
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </FieldRow>
-                  )}
-                  <FieldRow
-                    label={
-                      <>
-                        Nummerplade: <RequiredMark />
-                      </>
-                    }
+        {/* Reservationsdetaljer look (user request 2026-12-23), laid out like /edit-vehicle: where the car belongs, the car, the contact person, the installation; the FLEETii contact note last; "Send bestilling" pinned at the bottom. */}
+        <SheetPanel
+          footer={
+            sent ? (
+              <p className="flex min-h-11 items-center justify-center rounded-full bg-accent-50 text-sm font-semibold text-accent-700">Bestillingen er sendt</p>
+            ) : (
+              <Button
+                pill
+                variant="primary"
+                type="button"
+                disabled={!canSend}
+                onClick={() => {
+                  setSendError(null);
+                  setConfirmSendOpen(true);
+                }}
+                className="w-full"
+              >
+                {isSending ? "Sender…" : "Send bestilling til FLEETii"}
+              </Button>
+            )
+          }
+        >
+          {/* The order's main card. Where the car belongs first — sysadm: the Kunde from the header (read-only, see this component's doc comment) and a required Afdeling select; admin: their own active department, read-only. P-plads beside it. */}
+          <TileCard>
+            {isSysadm && <DetailRow label="Kunde">{costumerName ?? "—"}</DetailRow>}
+            <div className="grid grid-cols-2 gap-[10px]">
+              {isSysadm ? (
+                <StackedField label="Afdeling *">
+                  <select
+                    required
+                    aria-required="true"
+                    disabled={departmentOptions.length <= 1}
+                    value={selectedDepartmentId}
+                    onChange={(e) => setSelectedDepartmentId(e.target.value)}
+                    className={STACKED_INPUT_CLASS}
                   >
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="text"
-                        required
-                        aria-required="true"
-                        value={nummerplade}
-                        onChange={(e) => setNummerplade(e.target.value)}
-                        className={`min-w-0 flex-1 ${TEXT_INPUT_CLASSNAME}`}
-                      />
-                      {/* Same lookup-button look/behavior as VehicleCreatePage.tsx's own Køretøj-row button (magnifying glass, spinner while in flight, JSON popup) — see handleOpenMotorApiPopup/autofillFromMotorApi above for why this one always fetches fresh instead of caching. */}
-                      <MotorApiLookupButton
-                        lookup={motorApi}
-                        onClick={handleOpenMotorApiPopup}
-                        disabled={motorApi.loading || !nummerplade.trim()}
-                        ariaLabel="Slå nummerplade op i MotorAPI og udfyld Brand/Mærke/Årgang/Drivmiddel"
-                      />
-                    </div>
-                  </FieldRow>
-                  <FieldRow label="Mærke:">
-                    <input
-                      type="text"
-                      value={brand}
-                      onChange={(e) => setBrand(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    />
-                  </FieldRow>
-                  <FieldRow label="Model:">
-                    <input
-                      type="text"
-                      value={maerke}
-                      onChange={(e) => setMaerke(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    />
-                  </FieldRow>
-                  <FieldRow label="Årgang:">
-                    <input
-                      type="text"
-                      value={aargang}
-                      onChange={(e) => setAargang(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    />
-                  </FieldRow>
-                  <FieldRow label="Drivmiddel:">
-                    <select
-                      value={drivmiddel}
-                      onChange={(e) => setDrivmiddel(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    >
-                      <option value="">Vælg drivmiddel</option>
-                      {DRIVMIDDEL_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </FieldRow>
-                  <FieldRow label="Drivmiddelniveau:">
-                    <input
-                      type="text"
-                      value={fuelLevel}
-                      onChange={(e) => setFuelLevel(e.target.value)}
-                      className={TEXT_INPUT_CLASSNAME}
-                    />
-                  </FieldRow>
-                  <RequiredFieldRow label="Kontaktperson:" value={kontaktperson} onChange={setKontaktperson} />
-                  <RequiredFieldRow label="Kontakt e-mail:" value={kontaktemail} onChange={setKontaktemail} type="email" />
-                  <RequiredFieldRow label="Kontakt tlf.:" value={kontaktnummer} onChange={setKontaktnummer} type="tel" />
-                  <FieldRow
-                    rawLabel
-                    label={
-                      <div className="relative flex items-center justify-between gap-2">
-                        <label htmlFor="needs-fleetii-device" className="text-sm font-medium text-brand-700">
-                          FLEETii device skal installeres:
-                        </label>
-                        <FieldInfoButton
-                          open={openInfoPopover === "device"}
-                          onToggle={() => setOpenInfoPopover((key) => (key === "device" ? null : "device"))}
-                          message="Hvis der ikke er et FLEETii device installeret i køretøjet, skal du tikke denne af"
-                          align="right"
-                        />
-                      </div>
-                    }
-                  >
-                    <input
-                      id="needs-fleetii-device"
-                      type="checkbox"
-                      checked={needsFleetiiDevice}
-                      onChange={(e) => setNeedsFleetiiDevice(e.target.checked)}
-                      className={CHECKBOX_CLASSNAME}
-                    />
-                  </FieldRow>
-                  {!needsFleetiiDevice && (
-                    <FieldRow
-                      rawLabel
-                      label={
-                        <div className="relative flex items-center justify-between gap-2">
-                          <label htmlFor="fleetii-device-id" className="flex-1 text-right text-sm font-medium text-brand-700">
-                            FLEETii device id: <RequiredMark />
-                          </label>
-                          <FieldInfoButton
-                            open={openInfoPopover === "deviceId"}
-                            onToggle={() => setOpenInfoPopover((key) => (key === "deviceId" ? null : "deviceId"))}
-                            message="Angiv id-nummeret på det eksisterende IoT device i køretøjet"
-                            align="right"
-                          />
-                        </div>
-                      }
-                    >
-                      <input
-                        id="fleetii-device-id"
-                        type="text"
-                        required
-                        aria-required="true"
-                        value={fleetiiDeviceId}
-                        onChange={(e) => setFleetiiDeviceId(e.target.value)}
-                        className={TEXT_INPUT_CLASSNAME}
-                      />
-                    </FieldRow>
-                  )}
+                    <option value="">{selectedCostumerId ? "Vælg afdeling" : "Vælg kunde først"}</option>
+                    {departmentOptions.map((department) => (
+                      <option key={department.department_id} value={department.department_id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </StackedField>
+              ) : (
+                <StackedField label="Afdeling">
+                  <input type="text" readOnly disabled value={afdeling ?? "—"} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+              )}
+              <StackedField label="P-plads">
+                <input type="text" value={parking} onChange={(e) => setParking(e.target.value)} placeholder="Valgfri" className={STACKED_INPUT_CLASS} />
+              </StackedField>
+            </div>
+            {/* The car: short fields two to a row (as /edit-vehicle), in the same card as Afdeling/P-plads (user request 2026-12-23: one card instead of two saves vertical space). Køretøj-ID is always shown, greyed and locked when the department doesn't use it. */}
+            <div className="grid grid-cols-2 gap-[10px]">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="new-vehicle-plate" className="text-xs text-brand-500">
+                  Nummerplade *
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="new-vehicle-plate"
+                    type="text"
+                    required
+                    aria-required="true"
+                    value={nummerplade}
+                    onChange={(e) => setNummerplade(e.target.value)}
+                    className={`min-w-0 ${STACKED_INPUT_CLASS}`}
+                  />
+                  {/* Same lookup-button look/behavior as VehicleCreatePage.tsx's own Køretøj-row button (magnifying glass, spinner while in flight, JSON popup) — see handleOpenMotorApiPopup/autofillFromMotorApi above for why this one always fetches fresh instead of caching. */}
+                  <MotorApiLookupButton
+                    lookup={motorApi}
+                    onClick={handleOpenMotorApiPopup}
+                    disabled={motorApi.loading || !nummerplade.trim()}
+                    ariaLabel="Slå nummerplade op i MotorAPI og udfyld Brand/Mærke/Årgang/Drivmiddel"
+                  />
                 </div>
               </div>
+              <StackedField label="Køretøj-ID">
+                <input
+                  type="text"
+                  readOnly={!useVehicleIdent}
+                  disabled={!useVehicleIdent}
+                  value={useVehicleIdent ? vehicleIdent : ""}
+                  onChange={(e) => setVehicleIdent(e.target.value)}
+                  placeholder={useVehicleIdent ? "Valgfri" : "Anvendes ikke"}
+                  aria-label={useVehicleIdent ? "Køretøj-ID, valgfri — nummerpladen bruges hvis tom" : "Køretøj-ID: afdelingen anvender ikke Køretøj-ID"}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+              <StackedField label="Mærke">
+                <input type="text" value={brand} onChange={(e) => setBrand(e.target.value)} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              <StackedField label="Model">
+                <input type="text" value={maerke} onChange={(e) => setMaerke(e.target.value)} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              <StackedField label="Årgang">
+                <input type="text" value={aargang} onChange={(e) => setAargang(e.target.value)} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              <StackedField label="Drivmiddel">
+                <select value={drivmiddel} onChange={(e) => setDrivmiddel(e.target.value)} className={STACKED_INPUT_CLASS}>
+                  <option value="">Vælg</option>
+                  {DRIVMIDDEL_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </StackedField>
+            </div>
+            {/* The three fold buttons in one row (user request 2026-12-23: saves vertical space). Short fixed labels; an open card's button is highlighted instead of renamed. */}
+            <div className="grid grid-cols-3 gap-[10px]">
+              {(
+                [
+                  ["Kontakt", showContact, setShowContact],
+                  ["FLEETii device", showDevice, setShowDevice],
+                  ["Kommentarer", showComments, setShowComments],
+                ] as const
+              ).map(([label, shown, setShown]) => (
+                <Button
+                  key={label}
+                  pill
+                  type="button"
+                  onClick={() => setShown((open) => !open)}
+                  aria-expanded={shown}
+                  className={`px-1 ${shown ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}`}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </TileCard>
 
-              {emailFormatInvalid && <p className="text-xs text-red-600">Ugyldig e-mailadresse.</p>}
-              {phoneFormatInvalid && <p className="text-xs text-red-600">Ugyldigt telefonnummer.</p>}
+          {/* Who FLEETii contacts about the installation: pre-filled from the logged-in user's profile, so folded away behind "Kontakt" (opened by itself when the profile leaves a field empty, see the seeding effect). Kept while folded, and sent. */}
+          <div ref={contactRef} className={showContact ? "" : "hidden"}>
+            <TileCard>
+              <div className="grid grid-cols-2 gap-[10px]">
+                <StackedField label="Kontaktperson *">
+                  <input type="text" required aria-required="true" value={kontaktperson} onChange={(e) => setKontaktperson(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Kontakt tlf. *">
+                  <input type="tel" required aria-required="true" value={kontaktnummer} onChange={(e) => setKontaktnummer(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+              </div>
+              {phoneFormatInvalid && <p className="text-xs text-red-700">Ugyldigt telefonnummer.</p>}
+              <StackedField label="Kontakt e-mail *">
+                <input type="email" required aria-required="true" value={kontaktemail} onChange={(e) => setKontaktemail(e.target.value)} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              {emailFormatInvalid && <p className="text-xs text-red-700">Ugyldig e-mailadresse.</p>}
+            </TileCard>
+          </div>
 
-              <p className="text-right text-xs text-brand-500">
-                <span className="text-red-600">*</span> Feltet skal udfyldes
-              </p>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="comment" className="text-sm font-medium text-brand-700">
-                  Kommentarer:
-                </label>
-                <textarea
-                  id="comment"
-                  rows={3}
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Evt. kommentarer til FLEETii vedr. køretøjet eller installationen."
-                  className="resize-none rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1.5 text-sm text-brand-800 outline-none transition placeholder:text-brand-400 focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
+          {/* The FLEETii device, folded away behind the "FLEETii device" button: whether a device must be fitted (row like the ID rows on /department-settings: label and "?" left, checkbox right), and the existing device's id when not. */}
+          <div ref={deviceRef} className={showDevice ? "" : "hidden"}>
+            <TileCard>
+              <div className="relative flex min-h-7 items-center justify-between gap-2">
+                <div className="relative flex min-w-0 items-center gap-1">
+                  <label htmlFor="needs-fleetii-device" className="min-w-0 text-sm text-brand-900">
+                    FLEETii device skal installeres
+                  </label>
+                  <FieldInfoButton
+                    open={openInfoPopover === "device"}
+                    onToggle={() => setOpenInfoPopover((key) => (key === "device" ? null : "device"))}
+                    message="Hvis der ikke er et FLEETii device installeret i køretøjet, skal du tikke denne af"
+                    align="right"
+                  />
+                </div>
+                <input
+                  id="needs-fleetii-device"
+                  type="checkbox"
+                  checked={needsFleetiiDevice}
+                  onChange={(e) => setNeedsFleetiiDevice(e.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded border-brand-300 text-brand-600 focus:ring-accent-500"
                 />
               </div>
-
-              {sendError && <p className="text-sm text-red-600">{sendError}</p>}
-
-              {sent ? (
-                <span className="flex w-full items-center justify-center rounded-lg bg-accent-50 px-2 py-1.5 text-center text-sm font-semibold text-accent-700">
-                  Bestillingen er sendt
-                </span>
-              ) : (
-                <Button variant="secondary" type="button" disabled={!canSend} onClick={() => void handleSend()} className="w-full">
-                  {isSending ? "Sender…" : "Send bestilling til FLEETii"}
-                </Button>
-              )}
-
-              <div className="flex flex-col gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
-                <p className="text-xs text-brand-700">
-                  Hvis du trykker på knappen ovenfor, sendes der besked til FLEETii, som
-                  herefter vil oprette bilen i FLEETii, og kontakte dig vedr. aftale omkring evt.
-                  installering af FLEETii device i køretøjet.
-                </p>
-                <p className="text-xs text-brand-700">
-                  Hvis du foretrækker det, er du velkommen til at kontakte FLEETii direkte på:
-                </p>
-                <div className="flex flex-col gap-1.5 text-sm text-brand-700">
-                  <div className="flex items-center gap-2">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-brand-500">
-                      <path d="M6.6 10.8c1.4 2.8 3.8 5.2 6.6 6.6l2.2-2.2c.3-.3.7-.4 1.1-.3 1.2.4 2.5.6 3.8.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.6.6 3.8.1.4 0 .8-.3 1.1L6.6 10.8Z" />
-                    </svg>
-                    <a href="tel:+4570608689" className="hover:underline">+45 70 60 86 89</a>
+              {!needsFleetiiDevice && (
+                <div className="flex flex-col gap-1">
+                  {/* relative: anchors the "?" pop-up to this label row. */}
+                  <div className="relative flex items-center justify-between gap-2">
+                    <label htmlFor="fleetii-device-id" className="text-xs text-brand-500">
+                      FLEETii device id *
+                    </label>
+                    <FieldInfoButton
+                      open={openInfoPopover === "deviceId"}
+                      onToggle={() => setOpenInfoPopover((key) => (key === "deviceId" ? null : "deviceId"))}
+                      message="Angiv id-nummeret på det eksisterende IoT device i køretøjet"
+                      align="right"
+                    />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-brand-500">
-                      <rect x="3" y="5" width="18" height="14" rx="2" />
-                      <path d="m4 7 8 6 8-6" />
-                    </svg>
-                    <a href="mailto:info@fleetii.dk" className="hover:underline">info@fleetii.dk</a>
-                  </div>
+                  <input
+                    id="fleetii-device-id"
+                    type="text"
+                    required
+                    aria-required="true"
+                    value={fleetiiDeviceId}
+                    onChange={(e) => setFleetiiDeviceId(e.target.value)}
+                    className={STACKED_INPUT_CLASS}
+                  />
                 </div>
-              </div>
-            </PageSectionBody>
-          </PageSection>
+              )}
+            </TileCard>
+          </div>
+
+
+          {/* Free-text comments for FLEETii, folded away behind the "Kommentarer" button (no label: the button says what it is). Kept while folded, and sent. */}
+          <div ref={commentsRef} className={showComments ? "" : "hidden"}>
+            <TileCard>
+              <textarea
+                rows={3}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                aria-label="Kommentarer vedr. bestillingen"
+                placeholder="Evt. kommentarer til FLEETii vedr. køretøjet eller installationen."
+                className={`${STACKED_INPUT_CLASS} resize-none py-2 placeholder:text-brand-400`}
+              />
+            </TileCard>
+          </div>
+
+
+          {sendError && <p className="text-sm text-red-700">{sendError}</p>}
+
+        </SheetPanel>
       </PageShell>
+
+      {/* The send confirmation: what happens next, FLEETii's direct contact details, Fortryd · Afsend. Stays open while sending (Afsend shows "Sender…"); closes once the send is done, so an error (or the duplicate-plate warning) shows on the page. */}
+      {confirmSendOpen && (
+        <ConfirmDialog
+          message={
+            <div className="flex flex-col gap-3 text-left">
+              <p className="text-sm text-brand-800">
+                Når du sender bestillingen, får FLEETii besked og opretter køretøjet. FLEETii kontakter dig om evt. installation af FLEETii device. Du er også velkommen til at kontakte FLEETii direkte:
+              </p>
+              <div className="flex flex-col gap-2">
+                <DetailRow label="Telefon">
+                  <a href="tel:+4570608689" className="underline-offset-2 hover:underline">
+                    +45 70 60 86 89
+                  </a>
+                </DetailRow>
+                <DetailRow label="E-mail">
+                  <a href="mailto:info@fleetii.dk" className="underline-offset-2 hover:underline">
+                    info@fleetii.dk
+                  </a>
+                </DetailRow>
+              </div>
+            </div>
+          }
+          cancelLabel="Fortryd"
+          confirmLabel="Afsend"
+          confirmPendingLabel="Sender…"
+          isPending={isSending}
+          onCancel={() => setConfirmSendOpen(false)}
+          onConfirm={() => {
+            void handleSend().then(() => setConfirmSendOpen(false));
+          }}
+        />
+      )}
 
       {duplicatePlateOpen && (
         <Modal>
-          <p className="text-sm font-semibold text-red-600">
-            Dette køretøj er allerede registreret i FLEETii - check om nummerpladen er angivet korrekt
-          </p>
-          <button
-            type="button"
-            onClick={() => setDuplicatePlateOpen(false)}
-            className="mt-4 w-full rounded-lg border border-red-600 bg-red-50 px-2 py-1.5 text-sm font-semibold text-red-700 transition hover:bg-red-100"
-          >
+          <p className="text-sm font-semibold text-red-700">Dette køretøj er allerede registreret i FLEETii - check om nummerpladen er angivet korrekt</p>
+          <Button pill type="button" onClick={() => setDuplicatePlateOpen(false)} className="mt-4 w-full">
             OK
-          </button>
+          </Button>
         </Modal>
       )}
     </>

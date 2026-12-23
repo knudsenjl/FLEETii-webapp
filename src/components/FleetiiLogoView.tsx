@@ -1,7 +1,6 @@
 // The FLEETii wordmark image, props-only: no router or auth. FleetiiLogo.tsx
 // wraps it with the app's "click to go to your home page" wiring; this file
-// exists separately so the design system library (.design-sync/entry.ts) can
-// ship the logo without pulling in AuthContext/Supabase.
+// keeps the markup free of AuthContext/Supabase/router.
 import logo from "../assets/fleetii-logo.png";
 
 export interface FleetiiLogoViewProps {

@@ -53,12 +53,21 @@ export function WifiOffIcon(props: LineIconProps) {
   );
 }
 
-/** Shield with a check mark: startspærre (immobiliser). */
-export function ShieldCheckIcon(props: LineIconProps) {
+/** Fill colours for ShieldCheckIcon: red-700 (#b91c1c) and brand-500 (#425c79). */
+const SHIELD_FILL = { red: "#b91c1c", grey: "#425c79" } as const;
+
+/**
+ * Shield with a check mark: startspærre (immobiliser). `fill` colours the
+ * inside of the shield (red or grey, see lib/immobilizer.ts's
+ * immobilizerIcon for which state gets which) and turns the check mark
+ * white so it stays readable; the outline keeps the parent's colour.
+ * Without `fill` it is a plain outline icon.
+ */
+export function ShieldCheckIcon({ fill, ...props }: LineIconProps & { fill?: keyof typeof SHIELD_FILL }) {
   return (
     <LineIcon {...props}>
-      <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" />
-      <path d="M9 12l2 2 4-4" />
+      <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" fill={fill ? SHIELD_FILL[fill] : "none"} />
+      <path d="M9 12l2 2 4-4" stroke={fill ? "#ffffff" : undefined} />
     </LineIcon>
   );
 }
@@ -86,6 +95,17 @@ export function FuelIcon(props: LineIconProps) {
   );
 }
 
+/** Gauge: a speedometer dial with a needle — the mileage (Kilometer tile). */
+export function GaugeIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M3.5 17a9 9 0 1 1 17 0" />
+      <path d="M12 14l4-5" />
+      <circle cx="12" cy="14" r="1.5" />
+    </LineIcon>
+  );
+}
+
 /** Route: two points joined by a winding road — the remaining range (Rækkevidde). */
 export function RouteIcon(props: LineIconProps) {
   return (
@@ -97,14 +117,76 @@ export function RouteIcon(props: LineIconProps) {
   );
 }
 
-/** Battery: the 12 V starter battery. */
-export function BatteryIcon(props: LineIconProps) {
+/**
+ * Battery: the 12 V starter battery. `filled` (battery low) fills the body
+ * red (#b91c1c, red-700) and draws the +/- marks white, like ShieldCheckIcon's
+ * filled state; the outline keeps the parent's colour.
+ */
+export function BatteryIcon({ filled = false, ...props }: LineIconProps & { filled?: boolean }) {
+  const markStroke = filled ? "#ffffff" : undefined;
   return (
     <LineIcon {...props}>
-      <rect x="2" y="7" width="17" height="10" rx="2" />
+      <rect x="2" y="7" width="17" height="10" rx="2" fill={filled ? "#b91c1c" : "none"} />
       <path d="M22 11v2" />
-      <path d="M6 12h3" />
-      <path d="M13 12h3M14.5 10.5v3" />
+      <path d="M6 12h3" stroke={markStroke} />
+      <path d="M13 12h3M14.5 10.5v3" stroke={markStroke} />
+    </LineIcon>
+  );
+}
+
+/** Calendar: reservations (AdminFrontpage.tsx's Reservationer card). */
+export function CalendarIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M8 3v4M16 3v4" />
+    </LineIcon>
+  );
+}
+
+/** Car seen from the side: vehicles (AdminFrontpage.tsx's Køretøjer card). */
+export function CarIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M3 16v-3l2-5h11l3 5h2v3h-2" />
+      <path d="M9 16h6" />
+      <path d="M3 16h1" />
+      <circle cx="6.5" cy="16.5" r="2" />
+      <circle cx="17" cy="16.5" r="2" />
+      <path d="M6 13h13" />
+    </LineIcon>
+  );
+}
+
+/** Three people: the organisation, its departments and users (AdminFrontpage.tsx's Organisation card). */
+export function UsersIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6" />
+      <path d="M18 14.2a5 5 0 0 1 3 4.8v1" />
+    </LineIcon>
+  );
+}
+
+/** One person: a single guest or user (DropInGuestPage.tsx's Gæst card). */
+export function UserIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+    </LineIcon>
+  );
+}
+
+/** Envelope: an email that will be sent (DropInGuestPage.tsx's info card). */
+export function MailIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3 7l9 6 9-6" />
     </LineIcon>
   );
 }
@@ -124,6 +206,15 @@ export function ChevronRightIcon(props: LineIconProps) {
   return (
     <LineIcon {...props}>
       <path d="M9 6l6 6-6 6" />
+    </LineIcon>
+  );
+}
+
+/** Chevron pointing down: marks a dropdown (drawn in place of the browser's own arrow, so it lines up with ChevronRightIcon buttons). */
+export function ChevronDownIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M6 9l6 6 6-6" />
     </LineIcon>
   );
 }

@@ -5,9 +5,10 @@ import { bookingsListPathForRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { Button } from "../components/Button";
-import { PageSection } from "../components/PageSection";
-import { PageSectionBody } from "../components/PageSectionBody";
-import { SectionHeading } from "../components/SectionHeading";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard } from "../components/TileCard";
+import { DetailRow } from "../components/DetailRow";
+import { BriefcaseIcon, CarIcon, ClockIcon, UserIcon } from "../components/LineIcons";
 import { supabase } from "../lib/supabase";
 import {
   BOOKING_ID_COLUMN,
@@ -21,7 +22,6 @@ import { fetchVehicleConflictWindows } from "../lib/bookingWindows";
 import { formatDanishDateTimeShort, nowUtcIso } from "../lib/time";
 import type { DropInGuest } from "../lib/dropIn";
 import { callFunction } from "../lib/callFunction";
-import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /** The selected vehicle, as passed in via router state from AvailablePage. */
 type ReservationVehicle = {
@@ -38,7 +38,7 @@ type ReservationVehicle = {
  * "bookings" table — inserting a new row normally, or updating the existing
  * one when reached via BookingDetailsPage's "Rediger reservation" (carries
  * editingBookingId through router state from ReservationPage/AvailablePage).
- * "Annuller" carries the full incoming state back to AvailablePage unchanged
+ * "Fortryd" (was "Annuller") carries the full incoming state back to AvailablePage unchanged
  * (rather than dropping it), so editingBookingId/editingVehicleId survive
  * the round trip instead of stranding the admin mid-edit. Redirects to the
  * fleet's/own bookings list on success depending on role.
@@ -62,8 +62,6 @@ type ReservationVehicle = {
  * email in one call. Lands on the new booking's details page afterwards.
  */
 export function ConfirmPage() {
-  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
-  const wide = useWideLayoutActive();
   const { session, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -265,70 +263,64 @@ export function ConfirmPage() {
     navigate(`/booking-details/${result.bookingId}`, { replace: true });
   };
 
-  /** [label, value] — Start/Slut show "dd/mm" (dropping the year). Kunde/afdeling comes first — a final, read-only "security check" confirming which department this booking is actually about to be written to, before "Bekræft" is pressed. Køretøj comes right after it. */
-  const rows: [string, string][] = [
-    ["Kunde/afdeling:", state?.departmentLabel ?? ""],
-    ["Køretøj:", `${vehicle.plate}: ${vehicle.vehicle}`],
-    ["Reserveret til:", brugerLabel],
-    ...(dropInGuest
-      ? ([
-          ["Email:", dropInGuest.email],
-          ["Telefon:", dropInGuest.phone],
-          ["Adresse:", dropInGuest.address],
-          ["Kørekort-nr.:", dropInGuest.licenseNo],
-          ["Legitimation:", dropInGuest.idChecked ? "Kontrolleret" : "Ikke kontrolleret"],
-        ] as [string, string][])
-      : []),
-    ["Anvendelse:", anvendelse],
-    ["Start:", reservationStart ? formatDanishDateTimeShort(reservationStart) : ""],
-    ["Slut:", reservationEnd ? formatDanishDateTimeShort(reservationEnd) : "Ingen slutdato"],
-  ];
+  /** Start/Slut as "dd/mm HH:MM" (dropping the year). */
+  const startLabel = reservationStart ? formatDanishDateTimeShort(reservationStart) : "—";
+  const endLabel = reservationEnd ? formatDanishDateTimeShort(reservationEnd) : "Ingen slutdato";
 
   return (
     <PageShell>
-      <PageHeader title={editingBookingId ? "Bekræft ændring" : "Bekræft reservation"} />
+      {/* Drop-in gets its own title (user request 2026-12-23), since the page has no second heading saying so any more. */}
+      <PageHeader title={editingBookingId ? "Bekræft ændring" : dropInGuest ? "Bekræft reservation - Drop-in" : "Bekræft reservation"} />
 
-          <PageSection>
-            <PageSectionBody>
-              <SectionHeading>
-                {editingBookingId ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"}
-              </SectionHeading>
+      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with Fortryd · Bekræft pinned at the bottom, the summary as read-only cards. Kunde/afdeling stays the first row of the Reservation card: a final "security check" of the department before Bekræft writes it (see this component's doc comment). */}
+      <SheetPanel
+        footer={
+          <div className="grid grid-cols-2 gap-[10px]">
+            <Button pill type="button" onClick={() => navigate("/available", { state })} disabled={isSubmitting}>
+              Fortryd
+            </Button>
+            <Button pill variant="primary" type="button" onClick={() => void handleConfirm()} disabled={isSubmitting}>
+              {isSubmitting ? "Bekræfter…" : "Bekræft"}
+            </Button>
+          </div>
+        }
+      >
+        <TileCard title="Reservation" icon={<BriefcaseIcon />}>
+          <div className="flex flex-col gap-2">
+            <DetailRow label="Kunde/afdeling">{state?.departmentLabel || "—"}</DetailRow>
+            <DetailRow label="Reserveret til">{brugerLabel || "—"}</DetailRow>
+            <DetailRow label="Anvendelse">{anvendelse || "—"}</DetailRow>
+          </div>
+        </TileCard>
 
-              <div className="overflow-hidden rounded-none border border-brand-100">
-                <div className="divide-y divide-brand-100 bg-white">
-                  {rows.map(([label, value]) => (
-                    <div key={label} className="grid grid-cols-[0.4fr_1fr] px-1 py-0.5 text-[0.7rem] text-brand-700">
-                      <div className="whitespace-nowrap border-r border-brand-100 pr-1 font-medium">{label}</div>
-                      <div className="whitespace-nowrap px-1">{value}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+        <TileCard title="Køretøj" icon={<CarIcon />}>
+          <div className="flex flex-col gap-2">
+            <DetailRow label="Køretøj">{vehicle.plate}</DetailRow>
+            <DetailRow label="Model">{vehicle.vehicle || "—"}</DetailRow>
+          </div>
+        </TileCard>
 
-              {error && <p className="text-sm text-red-600">{error}</p>}
+        <TileCard title="Tidspunkt" icon={<ClockIcon />}>
+          <div className="flex flex-col gap-2">
+            <DetailRow label="Start">{startLabel}</DetailRow>
+            <DetailRow label="Slut">{endLabel}</DetailRow>
+          </div>
+        </TileCard>
 
-              <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => navigate("/available", { state })}
-                  disabled={isSubmitting}
-                  className="flex-1"
-                >
-                  Annuller
-                </Button>
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => void handleConfirm()}
-                  disabled={isSubmitting}
-                  className="flex-1"
-                >
-                  {isSubmitting ? "Bekræfter…" : editingBookingId ? "Bekræft ændring" : "Bekræft reservation"}
-                </Button>
-              </div>
-            </PageSectionBody>
-          </PageSection>
+        {dropInGuest && (
+          <TileCard title="Gæst" icon={<UserIcon />}>
+            <div className="flex flex-col gap-2">
+              <DetailRow label="Email">{dropInGuest.email}</DetailRow>
+              <DetailRow label="Telefon">{dropInGuest.phone}</DetailRow>
+              <DetailRow label="Adresse">{dropInGuest.address}</DetailRow>
+              <DetailRow label="Kørekort-nr.">{dropInGuest.licenseNo}</DetailRow>
+              <DetailRow label="Legitimation">{dropInGuest.idChecked ? "Kontrolleret" : "Ikke kontrolleret"}</DetailRow>
+            </div>
+          </TileCard>
+        )}
+
+        {error && <p className="text-sm text-red-700">{error}</p>}
+      </SheetPanel>
     </PageShell>
   );
 }

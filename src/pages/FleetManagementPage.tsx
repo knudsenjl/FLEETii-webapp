@@ -8,7 +8,6 @@ import { MapOverlayMessage } from "../components/MapOverlayMessage";
 import { PageShell } from "../components/PageShell";
 import { InlinePopup } from "../components/InlinePopup";
 import { LeafletMap } from "../components/LeafletMap";
-import { SectionHeading } from "../components/SectionHeading";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { formatVehicleIdentLabel, toDisplayVehicle, type DisplayVehicle } from "../lib/bookings";
@@ -17,6 +16,7 @@ import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
+import { pageTitle } from "../lib/pageTitle";
 
 /** Fallback map center used when the department has no vehicles with a GPS fix yet — same as BookingDetailsPage/VehicleDetailsPage's "no GPS position" fallback, showing all of Denmark rather than one city. */
 const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
@@ -58,7 +58,7 @@ function isPageReload(): boolean {
 }
 
 /**
- * Admin "Kort over flåden" page (formerly "Flådestyring") ("/fleet-map"): a single map showing every
+ * Admin "Kort over køretøjer" page (formerly "Flådestyring") ("/fleet-map"): a single map showing every
  * vehicle in scope, clustered by default (toggleable via clusterMarkers
  * below), with the first in-scope vehicle as the "primary" marker (used to
  * center the map) and the rest as extra markers. Clicking any marker jumps
@@ -254,7 +254,7 @@ export function FleetManagementPage() {
   return (
     <PageShell>
       <PageHeader
-        title="Kort over flåden"
+        title={pageTitle("Kort over køretøjer", targetCostumerName)}
         koretoejFilter={{
           label: "Køretøj",
           value: filterPlate,
@@ -264,10 +264,8 @@ export function FleetManagementPage() {
       />
 
       <section className={`flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
-        <div className="flex items-center justify-between gap-2 space-y-4">
-          <SectionHeading>
-            Kort over flåden{targetCostumerName ? ` hos ${targetCostumerName}` : ""}
-          </SectionHeading>
+        {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
+        <div className="flex items-center justify-end gap-2 space-y-4">
           <div className="flex shrink-0 items-center gap-2">
             {vehiclesWithoutGps.length > 0 && (
               // z-[1001] — Leaflet's own controls/panes reach z-index 1000 (see the empty-notice's z-[1000] further down); this div otherwise has no z-index of its own, so its InlinePopup would lose to Leaflet's much higher values in the shared ambient stacking context and render underneath the map.

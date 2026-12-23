@@ -15,6 +15,8 @@ import { FleetiiLogo } from "../components/FleetiiLogo";
 import { TypingHeader } from "../components/TypingHeader";
 import { InlinePopup } from "../components/InlinePopup";
 import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
+import { Button } from "../components/Button";
+import { PHONE_INPUT_CLASS } from "../lib/formStyles";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
 import { isSysadm } from "../lib/roles";
 import { reportClientError } from "../lib/reportClientError";
@@ -317,9 +319,10 @@ export function LoginPage() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-sm shrink-0 overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-xl shadow-brand-900/5"
+        // Reservationsdetaljer look (user request 2026-12-23): the white panel's 24 px radius and soft shadow, stacked fields, a filled pill "Log ind".
+        className="w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
       >
-        <div className="relative min-h-[22rem] p-6 sm:p-8">
+        <div className="relative px-5 pt-4 pb-5">
           <button
             type="button"
             onClick={() => {
@@ -332,7 +335,7 @@ export function LoginPage() {
               navigate("/about");
             }}
             aria-label="Om FLEETii"
-            className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-brand-200 bg-brand-50 font-serif text-base font-bold italic text-brand-700 transition hover:bg-brand-100"
+            className="tap-target-44 absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-full border border-brand-200 bg-white font-serif text-base font-bold text-brand-700 italic transition hover:bg-brand-100"
           >
             i
           </button>
@@ -347,16 +350,12 @@ export function LoginPage() {
                 exit="exit"
                 transition={{ duration: 0.3, ease: "easeOut" }}
                 onSubmit={handleCredentialsSubmit}
-                className="flex flex-col gap-4"
+                className="flex flex-col gap-3"
               >
-                <div>
-                  <h2 className="text-lg font-semibold text-brand-900">
-                    Log ind
-                  </h2>
-                </div>
+                <h2 className="flex min-h-8 items-center text-base font-semibold text-brand-900">Log ind</h2>
 
-                <label className="flex flex-col gap-1.5 text-sm font-medium text-brand-700">
-                  Brugernavn / e-mail
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-brand-500">Brugernavn / e-mail</span>
                   <div className="relative">
                     {/* text-[16px] (an absolute value, not a rem-based text-* class) rather than the label's own text-sm — iOS Safari force-zooms the whole tab in when a focused field's computed font-size is under 16px, and html's font-size:87.5% shrinks every rem-based size below that threshold (see BookingPage.tsx's own fix for the exact symptom this avoids). Only genuinely-focusable text fields on pages a role-"user" Bruger can reach on their phone need this — see SetPasswordPage.tsx/ReservationPage.tsx's own inputs for the other spots. Admin-only desktop-oriented forms deliberately don't carry this, so their fields stay visually consistent with this app's normal (smaller) text sizing instead. */}
                     <input
@@ -365,14 +364,14 @@ export function LoginPage() {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="dig@virksomhed.dk"
-                      className="w-full rounded-lg border border-brand-200 bg-brand-50/50 px-3.5 py-2.5 pr-9 text-[16px] text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
+                      className={`${PHONE_INPUT_CLASS} pr-11`}
                     />
                     {username && (
                       <button
                         type="button"
                         onClick={() => setUsername("")}
                         aria-label="Ryd brugernavn"
-                        className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-brand-400 transition hover:bg-brand-100 hover:text-brand-600"
+                        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-brand-400 transition hover:text-brand-600"
                       >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                           <path d="M18 6 6 18" />
@@ -383,18 +382,18 @@ export function LoginPage() {
                   </div>
                 </label>
 
-                <label className="flex flex-col gap-1.5 text-sm font-medium text-brand-700">
-                  Adgangskode
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-brand-500">Adgangskode</span>
                   <input
                     type="password"
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="rounded-lg border border-brand-200 bg-brand-50/50 px-3.5 py-2.5 text-[16px] text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
+                    className={PHONE_INPUT_CLASS}
                   />
                 </label>
 
-                <label className="flex items-center gap-2 text-sm font-medium text-brand-700">
+                <label className="flex min-h-11 items-center gap-2 text-sm text-brand-700">
                   <input
                     type="checkbox"
                     checked={rememberMe}
@@ -407,7 +406,7 @@ export function LoginPage() {
                 {error && (
                   <p
                     role="alert"
-                    className="animate-fade-in rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+                    className="animate-fade-in rounded-[10px] bg-red-50 px-3 py-2 text-sm text-red-700"
                   >
                     {error}
                     {errorDetail && (
@@ -419,19 +418,15 @@ export function LoginPage() {
                 {resetMessage && (
                   <p
                     role="status"
-                    className="animate-fade-in rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700"
+                    className="animate-fade-in rounded-[10px] bg-accent-50 px-3 py-2 text-sm text-accent-700"
                   >
                     {resetMessage}
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={submitting || loading}
-                  className="mt-2 inline-flex items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                >
+                <Button pill variant="primary" type="submit" disabled={submitting || loading} className="mt-1 w-full text-sm">
                   {submitting ? "Logger ind…" : loading ? "Indlæser…" : "Log ind"}
-                </button>
+                </Button>
 
                 {/* Deliberately placed AFTER the submit button (and as a plain
                     text link, not a bordered button) rather than beside the
@@ -445,7 +440,7 @@ export function LoginPage() {
                   type="button"
                   onClick={() => void handleForgotPassword()}
                   disabled={resetSubmitting}
-                  className="text-center text-sm font-medium text-brand-600 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                  className="min-h-11 text-center text-sm font-medium text-brand-600 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {resetSubmitting ? "Sender…" : "Skift adgangskode"}
                 </button>

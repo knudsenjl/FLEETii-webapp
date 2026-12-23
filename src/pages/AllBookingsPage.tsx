@@ -11,7 +11,7 @@ import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
 import { Button } from "../components/Button";
 import { InlinePopup } from "../components/InlinePopup";
 import { TableMessageRow } from "../components/TableMessageRow";
-import { SectionHeading } from "../components/SectionHeading";
+import { ListCard, ListCardMessage, ListCardMeta, ListCardRow } from "../components/ListCard";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { useTimedFlag } from "../hooks/useTimedFlag";
@@ -19,6 +19,7 @@ import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { supabase } from "../lib/supabase";
 import {
   BOOKINGS_SELECT_COLUMNS,
+  bookingPeriodLines,
   formatBookingPeriod,
   formatVehicleIdentLabel,
   formatVehicleLabel,
@@ -217,7 +218,25 @@ export function AllBookingsPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
-            title="Reservationsoverblik"
+            title="Reservationer - Aktive"
+            titleAside={
+              // "?" help, moved up from the list's own heading row (user request 2026-12-23). tap-target-44: the 20 px button gets a 44 px tap area (UI rules).
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => triggerNotImplemented("info")}
+                  aria-label="Mere information"
+                  className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 text-[0.65rem] font-bold leading-none text-brand-600 transition hover:bg-brand-50"
+                >
+                  ?
+                </button>
+                <InlinePopup
+                  visible={notImplementedKey === "info"}
+                  message="Vælg en af disse reservationer for at kunne se detaljer, rette reservationen, eller aflyse reservationen"
+                  align="right"
+                />
+              </div>
+            }
             brugerFilter={{
               label: useUserIdent ? "Bruger-ID" : "Bruger",
               value: filterUser,
@@ -237,110 +256,124 @@ export function AllBookingsPage() {
 
           <PageSection>
             <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
-              <div className="flex items-center justify-between gap-2">
-                <SectionHeading>Aktive reservationer</SectionHeading>
-                <div className="flex items-center gap-2">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => triggerNotImplemented("info")}
-                      aria-label="Mere information"
-                      className="flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 text-[0.65rem] font-bold leading-none text-brand-600 transition hover:bg-brand-50"
-                    >
-                      ?
-                    </button>
-                    <InlinePopup
-                      visible={notImplementedKey === "info"}
-                      message="Vælg en af disse reservationer for at kunne se detaljer, rette reservationen, eller aflyse reservationen"
-                      align="right"
-                    />
-                  </div>
-                </div>
-              </div>
+              {/* No second heading: the page title in the top bar says it (user request 2026-12-23). The "?" help button sits at the right end of that title bar (titleAside). */}
 
-              <div className="flex min-w-0 max-h-[50vh] flex-col overflow-auto rounded-none border border-brand-100">
-                {/* Not table-fixed: Bruger/Køretøj (or Reg.nr)/Periode are all
-                    w-px (shrink to their actual content — only meaningful
-                    under table-layout:auto, table-fixed ignores content
-                    entirely). Model has none of these — combined with
-                    `max-w-0 truncate` on its cells (max-w-0 is what exempts
-                    it from contributing its full intrinsic width to the
-                    auto-layout algorithm — `truncate` alone does not, the
-                    table then just grows and scrolls sideways), it absorbs
-                    whatever space the others leave over and clips with "…",
-                    same end result as the old table-fixed approach. */}
-                <table className={TABLE_CLASSNAME}>
-                  <thead className={STICKY_THEAD_CLASSNAME}>
-                    <tr>
-                      <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Bruger</th>
-                      <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
-                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Model</th>
-                      <th className="w-px whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-right">Periode</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brand-100 bg-white">
-                    {loading && (
-                      <TableMessageRow colSpan={4}>Indlæser reservationer…</TableMessageRow>
-                    )}
-                    {!loading && error && (
-                      <TableMessageRow colSpan={4} variant="error">{error}</TableMessageRow>
-                    )}
-                    {!loading && !error && filteredBookings.length === 0 && (
-                      <TableMessageRow colSpan={4}>
-                        {hasActiveFilter ? "Ingen reservationer matcher filteret." : "Ingen aktive reservationer."}
-                      </TableMessageRow>
-                    )}
-                    {!loading &&
-                      !error &&
-                      filteredBookings.map((booking, index) => {
-                        const isAlternate = index % 2 === 1;
-                        const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
-                        const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
-                        return (
-                          <tr
-                            key={booking.id}
-                            role="button"
-                            tabIndex={0}
-                            onClick={goToBooking}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                goToBooking();
-                              }
-                            }}
-                            className={`cursor-pointer transition ${
-                              isAlternate
-                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                : "bg-white text-brand-700 hover:bg-brand-50"
-                            }`}
-                          >
-                            <td
-                              className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5"
+              {wide ? (
+                <div className="flex min-w-0 max-h-[50vh] flex-col overflow-auto rounded-none border border-brand-100">
+                  {/* Not table-fixed: Bruger/Køretøj (or Reg.nr)/Periode are all
+                      w-px (shrink to their actual content — only meaningful
+                      under table-layout:auto, table-fixed ignores content
+                      entirely). Model has none of these — combined with
+                      `max-w-0 truncate` on its cells (max-w-0 is what exempts
+                      it from contributing its full intrinsic width to the
+                      auto-layout algorithm — `truncate` alone does not, the
+                      table then just grows and scrolls sideways), it absorbs
+                      whatever space the others leave over and clips with "…",
+                      same end result as the old table-fixed approach. */}
+                  <table className={TABLE_CLASSNAME}>
+                    <thead className={STICKY_THEAD_CLASSNAME}>
+                      <tr>
+                        <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Bruger</th>
+                        <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
+                        <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Model</th>
+                        <th className="w-px whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-right">Periode</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brand-100 bg-white">
+                      {loading && (
+                        <TableMessageRow colSpan={4}>Indlæser reservationer…</TableMessageRow>
+                      )}
+                      {!loading && error && (
+                        <TableMessageRow colSpan={4} variant="error">{error}</TableMessageRow>
+                      )}
+                      {!loading && !error && filteredBookings.length === 0 && (
+                        <TableMessageRow colSpan={4}>
+                          {hasActiveFilter ? "Ingen reservationer matcher filteret." : "Ingen aktive reservationer."}
+                        </TableMessageRow>
+                      )}
+                      {!loading &&
+                        !error &&
+                        filteredBookings.map((booking, index) => {
+                          const isAlternate = index % 2 === 1;
+                          const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
+                          const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
+                          return (
+                            <tr
+                              key={booking.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={goToBooking}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  goToBooking();
+                                }
+                              }}
+                              className={`cursor-pointer transition ${
+                                isAlternate
+                                  ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
+                                  : "bg-white text-brand-700 hover:bg-brand-50"
+                              }`}
                             >
-                              {bookingUserLabel(booking, useUserIdent) ?? "—"}
-                            </td>
-                            <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
-                              {formatVehicleIdentLabel(
-                                identByVehicleId[booking.vehicle]?.vehicleIdent,
-                                identByVehicleId[booking.vehicle]?.numberPlate,
-                                useVehicleIdent,
-                              )}
-                              {identByVehicleId[booking.vehicle]?.blocked && (
-                                <BlockedBadge className="ml-2" />
-                              )}
-                            </td>
-                            <td
-                              className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium"
-                            >
-                              {twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : booking.vehicle}
-                            </td>
-                            <td className="whitespace-nowrap px-2 py-0.5 text-right">{formatBookingPeriod(booking, true)}</td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+                              <td
+                                className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5"
+                              >
+                                {bookingUserLabel(booking, useUserIdent) ?? "—"}
+                              </td>
+                              <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
+                                {formatVehicleIdentLabel(
+                                  identByVehicleId[booking.vehicle]?.vehicleIdent,
+                                  identByVehicleId[booking.vehicle]?.numberPlate,
+                                  useVehicleIdent,
+                                )}
+                                {identByVehicleId[booking.vehicle]?.blocked && (
+                                  <BlockedBadge className="ml-2" />
+                                )}
+                              </td>
+                              <td
+                                className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium"
+                              >
+                                {twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : booking.vehicle}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-0.5 text-right">{formatBookingPeriod(booking, true)}</td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                // Phone layout: the list layout from /admin's Kunder card (user request 2026-12-23: cards on phones, the table in wide format). No card title: the page title already says "Reservationer" (user request 2026-12-23). Line 1 Køretøj (+ Blokeret), line 2 "Bruger · Model", the period at the right on two short lines.
+                <ListCard twoLine visibleRows="fill">
+                  {loading && <ListCardMessage>Indlæser reservationer…</ListCardMessage>}
+                  {!loading && error && <ListCardMessage error>{error}</ListCardMessage>}
+                  {!loading && !error && filteredBookings.length === 0 && (
+                    <ListCardMessage>{hasActiveFilter ? "Ingen reservationer matcher filteret." : "Ingen aktive reservationer."}</ListCardMessage>
+                  )}
+                  {!loading &&
+                    !error &&
+                    filteredBookings.map((booking) => {
+                      const twoHireVehicle = vehicles.find((v) => v.vehicleId === booking.vehicle);
+                      const ident = identByVehicleId[booking.vehicle];
+                      return (
+                        <ListCardRow
+                          key={booking.id}
+                          label={formatVehicleIdentLabel(ident?.vehicleIdent, ident?.numberPlate, useVehicleIdent)}
+                          sublabel={[bookingUserLabel(booking, useUserIdent) ?? "—", twoHireVehicle ? `${twoHireVehicle.brand} ${twoHireVehicle.model}` : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          onClick={() => navigate(`/booking-details/${booking.id}`, { state: { booking } })}
+                          badges={
+                            <>
+                              {ident?.blocked && <BlockedBadge />}
+                              <ListCardMeta lines={bookingPeriodLines(booking)} />
+                            </>
+                          }
+                        />
+                      );
+                    })}
+                </ListCard>
+              )}
 
               <div className={`flex flex-col gap-3 pt-2 ${wide ? "sm:flex-row sm:justify-end" : ""}`}>
                 <Button

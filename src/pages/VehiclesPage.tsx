@@ -7,11 +7,11 @@ import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { PageSection } from "../components/PageSection";
 import { BlockedBadge } from "../components/BlockedBadge";
+import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
+import { ListCard, ListCardMessage, ListCardRow } from "../components/ListCard";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
 import { Button } from "../components/Button";
-import { CarGlyph } from "../components/CarGlyph";
-import { VehicleHealthIndicator } from "../components/VehicleHealthIndicator";
-import { SectionHeading } from "../components/SectionHeading";
 import { TableMessageRow } from "../components/TableMessageRow";
 import { supabase } from "../lib/supabase";
 import { toDisplayVehicle, type DisplayVehicle } from "../lib/bookings";
@@ -20,6 +20,7 @@ import { getVehicleHealthIssues } from "../lib/vehicleHealth";
 import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
 import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
+import { pageTitle } from "../lib/pageTitle";
 
 type Vehicle = DisplayVehicle;
 
@@ -103,6 +104,8 @@ export function VehiclesPage() {
     ),
   }));
   useStaleSignalRefresh(healthEntries);
+  /** Wide format: the table; phone layout: the card list (user request 2026-12-23). */
+  const wide = useWideLayoutActive();
 
   /** UNLOCKED/ALL-COSTUMERS modes only — loads the target costumer's own departments (or, with no targetCostumerId at all, every department platform-wide — only reachable by a sysadm, see fetchDepartmentOptions' own doc comment), for computing which vehicles are in scope below (via their department_ids). Skipped entirely when targetDepartmentId is set (whether LOCKED via router state or soft-narrowed via the global header), which doesn't need any department list at all, and for a regular admin with no targetCostumerId (can't happen — they always have their own). */
   useEffect(() => {
@@ -173,7 +176,7 @@ export function VehiclesPage() {
   return (
     <PageShell minWidth0>
       <PageHeader
-            title="Køretøjsadministration"
+            title={pageTitle("Køretøjer", targetCostumerName, targetDepartmentName)}
             koretoejFilter={{
               label: "Køretøj",
               value: filterPlate,
@@ -184,81 +187,96 @@ export function VehiclesPage() {
 
           <PageSection>
             <div className="flex min-w-0 min-h-0 flex-1 flex-col gap-4">
-              <div className="flex items-center justify-between gap-2">
-                <SectionHeading>
-                  Køretøjer{targetCostumerName ? ` hos ${targetCostumerName}` : ""}
-                  {targetDepartmentName ? ` — ${targetDepartmentName}` : ""}
-                </SectionHeading>
-              </div>
+              {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
 
-              <div className="flex min-w-0 min-h-0 flex-col overflow-auto rounded-none border border-brand-100">
-                <table className={TABLE_CLASSNAME}>
-                  <thead className={STICKY_THEAD_CLASSNAME}>
-                    <tr>
-                      <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
-                      <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Model</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brand-100 bg-white">
-                    {filteredVehicles.length === 0 && (
-                      <TableMessageRow colSpan={2}>
-                        {!targetCostumerId && !isSysadm
-                          ? "Ingen kunde valgt."
-                          : filterPlate
-                            ? "Ingen køretøjer matcher filteret."
-                            : "Ingen køretøjer fundet."}
-                      </TableMessageRow>
-                    )}
-                    {filteredVehicles.map((vehicle, index) => {
-                      const isAlternate = index % 2 === 1;
-                      const goToVehicle = () => navigate(`/vehicle-details/${vehicle.vehicleId}`, { state: { vehicle } });
-                      const healthIssues = healthEntries[index].issues;
-                      return (
-                        <tr
-                          key={vehicle.vehicleId}
-                          role="button"
-                          tabIndex={0}
-                          onClick={goToVehicle}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              goToVehicle();
-                            }
-                          }}
-                          className={`cursor-pointer transition ${
-                            isAlternate
-                              ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                              : "bg-white text-brand-700 hover:bg-brand-50"
-                          }`}
-                        >
-                          <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
-                            {vehicle.plate}
-                            {blockedByVehicleId[vehicle.vehicleId] && (
-                              <BlockedBadge className="ml-2" />
-                            )}
-                          </td>
-                          {/* max-w-0 stops the model text from widening the table (table-layout:auto would otherwise size the column to the full unclipped text and make the wrapper scroll sideways) — the column still gets all the space Køretøj's w-px leaves over, and the text clips with "…" when that runs out. Full text stays available in the tooltip. Same technique as AllBookingsPage.tsx/AvailablePage.tsx/DepartmentPage.tsx. */}
-                          <td className="max-w-0 whitespace-nowrap px-2 py-0.5">
-                            <div className="flex min-w-0 items-center justify-between gap-2">
-                              <span className="min-w-0 truncate">{vehicle.vehicle}</span>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {/* Driving-vehicle icon, same trip_detected convention as VehicleDetailsPage.tsx's header/BookingPage.tsx's hero card — placed right before the "!" health button, both right-aligned in this cell. */}
-                                {vehicle.tripDetected === "TRUE" && <CarGlyph className="h-5 w-8 shrink-0 text-green-600" label="Kører" />}
-                                {/* Reserves the "!" button's own h-4 w-4 footprint even when healthy (VehicleHealthIndicator renders nothing at all for an empty issues list) — otherwise a healthy row's CarGlyph above would sit further right than a row with a real "!" next to it, since this whole group is right-aligned via the parent's justify-between. This blank placeholder keeps every row's CarGlyph at the same horizontal position down the column. */}
-                                {healthIssues.length > 0 ? (
-                                  <VehicleHealthIndicator issues={healthIssues} />
-                                ) : (
-                                  <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {wide ? (
+                <div className="flex min-w-0 min-h-0 flex-col overflow-auto rounded-none border border-brand-100">
+                  <table className={TABLE_CLASSNAME}>
+                    <thead className={STICKY_THEAD_CLASSNAME}>
+                      <tr>
+                        <th className="w-px whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Køretøj</th>
+                        <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Model</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brand-100 bg-white">
+                      {filteredVehicles.length === 0 && (
+                        <TableMessageRow colSpan={2}>
+                          {!targetCostumerId && !isSysadm
+                            ? "Ingen kunde valgt."
+                            : filterPlate
+                              ? "Ingen køretøjer matcher filteret."
+                              : "Ingen køretøjer fundet."}
+                        </TableMessageRow>
+                      )}
+                      {filteredVehicles.map((vehicle, index) => {
+                        const isAlternate = index % 2 === 1;
+                        const goToVehicle = () => navigate(`/vehicle-details/${vehicle.vehicleId}`, { state: { vehicle } });
+                        const healthIssues = healthEntries[index].issues;
+                        return (
+                          <tr
+                            key={vehicle.vehicleId}
+                            role="button"
+                            tabIndex={0}
+                            onClick={goToVehicle}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                goToVehicle();
+                              }
+                            }}
+                            className={`cursor-pointer transition ${
+                              isAlternate
+                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
+                                : "bg-white text-brand-700 hover:bg-brand-50"
+                            }`}
+                          >
+                            {/* Køretøj is at most 8 characters wide (user request 2026-12-23): a longer ID is cut with "…" (max-w-[8ch] + truncate on the text, not the cell, so the Blokeret badge stays visible after it). */}
+                            <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
+                              <div className="flex items-center">
+                                <span className="block max-w-[8ch] truncate">{vehicle.plate}</span>
+                                {blockedByVehicleId[vehicle.vehicleId] && (
+                                  <BlockedBadge className="ml-2" />
                                 )}
                               </div>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                            {/* max-w-0 stops the model text from widening the table (table-layout:auto would otherwise size the column to the full unclipped text and make the wrapper scroll sideways) — the column still gets all the space Køretøj's w-px leaves over, and the text clips with "…" when that runs out. Full text stays available in the tooltip. Same technique as AllBookingsPage.tsx/AvailablePage.tsx/DepartmentPage.tsx. */}
+                            <td className="max-w-0 whitespace-nowrap px-2 py-0.5">
+                              <div className="flex min-w-0 items-center justify-between gap-2">
+                                <span className="min-w-0 truncate">{vehicle.vehicle}</span>
+                                {/* Status icons (driving, low battery, Startspærre, health): shared with VehicleDetailsPage.tsx's heading, see VehicleStatusIcons for the rules. */}
+                                <VehicleStatusIcons vehicle={vehicle} healthIssues={healthIssues} />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                // Phone layout: the list layout from /admin's Kunder card (user request 2026-12-23: cards on phones, the table in wide format). No card title: the page title says "Køretøjer" (user request 2026-12-23). Line 1 Køretøj (+ Blokeret), line 2 Model, the status icons at the right (their own tap pop-ups still work: see ListCardRow).
+                <ListCard twoLine visibleRows="fill">
+                  {filteredVehicles.length === 0 && (
+                    <ListCardMessage>
+                      {!targetCostumerId && !isSysadm ? "Ingen kunde valgt." : filterPlate ? "Ingen køretøjer matcher filteret." : "Ingen køretøjer fundet."}
+                    </ListCardMessage>
+                  )}
+                  {filteredVehicles.map((vehicle, index) => (
+                    <ListCardRow
+                      key={vehicle.vehicleId}
+                      label={vehicle.plate}
+                      sublabel={vehicle.vehicle || "—"}
+                      onClick={() => navigate(`/vehicle-details/${vehicle.vehicleId}`, { state: { vehicle } })}
+                      badges={
+                        <>
+                          {blockedByVehicleId[vehicle.vehicleId] && <BlockedBadge />}
+                          <VehicleStatusIcons vehicle={vehicle} healthIssues={healthEntries[index].issues} />
+                        </>
+                      }
+                    />
+                  ))}
+                </ListCard>
+              )}
 
               <div className="flex gap-3">
                 <Button

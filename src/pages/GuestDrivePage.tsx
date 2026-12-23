@@ -1,16 +1,17 @@
 // The drop-in guest's page ("/gaest#‹token›", PUBLIC — no login): what the
 // "Åbn køretøjet" button in the guest's email opens (see
-// netlify/functions/_shared/guestAccess.ts's buildGuestEmailHtml). Looks like
-// the regular user's old front-page hero card (BookingPage.tsx before
-// 2026-12-21) — a
-// "Kunde/Afdeling" line, the vehicle (its "Køretøj" identification in bold,
-// the model small below it,
-// labelled as on VehicleDetailsPage.tsx), the big circular Lås/Lås op control,
-// Periode/Anvendelse chips and (while the link is active) the vehicle's map —
-// minus everything that needs an account (Data Filter, Blink/Horn, Afslut/
-// Rediger/Slet). Before the reservation starts the lock control is shown but
-// disabled, and it switches on by itself at the start time (see the
-// refresh-at-boundary effect below).
+// netlify/functions/_shared/guestAccess.ts's buildGuestEmailHtml). Since
+// 2026-12-23 it has BookingDetailsPage's phone layout (user request): the
+// logo, an "Afdeling: Kunde/Afdeling" line and a "Din reservation" title bar
+// (drawn here, since PageHeader needs a login), a 200 px map area (the map
+// while the link is active, otherwise a grey placeholder saying why), then
+// the white panel with the vehicle (its "Køretøj" identification in bold,
+// the model below), the time card (Anvendelse, times, progress), the "Husk
+// at låse" reminder, and Lås / Lås op pinned at the bottom (two buttons, no
+// lock status, per the UI rules) — minus everything that needs an account
+// (Data Filter, Afslut/Rediger/Slet). Before the reservation starts the
+// buttons are shown but greyed out, and they switch on by themselves at the
+// start time (see the refresh-at-boundary effect below).
 //
 // The token lives in the URL fragment, which browsers never send to a
 // server; this page reads it and POSTs it to guest-booking-status.mts /
@@ -20,15 +21,18 @@
 // the address bar on purpose so the guest can reload or bookmark the page
 // for the whole reservation.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { FleetiiLogo } from "../components/FleetiiLogo";
+import { PageShell } from "../components/PageShell";
+import { VehicleLockButtons } from "../components/VehicleLockButtons";
+import { BookingTimeCard } from "../components/BookingTimeCard";
+import { ClockIcon } from "../components/LineIcons";
+import { bookingTimeCardModel } from "../lib/bookingTimeCard";
+import { useNow } from "../hooks/useNow";
 import { InfoCard } from "../components/InfoCard";
 import { LeafletMap } from "../components/LeafletMap";
 import { MapOverlayMessage } from "../components/MapOverlayMessage";
-import { VehicleLockToggle } from "../components/VehicleLockToggle";
 import { useTimedFlag } from "../hooks/useTimedFlag";
-import { formatBookingPeriod, splitIsoDateTime } from "../lib/bookings";
-import { fadeInUp } from "../lib/motionVariants";
+import { splitIsoDateTime } from "../lib/bookings";
 import { toUtcMs } from "../lib/time";
 import { callFunction } from "../lib/callFunction";
 
@@ -71,13 +75,6 @@ async function postGuest<T>(fn: string, body: unknown): Promise<T> {
   return response.data as T;
 }
 
-/** "dd/mm HH:mm - HH:mm" etc., via the same formatBookingPeriod the front page uses. */
-function periodLabel(start: string, end: string | null): string {
-  const s = splitIsoDateTime(start);
-  const e = end ? splitIsoDateTime(end) : null;
-  return formatBookingPeriod({ startDate: s.date, start: s.time, endDate: e?.date ?? null, end: e?.time ?? null }, true);
-}
-
 /** "dd.mm.yyyy HH:mm" for the not-yet/expired messages. */
 function fullDateTime(iso: string): string {
   const { date, time } = splitIsoDateTime(iso);
@@ -89,7 +86,6 @@ export function GuestDrivePage() {
   const [status, setStatus] = useState<GuestStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
   const { activeKey: confirmationKey, trigger: triggerConfirmation } = useTimedFlag(4000);
 
   const refresh = useCallback(async () => {
@@ -145,122 +141,103 @@ export function GuestDrivePage() {
   const mapCenter = useRef<{ lat: number; lng: number } | null>(null);
   if (status?.position && !mapCenter.current) mapCenter.current = { lat: status.position.lat, lng: status.position.lng };
 
-  const handleToggle = async (nextLocked: boolean): Promise<boolean> => {
-    setIsSending(true);
+  /** Which lock command is in flight ("Låser…"/"Låser op…" on that button; both ignore taps meanwhile). */
+  const [lockBusy, setLockBusy] = useState<"lock" | "unlock" | null>(null);
+  /** Sends Lås (true) or Lås op (false); the server decides whether it's allowed (see the file comment). */
+  const sendLock = async (nextLocked: boolean) => {
+    setLockBusy(nextLocked ? "lock" : "unlock");
     setActionError(null);
     try {
       await postGuest("guest-vehicle-lock", { token, locked: nextLocked });
       triggerConfirmation(nextLocked ? "locked" : "unlocked");
       await refresh();
-      return true;
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Der opstod en fejl.");
       void refresh();
-      return false;
     } finally {
-      setIsSending(false);
+      setLockBusy(null);
     }
   };
 
+  /** The current time, for the time card's progress and "… tilbage" caption. */
+  const nowIso = useNow();
   const vehicleTitle = status ? [status.brand, status.model].filter(Boolean).join(" ") || status.vehicleLabel : "";
   /** "Kunde/Afdeling", same slash style as PageHeader's "Afdeling: Kunde/Afdeling" line. */
   const scopeLine = status ? [status.costumerName, status.departmentName].filter(Boolean).join("/") : "";
-  /** The lock control is shown before start too (disabled), so the guest sees what they'll use; only a revoked/expired link hides it. */
-  const showLockControl = status?.access === "active" || status?.access === "not_yet";
+  /** Lås/Lås op are shown before start too (greyed out), so the guest sees what they'll use; only a revoked/expired link hides them. */
+  const showLockButtons = status?.access === "active" || status?.access === "not_yet";
+  const lockButtonsDisabled = !status?.lock || (!status.lock.lockEnabled && !status.lock.unlockEnabled);
+  const lockConfirmationMessage =
+    confirmationKey === "unlocked" ? "Køretøjet er nu låst op. God tur" : confirmationKey === "locked" ? "Køretøjet er nu låst" : null;
+
+  /** The 200 px area on top: the map while the link is active, otherwise a grey placeholder saying why (same look as BookingDetailsPage's closed-map placeholder). */
+  const mapArea = !status ? (
+    <div className="absolute inset-0 bg-[#e9edf1]" />
+  ) : status.access === "active" ? (
+    <>
+      <LeafletMap
+        lat={mapCenter.current?.lat ?? DENMARK_CENTER.lat}
+        lng={mapCenter.current?.lng ?? DENMARK_CENTER.lng}
+        zoom={mapCenter.current ? 16 : 7}
+        markerLat={status.position?.lat ?? DENMARK_CENTER.lat}
+        markerLng={status.position?.lng ?? DENMARK_CENTER.lng}
+        showMarker={Boolean(status.position)}
+        markerPopupTitle={status.plate ?? vehicleTitle}
+        className="absolute inset-0"
+        followMarker
+      />
+      {!status.position && <MapOverlayMessage>Der er ingen GPS position tilgængelig for dette køretøj</MapOverlayMessage>}
+    </>
+  ) : (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#e9edf1] px-6 pb-7 text-center">
+      <ClockIcon className="h-6 w-6 text-brand-500" />
+      {status.access === "not_yet" ? (
+        <p className="text-sm leading-relaxed font-bold text-brand-700">
+          Reservationen starter {fullDateTime(status.start)}. Du kan låse køretøjet op her, når den er startet.
+        </p>
+      ) : status.access === "revoked" ? (
+        <p className="text-sm leading-relaxed font-bold text-brand-700">Adgangen til køretøjet er lukket. Kontakt receptionen, hvis du har brug for hjælp.</p>
+      ) : (
+        <p className="text-xl font-bold text-brand-900">Reservationen er afsluttet</p>
+      )}
+      <p className="text-xs text-brand-500">Kortet vises kun, mens reservationen er aktiv.</p>
+    </div>
+  );
 
   return (
-    <div className="relative flex h-svh flex-col overflow-hidden bg-brand-50 text-brand-900">
-      <div
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_20%_0%,theme(colors.brand.100),transparent_45%)]"
-        aria-hidden="true"
-      />
-      <motion.div {...fadeInUp} className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col px-4 pt-4">
-        <div className="flex shrink-0 items-center pb-3">
-          <FleetiiLogo className="h-6 w-auto shrink-0" />
+    // allowWide={false}: a guest only ever gets the phone layout (drawn in the phone frame on a PC, like every other phone-layout page).
+    <PageShell allowWide={false}>
+      {/* No PageHeader (it needs a login): the same logo, "Afdeling:" line and white title bar, drawn here. */}
+      <div className="mb-2 flex flex-col gap-2">
+        <FleetiiLogo className="h-6 w-auto shrink-0" />
+        {scopeLine && <p className="truncate text-[0.7rem] font-medium text-brand-600">Afdeling: {scopeLine}</p>}
+        <div className="flex h-10 min-w-0 items-center border-y border-brand-100 bg-white px-5">
+          <h1 className="min-w-0 truncate text-[15px] font-bold text-brand-800">Din reservation</h1>
         </div>
-        <h1 className="shrink-0 truncate pb-1 text-sm font-semibold text-brand-600">{scopeLine || "Din reservation"}</h1>
+      </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pb-4">
-          {!status && !loadError && <InfoCard>Henter reservationen…</InfoCard>}
+      {!status ? (
+        <div className="flex flex-1 flex-col items-center justify-center">
+          <InfoCard>{loadError ?? "Henter reservationen…"}</InfoCard>
+        </div>
+      ) : (
+        /* Same phone layout as BookingDetailsPage (user request 2026-12-23): a 200 px map area, then the white panel overlapping it by 24 px, content scrolling and Lås / Lås op pinned at the bottom. */
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
+          <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{mapArea}</div>
 
-          {!status && loadError && <InfoCard>{loadError}</InfoCard>}
-
-          {status && (
-            <>
-              <div className="flex flex-col items-center gap-3.5 rounded-3xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5">
-                <div className="flex w-full min-w-0 flex-col gap-0.5">
-                  {/* The Køretøj identification leads (it's what's on the car the guest is looking for), the model follows in small print. */}
-                  <span className="truncate text-base font-semibold text-brand-800">{status.vehicleIdentLabel}</span>
-                  {vehicleTitle && <span className="truncate text-xs text-brand-500">{vehicleTitle}</span>}
-                </div>
-
-                {showLockControl ? (
-                  <VehicleLockToggle
-                    variant="circle"
-                    locked={status.locked ?? true}
-                    lockEnabled={status.lock?.lockEnabled ?? false}
-                    unlockEnabled={status.lock?.unlockEnabled ?? false}
-                    loading={isSending}
-                    onToggle={handleToggle}
-                    cannotUnlockMessage="Du kan først låse op, når reservationen er startet"
-                    cannotLockMessage="Køretøjet kan ikke låses lige nu"
-                    confirmationMessage={
-                      confirmationKey === "unlocked"
-                        ? "Køretøjet er nu låst op. God tur"
-                        : confirmationKey === "locked"
-                          ? "Køretøjet er nu låst"
-                          : null
-                    }
-                  />
-                ) : (
-                  <p className="py-6 text-center text-sm text-brand-700">
-                    {status.access === "revoked"
-                        ? "Adgangen til køretøjet er lukket. Kontakt receptionen, hvis du har brug for hjælp."
-                        : "Reservationen er slut, og linket virker ikke længere."}
-                  </p>
-                )}
-                {status.access === "not_yet" && (
-                  <p className="text-center text-sm text-brand-700">
-                    Reservationen starter {fullDateTime(status.start)}. Du kan låse køretøjet op her, når den er startet.
-                  </p>
-                )}
+          <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
+            <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">
+              {/* Title rows: the Køretøj identification leads (it's what's on the car the guest is looking for), the model follows. */}
+              <div className="flex flex-col gap-0.5">
+                <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{status.vehicleIdentLabel}</h2>
+                {vehicleTitle && <p className="truncate text-sm text-brand-500">{vehicleTitle}</p>}
               </div>
 
-              <div className="flex gap-2">
-                <div className="shrink-0 rounded-2xl border border-brand-100 bg-white px-3.5 py-2">
-                  <p className="text-[0.62rem] font-semibold uppercase tracking-wide text-brand-300">Periode</p>
-                  <p className="whitespace-nowrap text-xs font-semibold text-brand-800">{periodLabel(status.start, status.end)}</p>
-                </div>
-                <div className="min-w-0 flex-1 rounded-2xl border border-brand-100 bg-white px-3.5 py-2">
-                  <p className="text-[0.62rem] font-semibold uppercase tracking-wide text-brand-300">Anvendelse</p>
-                  <p className="truncate text-xs font-semibold text-brand-800">{status.usage}</p>
-                </div>
-              </div>
+              <BookingTimeCard purpose={status.usage ?? ""} model={bookingTimeCardModel(status.start, status.end, nowIso)} />
 
-              {status.access === "active" && (
-                <div className="relative isolate h-52 overflow-hidden rounded-2xl border border-brand-100">
-                  <LeafletMap
-                    lat={mapCenter.current?.lat ?? DENMARK_CENTER.lat}
-                    lng={mapCenter.current?.lng ?? DENMARK_CENTER.lng}
-                    zoom={mapCenter.current ? 16 : 7}
-                    markerLat={status.position?.lat ?? DENMARK_CENTER.lat}
-                    markerLng={status.position?.lng ?? DENMARK_CENTER.lng}
-                    showMarker={Boolean(status.position)}
-                    markerPopupTitle={status.plate ?? vehicleTitle}
-                    className="absolute inset-0"
-                    followMarker
-                  />
-                  {!status.position && (
-                    <MapOverlayMessage>Der er ingen GPS position tilgængelig for dette køretøj</MapOverlayMessage>
-                  )}
-                </div>
-              )}
-
-              {showLockControl && (
-                <div
-                  role="note"
-                  className="flex items-start gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-sm font-semibold text-amber-900 shadow-sm"
-                >
+              {showLockButtons && (
+                <div role="note" className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-[14px] py-3 text-sm font-semibold text-amber-900">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true">
                     <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
                     <line x1="12" y1="9" x2="12" y2="13" />
@@ -270,12 +247,24 @@ export function GuestDrivePage() {
                 </div>
               )}
 
-              {actionError && <p className="text-center text-sm text-red-600">{actionError}</p>}
-              {loadError && <p className="text-center text-sm text-red-600">{loadError}</p>}
-            </>
-          )}
+              {loadError && <p className="text-sm text-red-700">{loadError}</p>}
+            </div>
+
+            {showLockButtons && (
+              <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">
+                {actionError && <p className="text-center text-[13px] text-red-700">{actionError}</p>}
+                <VehicleLockButtons
+                  onLock={() => void sendLock(true)}
+                  onUnlock={() => void sendLock(false)}
+                  disabled={lockButtonsDisabled}
+                  busy={lockBusy}
+                  confirmationMessage={lockConfirmationMessage}
+                />
+              </div>
+            )}
+          </div>
         </div>
-      </motion.div>
-    </div>
+      )}
+    </PageShell>
   );
 }

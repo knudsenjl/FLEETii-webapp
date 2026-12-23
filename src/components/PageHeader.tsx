@@ -1,6 +1,5 @@
 // The header block shown at the top of every page. All markup and behaviour
-// live in PageHeaderView.tsx (props-only, also shipped in the design system
-// library); this wrapper only wires in the app's auth state (useAuth()) and
+// live in PageHeaderView.tsx (props-only); this wrapper only wires in the app's auth state (useAuth()) and
 // router (useNavigate()), so every page can just render <PageHeader /> with
 // no wiring.
 import { useNavigate } from "react-router-dom";

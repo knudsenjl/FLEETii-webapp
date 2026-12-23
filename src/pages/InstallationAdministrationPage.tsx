@@ -10,8 +10,9 @@ import { useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { PageSection } from "../components/PageSection";
-import { SectionHeading } from "../components/SectionHeading";
 import { TableMessageRow } from "../components/TableMessageRow";
+import { ListCard, ListCardMessage, ListCardRow } from "../components/ListCard";
+import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
 import { supabase } from "../lib/supabase";
 
@@ -132,75 +133,101 @@ export function InstallationAdministrationPage() {
     void loadCostumerOrders();
   }, []);
 
+  /** Wide format: the table; phone layout: the card list (user request 2026-12-23). */
+  const wide = useWideLayoutActive();
+
   return (
     <PageShell>
       <PageHeader title="Administration af installationer" />
 
           <PageSection className="gap-4 overflow-y-auto">
-            <SectionHeading>Bestilte installationer</SectionHeading>
+            {/* No second heading: the page title in the top bar says it (user request 2026-12-23). */}
 
-            <div className="flex max-h-[50vh] flex-col overflow-auto rounded-none border border-brand-100">
-              <table className={TABLE_CLASSNAME}>
-                <thead className={STICKY_THEAD_CLASSNAME}>
-                  <tr>
-                    <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Type</th>
-                    <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Kunde</th>
-                    <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Afdeling</th>
-                    <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Reg.nr.</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-brand-100 bg-white">
-                  {ordersLoading && (
-                    <TableMessageRow colSpan={4}>Indlæser installationer…</TableMessageRow>
-                  )}
-                  {!ordersLoading && ordersError && (
-                    <TableMessageRow colSpan={4} variant="error">{ordersError}</TableMessageRow>
-                  )}
-                  {!ordersLoading && !ordersError && costumerOrders.length === 0 && (
-                    <TableMessageRow colSpan={4}>Ingen installationer fundet.</TableMessageRow>
-                  )}
-                  {!ordersLoading &&
-                    !ordersError &&
-                    costumerOrders.map((order, index) => {
-                      const isAlternate = index % 2 === 1;
-                      const goToOrder = () =>
+            {wide ? (
+              <div className="flex max-h-[50vh] flex-col overflow-auto rounded-none border border-brand-100">
+                <table className={TABLE_CLASSNAME}>
+                  <thead className={STICKY_THEAD_CLASSNAME}>
+                    <tr>
+                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Type</th>
+                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Kunde</th>
+                      <th className="whitespace-nowrap border-b border-r border-brand-200 px-2 py-0.5 text-left">Afdeling</th>
+                      <th className="whitespace-nowrap border-b border-brand-200 px-2 py-0.5 text-left">Reg.nr.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-brand-100 bg-white">
+                    {ordersLoading && (
+                      <TableMessageRow colSpan={4}>Indlæser installationer…</TableMessageRow>
+                    )}
+                    {!ordersLoading && ordersError && (
+                      <TableMessageRow colSpan={4} variant="error">{ordersError}</TableMessageRow>
+                    )}
+                    {!ordersLoading && !ordersError && costumerOrders.length === 0 && (
+                      <TableMessageRow colSpan={4}>Ingen installationer fundet.</TableMessageRow>
+                    )}
+                    {!ordersLoading &&
+                      !ordersError &&
+                      costumerOrders.map((order, index) => {
+                        const isAlternate = index % 2 === 1;
+                        const goToOrder = () =>
+                          order.order_type === "Nedlæg"
+                            ? navigate(`/vehicle-delete/${order.order_id}`, { state: { request: order } })
+                            : navigate(`/vehicle-create/${order.order_id}`, { state: { order } });
+                        return (
+                          <tr
+                            key={order.order_id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={goToOrder}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                goToOrder();
+                              }
+                            }}
+                            className={`cursor-pointer transition ${
+                              isAlternate
+                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
+                                : "bg-white text-brand-700 hover:bg-brand-50"
+                            }`}
+                          >
+                            <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
+                              {order.order_type}
+                            </td>
+                            <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
+                              {order.costumerName ?? "—"}
+                            </td>
+                            <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">
+                              {order.departmentName ?? "—"}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-0.5">{order.number_plate}</td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              // Phone layout: the list layout from /admin's Kunder card (user request 2026-12-23: cards on phones, the table in wide format). No card title: the page title already says what the list is (user request 2026-12-23). Line 1 "Type · Reg.nr.", line 2 "Kunde · Afdeling". A row opens the order, as before.
+              <ListCard twoLine visibleRows="fill">
+                {ordersLoading && <ListCardMessage>Indlæser installationer…</ListCardMessage>}
+                {!ordersLoading && ordersError && <ListCardMessage error>{ordersError}</ListCardMessage>}
+                {!ordersLoading && !ordersError && costumerOrders.length === 0 && <ListCardMessage>Ingen installationer fundet.</ListCardMessage>}
+                {!ordersLoading &&
+                  !ordersError &&
+                  costumerOrders.map((order) => (
+                    <ListCardRow
+                      key={order.order_id}
+                      label={`${order.order_type} · ${order.number_plate}`}
+                      sublabel={`${order.costumerName ?? "—"} · ${order.departmentName ?? "—"}`}
+                      onClick={() =>
                         order.order_type === "Nedlæg"
                           ? navigate(`/vehicle-delete/${order.order_id}`, { state: { request: order } })
-                          : navigate(`/vehicle-create/${order.order_id}`, { state: { order } });
-                      return (
-                        <tr
-                          key={order.order_id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={goToOrder}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              goToOrder();
-                            }
-                          }}
-                          className={`cursor-pointer transition ${
-                            isAlternate
-                              ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                              : "bg-white text-brand-700 hover:bg-brand-50"
-                          }`}
-                        >
-                          <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
-                            {order.order_type}
-                          </td>
-                          <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
-                            {order.costumerName ?? "—"}
-                          </td>
-                          <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5">
-                            {order.departmentName ?? "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-0.5">{order.number_plate}</td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+                          : navigate(`/vehicle-create/${order.order_id}`, { state: { order } })
+                      }
+                    />
+                  ))}
+              </ListCard>
+            )}
           </PageSection>
     </PageShell>
   );
