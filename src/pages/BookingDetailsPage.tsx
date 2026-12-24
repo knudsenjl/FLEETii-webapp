@@ -520,7 +520,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
           )}
         </div>
       )}
-      {showOfflineHint && <p className="text-center text-[13px] text-brand-500">Bilen er offline – Lås og Lås op virker ikke lige nu</p>}
+      {showOfflineHint && <p className="text-center text-[13px] text-brand-500">Lås og lås op virker ikke lige nu, da bilen er offline</p>}
       {lockError && <p className="text-center text-[13px] text-red-700">{lockError}</p>}
       {showLockButtons && (
         <VehicleLockButtons
@@ -529,7 +529,6 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
           disabled={lockButtonsDisabled}
           busy={lockBusy}
           confirmationMessage={lockConfirmationMessage}
-          minHeight={adminDesktop ? 48 : 52}
         />
       )}
     </>

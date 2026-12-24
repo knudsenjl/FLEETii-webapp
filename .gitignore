@@ -42,3 +42,6 @@ Getting Started with Claude and VSCode _ by Jeff P _ May, 2026 _ Medium.pdf
 # project is npm-only (package-lock.json); it just showed up modified after
 # every local run.
 deno.lock
+
+# UI-overview logins (scripts/ui-overview/README.md); filled in by hand, never committed.
+scripts/ui-overview/credentials.local.json

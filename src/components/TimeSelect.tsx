@@ -37,7 +37,7 @@ export function TimeSelect({ value, options, onChange, disabled = false }: TimeS
         type="button"
         onClick={() => !disabled && setOpen((prev) => !prev)}
         disabled={disabled}
-        className="min-h-11 w-full rounded-[10px] border border-brand-200 bg-brand-50/60 px-3 text-left text-[16px] text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+        className="min-h-11 w-full rounded-[10px] border border-brand-200 bg-brand-50/60 px-3 text-left text-sm text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {value}
       </button>

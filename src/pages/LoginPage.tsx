@@ -16,7 +16,7 @@ import { TypingHeader } from "../components/TypingHeader";
 import { InlinePopup } from "../components/InlinePopup";
 import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
 import { Button } from "../components/Button";
-import { PHONE_INPUT_CLASS } from "../lib/formStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
 import { isSysadm } from "../lib/roles";
 import { reportClientError } from "../lib/reportClientError";
@@ -357,14 +357,14 @@ export function LoginPage() {
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-brand-500">Brugernavn / e-mail</span>
                   <div className="relative">
-                    {/* text-[16px] (an absolute value, not a rem-based text-* class) rather than the label's own text-sm — iOS Safari force-zooms the whole tab in when a focused field's computed font-size is under 16px, and html's font-size:87.5% shrinks every rem-based size below that threshold (see BookingPage.tsx's own fix for the exact symptom this avoids). Only genuinely-focusable text fields on pages a role-"user" Bruger can reach on their phone need this — see SetPasswordPage.tsx/ReservationPage.tsx's own inputs for the other spots. Admin-only desktop-oriented forms deliberately don't carry this, so their fields stay visually consistent with this app's normal (smaller) text sizing instead. */}
+                    {/* Same text-sm field look as every other form (user decision 2026-12-24); iOS Safari's zoom on focus is stopped by src/lib/iosFocusZoom.ts instead of a 16 px font. */}
                     <input
                       type="text"
                       autoComplete="username"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="dig@virksomhed.dk"
-                      className={`${PHONE_INPUT_CLASS} pr-11`}
+                      className={`${STACKED_INPUT_CLASS} pr-11`}
                     />
                     {username && (
                       <button
@@ -389,7 +389,7 @@ export function LoginPage() {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className={PHONE_INPUT_CLASS}
+                    className={STACKED_INPUT_CLASS}
                   />
                 </label>
 

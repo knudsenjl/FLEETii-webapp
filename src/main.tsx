@@ -10,6 +10,10 @@ import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { reportClientError } from './lib/reportClientError'
 import { isStaleChunkError, reloadOnceForNewBuild } from './lib/staleChunkReload'
+import { disableIosFocusZoom } from './lib/iosFocusZoom'
+
+// iPhone/iPad: no zoom-in when a form field is tapped (all fields are ~12 px; see iosFocusZoom.ts).
+disableIosFocusZoom()
 
 // Dev-only: remove any service worker (and its Workbox precache) left on this
 // origin by an earlier production build served on localhost (e.g. from dist/).

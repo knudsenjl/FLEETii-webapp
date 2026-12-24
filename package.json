@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "audit:classnames": "node scripts/find-duplicate-classnames.mjs",
+    "ui-overview": "node scripts/ui-overview/generate.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },

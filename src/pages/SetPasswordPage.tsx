@@ -13,7 +13,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { FleetiiLogo } from "../components/FleetiiLogo";
 import { Button } from "../components/Button";
-import { PHONE_INPUT_CLASS } from "../lib/formStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { callFunction } from "../lib/callFunction";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -113,8 +113,8 @@ export function SetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              // PHONE_INPUT_CLASS has text-[16px] (absolute, not rem-based): reachable right after login on a phone, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's inputs.
-              className={PHONE_INPUT_CLASS}
+              // Same text-sm field look as every other form (iOS focus zoom is handled by src/lib/iosFocusZoom.ts).
+              className={STACKED_INPUT_CLASS}
             />
           </label>
 
@@ -126,8 +126,8 @@ export function SetPasswordPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="••••••••"
-              // PHONE_INPUT_CLASS has text-[16px] (absolute, not rem-based): reachable right after login on a phone, so it needs the same iOS-zoom-on-focus protection as LoginPage.tsx's inputs.
-              className={PHONE_INPUT_CLASS}
+              // Same text-sm field look as every other form (iOS focus zoom is handled by src/lib/iosFocusZoom.ts).
+              className={STACKED_INPUT_CLASS}
             />
           </label>
 

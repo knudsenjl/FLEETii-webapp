@@ -6,7 +6,7 @@ import { Button } from "../components/Button";
 import { MailIcon, UserIcon } from "../components/LineIcons";
 import { SheetPanel } from "../components/SheetPanel";
 import { StackedField, TileCard } from "../components/TileCard";
-import { PHONE_INPUT_CLASS } from "../lib/formStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { isDropInGuestComplete, readDropInGuest, type DropInGuest } from "../lib/dropIn";
 import { homePathForRole } from "../lib/roles";
 import { useAuth } from "../contexts/AuthContext";
@@ -93,7 +93,7 @@ export function DropInGuestPage() {
                 autoComplete={autoComplete}
                 value={guest[key]}
                 onChange={(e) => update(key, e.target.value)}
-                className={PHONE_INPUT_CLASS}
+                className={STACKED_INPUT_CLASS}
               />
             </StackedField>
           ))}

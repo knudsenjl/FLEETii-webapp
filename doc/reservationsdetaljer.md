@@ -66,7 +66,7 @@ Do **not** show Anvendelse as a tile (it lives in the time card).
 1. *(Receptionist only)* `Send link igen` (`Button`, secondary, pill) · `Tilbagekald link` (`Button`, danger, pill)
 2. *(When allowed, §2)* `Rediger` (secondary, pill) · `Slet` (danger, pill)
 3. *(Optional hint line, 13 px, centred, #425c79, see §4)*
-4. **Lås / Lås op**: two identical filled buttons, min-height 52 px, radius 14 px, bg brand-600 (#18385b), white 16 px semibold text, `PadlockGlyph` (locked / unlocked) before the label.
+4. **Lås / Lås op**: two identical filled buttons, the same size and font as the other buttons (`Button pill`: min-height 44 px, fully rounded, text-xs semibold; changed 2026-12-24), bg brand-600 (#18385b), white text, `PadlockGlyph` (locked / unlocked) before the label.
    - The lock state of the car **cannot be known** (it can be changed outside the app), so the two buttons always look the same. Do not show a "Låst/Låst op" status.
 
 `Slet` and `Tilbagekald link` must always open the existing `ConfirmDialog` before doing anything.
@@ -102,7 +102,7 @@ Same as Bruger, plus:
 By default the page is shown mobile-first, as on an iPhone, for every role and screen size: the phone layout in a phone-width column (max 448 px, centered). On a 768 px+ screen the header's top icon row has a button that switches to wide format (one choice for all mobile-first pages, remembered on the device). In wide format administrators get the layout below; other roles get the phone layout in a wide column.
 - Same `PageHeaderView` with `title="Reservationsdetaljer"` (title renders 18 px from md up).
 - Below: two columns that wrap on narrow screens: **map** (flex 999 1 560px, min-height 640 px, radius 16 px, Live button under the recenter button) and **panel** (flex 1 1 380px; white, border, radius 16 px, padding 20 px).
-- Panel content in the same order as phone: title row, time card, tiles, Bruger row; then at the bottom `Rediger`/`Slet` and `Lås`/`Lås op` (min-height 48 px).
+- Panel content in the same order as phone: title row, time card, tiles, Bruger row; then at the bottom `Rediger`/`Slet` and `Lås`/`Lås op` (same pill size as on phone).
 
 ---
 
@@ -142,7 +142,7 @@ As described above.
 - Online icon turns red with diagonal line (pop-up `Køretøjet offline siden HH:MM`).
 - Map stays, but greyed (grayscale ~60 %, reduced opacity). No badge on the map.
 - All tiles offer the time of the last report (icon pop-up "Sidst opdateret kl. HH:MM").
-- Lås/Lås op disabled, with hint line above them: `Bilen er offline – Lås og Lås op virker ikke lige nu`.
+- Lås/Lås op disabled, with hint line above them: `Lås og lås op virker ikke lige nu, da bilen er offline`.
 
 ### Ended
 - **Bruger & Receptionist**: map area replaced by placeholder: clock icon, `Reservationen er afsluttet` (20 px bold), `Kortet vises kun, mens reservationen er aktiv.` No date line (the times are in the time card).

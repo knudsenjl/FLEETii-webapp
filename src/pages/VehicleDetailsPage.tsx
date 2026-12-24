@@ -723,7 +723,7 @@ export function VehicleDetailsPage() {
           )}
         </div>
       )}
-      {offline && <p className="text-center text-[13px] text-brand-500">Bilen er offline – Lås og Lås op virker ikke lige nu</p>}
+      {offline && <p className="text-center text-[13px] text-brand-500">Lås og lås op virker ikke lige nu, da bilen er offline</p>}
       {lockError && <p className="text-center text-[13px] text-red-700">{lockError}</p>}
       <VehicleLockButtons
         onLock={() => void sendLock(true)}
@@ -731,7 +731,6 @@ export function VehicleDetailsPage() {
         disabled={lockButtonsDisabled}
         busy={lockBusy}
         confirmationMessage={lockConfirmationMessage}
-        minHeight={adminDesktop ? 48 : 52}
       />
     </>
   );

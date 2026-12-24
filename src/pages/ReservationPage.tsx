@@ -10,7 +10,7 @@ import { InlinePopup } from "../components/InlinePopup";
 import { BriefcaseIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon } from "../components/LineIcons";
 import { SheetPanel } from "../components/SheetPanel";
 import { StackedField, TileCard } from "../components/TileCard";
-import { PHONE_INPUT_CLASS } from "../lib/formStyles";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { supabase } from "../lib/supabase";
 import type { EditingBooking } from "../lib/bookings";
 import {
@@ -662,7 +662,7 @@ export function ReservationPage() {
                   setSelectedDepartmentId(e.target.value);
                   setBruger("");
                 }}
-                className={PHONE_INPUT_CLASS}
+                className={STACKED_INPUT_CLASS}
               >
                 <option value="">Vælg kunde/afdeling</option>
                 {departmentOptions.map((department) => (
@@ -675,9 +675,9 @@ export function ReservationPage() {
           )}
           <StackedField label="Bruger">
             {dropInBrugerLabel !== null ? (
-              <input type="text" value={dropInBrugerLabel} disabled readOnly className={PHONE_INPUT_CLASS} />
+              <input type="text" value={dropInBrugerLabel} disabled readOnly className={STACKED_INPUT_CLASS} />
             ) : isAdmin ? (
-              <select value={bruger} onChange={(e) => setBruger(e.target.value)} disabled={isSysadm && !selectedDepartmentId} className={PHONE_INPUT_CLASS}>
+              <select value={bruger} onChange={(e) => setBruger(e.target.value)} disabled={isSysadm && !selectedDepartmentId} className={STACKED_INPUT_CLASS}>
                 <option value="">{isSysadm && !selectedDepartmentId ? "Vælg kunde/afdeling først" : "Vælg bruger"}</option>
                 {departmentUsers.map((u) => (
                   <option key={u.user_id} value={u.user_id}>
@@ -691,7 +691,7 @@ export function ReservationPage() {
                 value={(useUserIdent && profile?.user_ident) || profile?.email || session?.user.email || ""}
                 disabled
                 readOnly
-                className={PHONE_INPUT_CLASS}
+                className={STACKED_INPUT_CLASS}
               />
             )}
           </StackedField>
@@ -713,7 +713,7 @@ export function ReservationPage() {
                   placeholder="Skriv anvendelse"
                   value={anvendelseCustom}
                   onChange={(e) => setAnvendelseCustom(e.target.value)}
-                  className={`${PHONE_INPUT_CLASS} pr-11`}
+                  className={`${STACKED_INPUT_CLASS} pr-11`}
                 />
                 <button
                   type="button"
@@ -735,7 +735,7 @@ export function ReservationPage() {
                     if (e.target.value === ANDET_VALUE) focusAnvendelseText.current = true;
                     setAnvendelseOption(e.target.value);
                   }}
-                  className={`${PHONE_INPUT_CLASS} appearance-none pr-11`}
+                  className={`${STACKED_INPUT_CLASS} appearance-none pr-11`}
                 >
                   <option value="">Vælg anvendelse</option>
                   {anvendelseOptions.map((option) => (
@@ -768,7 +768,7 @@ export function ReservationPage() {
                 value={startDate}
                 disabled={startIsNow}
                 onChange={(e) => applyStartDateTime(e.target.value, startTime, true)}
-                className={PHONE_INPUT_CLASS}
+                className={STACKED_INPUT_CLASS}
               />
               <TimeSelect value={startTime} options={timeOptions} onChange={(t) => applyStartDateTime(startDate, t, false)} disabled={startIsNow} />
             </div>
@@ -789,7 +789,7 @@ export function ReservationPage() {
               <div className="flex min-h-11 items-center rounded-[10px] border border-brand-200 bg-brand-100 px-3 text-sm text-brand-600 italic">Ingen slutdato</div>
             ) : (
               <div className="grid grid-cols-[1fr_7rem] gap-2">
-                <input type="date" aria-label="Slutdato" value={endDate} onChange={(e) => applyEndDateTime(e.target.value, endTime)} className={PHONE_INPUT_CLASS} />
+                <input type="date" aria-label="Slutdato" value={endDate} onChange={(e) => applyEndDateTime(e.target.value, endTime)} className={STACKED_INPUT_CLASS} />
                 <TimeSelect
                   value={endTime}
                   options={timeOptions.filter((t) => startDate !== endDate || t > startTime)}
