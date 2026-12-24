@@ -2,6 +2,8 @@
 
 `doc/ui-overview/index.html` viser hver rolles sider i logisk rækkefølge. Hver side har et skærmbillede i telefonformat (393 × 790 px) og sin identifikation: adresse, overskrift, kildefil og side-id. Både dokumentet og billederne laves af `generate.mjs`.
 
+Mappen `doc/ui-overview/` er git-ignoreret og ligger kun lokalt. Skærmbillederne viser rigtige navne og e-mails fra staging, så hver især genererer den selv.
+
 ## Første gang
 1. Installér Playwright. Det gemmes ikke i package.json.
    ```

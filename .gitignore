@@ -45,3 +45,6 @@ deno.lock
 
 # UI-overview logins (scripts/ui-overview/README.md); filled in by hand, never committed.
 scripts/ui-overview/credentials.local.json
+# Generated UI overview (npm run ui-overview): screenshots show real staging
+# names/emails, so it stays local; regenerate it instead of committing it.
+doc/ui-overview/
