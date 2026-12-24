@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard, StackedField } from "../components/TileCard";
+import { CarIcon } from "../components/LineIcons";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
-import { FieldRow } from "../components/FieldRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
-import { formatVehicleIdentLabel } from "../lib/bookings";
 import { formatDanishDateTime } from "../lib/time";
 import { callFunction } from "../lib/callFunction";
 
@@ -240,76 +241,95 @@ export function VehicleDeletePage() {
     setDeleted(true);
   };
 
-  const rows: [string, string][] = [
-    ["Kunde:", order.costumerName ?? "—"],
-    ["Afdeling:", order.departmentName ?? "—"],
-    // Single merged row (was two: "Køretøj-ID:" + "Nummerplade:") —
-    // "{vehicle_ident} - {number_plate}" when this order's department shows
-    // vehicle_ident AND it's actually set, else just number_plate — same
-    // design as VehicleDetailsPage.tsx's own merged "Køretøj:" row.
-    ["Køretøj:", formatVehicleIdentLabel(vehicleIdent, order.number_plate, useVehicleIdent)],
-    ["Mærke:", order.brand],
-    ["Model:", order.model],
-    ["Årgang:", order.model_year],
-    ["Anmodet af:", order.contactperson],
-    ["Kontakt e-mail:", order.contactemail ?? "—"],
-    ["Telefon:", order.contactnumber ?? "—"],
-    ["Anmodet:", formatDanishDateTime(order.created_at)],
-  ];
+  /** One locked (read-only) stacked field: this page only shows the request, nothing here is edited. */
+  const lockedField = (label: string, value: string | null) => (
+    <StackedField label={label}>
+      <input type="text" disabled value={value || "—"} className={STACKED_INPUT_CLASS} />
+    </StackedField>
+  );
 
   return (
-    <PageShell>
-      <PageHeader title="Slet køretøj" />
+    <>
+      <PageShell>
+        <PageHeader title="Slet køretøj" titleAside={<CarIcon />} />
 
-          <PageSection className="gap-4 overflow-y-auto">
-            {/* No section heading: it only repeated the page title in the top bar (user request 2026-12-23). */}
-
-            <div className="rounded-2xl border border-brand-100">
-              <div className="divide-y divide-brand-100 rounded-2xl bg-white">
-                {rows.map(([label, value]) => (
-                  <FieldRow key={label} label={label}>
-                    <span className="text-sm text-brand-800">{value}</span>
-                  </FieldRow>
-                ))}
-              </div>
-            </div>
-
-            {deleted ? (
-              <div className="flex flex-col gap-3 rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
-                <p className="text-sm font-semibold text-accent-700">Køretøjet er slettet.</p>
-                {deregisterWarning && (
-                  <p className="text-xs text-brand-600">
-                    Bemærk: køretøjet kunne ikke afregistreres i 2hire ({deregisterWarning}) — det er sandsynligvis
-                    aldrig blevet registreret der. Køretøjet er stadig slettet i FLEETii.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  onClick={() => navigate("/sysadm-installations", { replace: true })}
-                  className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50"
-                >
-                  Tilbage til oversigt
-                </button>
-              </div>
+        {/*
+          Redesign 2026-12-24 (Reservationsdetaljer look, like /vehicle-create):
+          the deletion request as locked fields in one card, the one action
+          (afregistrér + slet, behind a ConfirmDialog) pinned in the footer;
+          after deletion the footer goes back to the installations list.
+        */}
+        <SheetPanel
+          footer={
+            deleted ? (
+              <Button pill variant="primary" type="button" onClick={() => navigate("/sysadm-installations", { replace: true })} className="w-full">
+                Tilbage til oversigt
+              </Button>
             ) : (
-              <div className="flex flex-col gap-3">
-                <Button variant="danger" type="button" disabled={isDeleting} onClick={() => setShowDeleteConfirm(true)} className="w-full">
-                  Afregistrer 2hire device og slet køretøjet
-                </Button>
-              </div>
-            )}
+              <Button pill variant="danger" type="button" disabled={isDeleting} onClick={() => setShowDeleteConfirm(true)} className="w-full">
+                Afregistrér 2hire device og slet køretøjet
+              </Button>
+            )
+          }
+        >
+          <TileCard>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {lockedField("Kunde", order.costumerName)}
+              {lockedField("Afdeling", order.departmentName)}
+            </div>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {lockedField("Nummerplade", order.number_plate)}
+              {/* Køretøj-ID from the real vehicle (vehicleIdent), "Anvendes ikke" when the department doesn't use it. */}
+              <StackedField label="Køretøj-ID">
+                <input
+                  type="text"
+                  disabled
+                  value={useVehicleIdent ? vehicleIdent || "—" : ""}
+                  placeholder={useVehicleIdent ? undefined : "Anvendes ikke"}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
+            </div>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {lockedField("Mærke", order.brand)}
+              {lockedField("Model", order.model)}
+            </div>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {lockedField("Årgang", order.model_year)}
+              {lockedField("Anmodet", formatDanishDateTime(order.created_at))}
+            </div>
+            {lockedField("Anmodet af", order.contactperson)}
+            <div className="grid grid-cols-2 gap-[10px]">
+              {lockedField("Telefon", order.contactnumber)}
+              {lockedField("Kontakt e-mail", order.contactemail)}
+            </div>
+          </TileCard>
 
-            {showDeleteConfirm && (
-              <ConfirmDialog
-                message="Har du fjernet 2hire device, og ønsker du at nedlægge køretøjet - BEMÆRK, at dette også vil fjerne al historik omkring dette køretøj - kan IKKE reetableres  efterfølgende"
-                error={deleteError}
-                onCancel={() => setShowDeleteConfirm(false)}
-                onConfirm={() => void handleDeleteVehicle()}
-                isPending={isDeleting}
-                confirmPendingLabel="Sletter…"
-              />
-            )}
-          </PageSection>
-    </PageShell>
+          {deleted && (
+            <TileCard>
+              <p className="text-sm font-semibold text-accent-700">Køretøjet er slettet.</p>
+              {deregisterWarning && (
+                <p className="text-xs text-brand-600">
+                  Bemærk: køretøjet kunne ikke afregistreres i 2hire ({deregisterWarning}) — det er sandsynligvis aldrig blevet
+                  registreret der. Køretøjet er stadig slettet i FLEETii.
+                </p>
+              )}
+            </TileCard>
+          )}
+        </SheetPanel>
+      </PageShell>
+
+      {showDeleteConfirm && (
+        <ConfirmDialog
+          message="Har du fjernet 2hire device, og ønsker du at nedlægge køretøjet - BEMÆRK, at dette også vil fjerne al historik omkring dette køretøj - kan IKKE reetableres efterfølgende"
+          error={deleteError}
+          confirmLabel="Slet"
+          onCancel={() => setShowDeleteConfirm(false)}
+          onConfirm={() => void handleDeleteVehicle()}
+          isPending={isDeleting}
+          confirmPendingLabel="Sletter…"
+        />
+      )}
+    </>
   );
 }

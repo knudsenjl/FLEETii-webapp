@@ -5,16 +5,17 @@ import { useRefreshVehicles } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
 import { PageLoading } from "../components/PageLoading";
-import { FieldRow } from "../components/FieldRow";
-import { ButtonRow } from "../components/ButtonRow";
 import { PageShell } from "../components/PageShell";
-import { PageSection } from "../components/PageSection";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard, StackedField } from "../components/TileCard";
+import { CarIcon } from "../components/LineIcons";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { InlinePopup } from "../components/InlinePopup";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { QrScanButton } from "../components/QrScanButton";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { supabase } from "../lib/supabase";
-import { DRIVMIDDEL_OPTIONS, formatVehicleIdentLabel } from "../lib/bookings";
+import { DRIVMIDDEL_OPTIONS } from "../lib/bookings";
 import { motorApiDrivmiddel, motorApiVehicleField } from "../lib/motorApi";
 import {
   boardProfileId,
@@ -221,8 +222,6 @@ export function VehicleCreatePage() {
   } | null>(null);
   /** Whether the not-yet-registered "Slet" button's Ja/Fortryd confirmation dialog is open — see the ConfirmDialog rendered at the bottom of this component. */
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  /** Whether "Opdater"'s own Ja/Fortryd confirmation dialog is open — same guard treatment as "Slet"'s confirmDeleteOpen above. */
-  const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false);
   const [orderEditError, setOrderEditError] = useState<string | null>(null);
 
   // Populates the step flags/vehicleId/editable fields once `order` resolves
@@ -292,7 +291,7 @@ export function VehicleCreatePage() {
     setIsEditingOrder(false);
   };
 
-  /** "Opdater" (batch-edit mode) — persists every editable field in ONE update, unlike the old per-field auto-save this replaced. Leaves edit mode on success; the *Input values already hold what was just saved, so nothing needs re-syncing from `order` (which never changes). */
+  /** "Opdater" (batch-edit mode; no confirm dialog since the 2026-12-24 redesign, UI rules) — persists every editable field in ONE update, unlike the old per-field auto-save this replaced. Leaves edit mode on success; the *Input values already hold what was just saved, so nothing needs re-syncing from `order` (which never changes). */
   const handleUpdateOrder = async () => {
     if (!order || !canSubmitOrderEdit) return;
 
@@ -323,7 +322,6 @@ export function VehicleCreatePage() {
 
     setIsSavingOrderEdit(false);
     setIsEditingOrder(false);
-    setConfirmUpdateOpen(false);
   };
 
   /** "Registrér køretøj i 2hire" form state — only relevant while !vehicleRegistered. */
@@ -555,352 +553,290 @@ export function VehicleCreatePage() {
     navigate("/sysadm-installations", { replace: true });
   };
 
-  const rows: [string, string][] = [
-    ["Kunde:", order.costumerName ?? "—"],
-    ["Afdeling:", order.departmentName ?? "—"],
-    // Single merged row (was two: "Køretøj-ID:" + "Nummerplade:") —
-    // "{vehicle_ident} - {number_plate}" when this order's department shows
-    // vehicle_ident AND it's actually set, else just number_plate — same
-    // design as VehicleDetailsPage.tsx's own merged "Køretøj:" row, just
-    // labeled "Nummerplade:" here instead (this page's own choice, not
-    // matched on VehicleDetailsPage).
-    ["Nummerplade:", formatVehicleIdentLabel(order.vehicle_ident, numberPlateInput, useVehicleIdent)],
-    ["Mærke:", brandInput || "—"],
-    ["Model:", modelInput || "—"],
-    ["Årgang:", modelYearInput || "—"],
-    ["Drivmiddel:", drivmiddelInput],
-    ["Kontaktperson:", contactPersonInput],
-    ["Kontakt e-mail:", contactEmailInput || "—"],
-    ["Kontakt tlf.:", contactNumberInput],
-    [
-      "FLEETii device:",
-      needsFleetiiDeviceInput ? "Nyt device skal installeres" : `Eksisterende device (id: ${fleetiiDeviceIdInput || "—"})`,
-    ],
-    ["Kommentarer:", order.comment || "—"],
-    ...(registeredVehicleId ? ([["2hire vehicle-id:", registeredVehicleId]] as [string, string][]) : []),
-  ];
+  /** Whether the order's fields can be typed into right now: only in "Rediger" mode, and never once the vehicle is registered (2hire-register-vehicle.mts snapshotted them onto vehicle_profiles then). Otherwise every field shows as a locked (grey) input. */
+  const fieldsEditable = isEditingOrder && !vehicleRegistered;
+
+  /** One stacked text field bound to an editable order value; locked unless fieldsEditable. */
+  const orderField = (label: string, value: string, onChange: (value: string) => void, type: "text" | "tel" | "email" = "text") => (
+    <StackedField label={label}>
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} disabled={!fieldsEditable} className={STACKED_INPUT_CLASS} />
+    </StackedField>
+  );
+
+  /** The FLEETii device choice (a new one to install, or an existing one's id) and the customer's Kommentarer, shown at the top of the 2hire card (moved there from a card of its own, user request 2026-12-24). */
+  const deviceContent = (
+    <>
+      <label className="flex min-h-7 items-center justify-between gap-2 text-sm text-brand-900">
+        FLEETii device skal installeres
+        <input
+          type="checkbox"
+          checked={needsFleetiiDeviceInput}
+          onChange={(e) => setNeedsFleetiiDeviceInput(e.target.checked)}
+          disabled={!fieldsEditable}
+          className={CHECKBOX_CLASSNAME}
+        />
+      </label>
+      {!needsFleetiiDeviceInput && orderField(fieldsEditable ? "Device id *" : "Device id", fleetiiDeviceIdInput, setFleetiiDeviceIdInput)}
+      {order.comment && (
+        <StackedField label="Kommentarer">
+          <p className="text-sm whitespace-pre-wrap text-brand-900">{order.comment}</p>
+        </StackedField>
+      )}
+    </>
+  );
+
+  /** The sheet's pinned footer: Fortryd · Opdater while editing; otherwise Slet · Rediger before registration, or Slet beside a "Registreret i 2hire" note after. Slet always confirms first (ConfirmDialog); Opdater doesn't (not destructive). */
+  const footer = isEditingOrder ? (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button pill type="button" onClick={handleCancelEditOrder} disabled={isSavingOrderEdit}>
+        Fortryd
+      </Button>
+      <Button pill variant="primary" type="button" onClick={() => void handleUpdateOrder()} disabled={!canSubmitOrderEdit || isSavingOrderEdit}>
+        {isSavingOrderEdit ? "Opdaterer…" : "Opdater"}
+      </Button>
+    </div>
+  ) : (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button pill variant="danger" type="button" onClick={() => setConfirmDeleteOpen(true)} disabled={isDeleting || isRegistering}>
+        {isDeleting ? "Sletter…" : "Slet"}
+      </Button>
+      {vehicleRegistered ? (
+        <span className="flex min-h-11 items-center justify-center rounded-full bg-accent-50 px-2 text-center text-xs font-semibold text-accent-700">
+          Registreret i 2hire
+        </span>
+      ) : (
+        <Button pill variant="primary" type="button" onClick={handleStartEditOrder} disabled={isRegistering}>
+          Rediger
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <>
       <PageShell>
-          <PageHeader title="Opret køretøj" />
+        <PageHeader
+          title="Opret køretøj"
+          titleAside={
+            fieldsEditable ? <span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span> : <CarIcon />
+          }
+        />
 
-          <PageSection className="gap-4 overflow-y-auto">
-            {/* No section heading: it only repeated the page title in the top bar (user request 2026-12-23). */}
-
-            <div className="rounded-2xl border border-brand-100">
-              <div className="divide-y divide-brand-100 rounded-2xl bg-white">
-                {rows.map(([label, value]) => {
-                  // Drivmiddel is a fixed choice (see DRIVMIDDEL_OPTIONS),
-                  // so it gets its own <select> branch here instead of joining
-                  // the generic editableField handling below — but otherwise
-                  // matches Mærke/Model/Årgang's row shape exactly. Editable
-                  // while isEditingOrder ("Rediger", see below) AND
-                  // !vehicleRegistered — once vehicleRegistered, this falls
-                  // through to the plain read-only span at the bottom of this
-                  // map. MotorAPI no longer fills this via a per-field button
-                  // here — see autofillFromMotorApi, run once as a whole
-                  // right when the "i" button on the Nummerplade row below
-                  // loads the data.
-                  if (label === "Drivmiddel:" && isEditingOrder && !vehicleRegistered) {
-                    return (
-                      <FieldRow key={label} label={label}>
-                        <select
-                          value={drivmiddelInput}
-                          onChange={(e) => setDrivmiddelInput(e.target.value)}
-                          className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                        >
-                          {DRIVMIDDEL_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      </FieldRow>
-                    );
-                  }
-
-                  /** Mærke/Model/Årgang/Nummerplade/Kontaktperson/Kontakt e-mail/Kontakt tlf. are all plain-text edits — editable while isEditingOrder AND !vehicleRegistered (2hire-register-vehicle.mts snapshots brand/model/model_year onto vehicle_profiles at registration time, so editing them afterward wouldn't change anything real; the whole batch-edit form is scoped to the not-yet-registered state regardless, see "Rediger" below). All saved together by handleUpdateOrder ("Opdater") — no more per-field auto-save on blur. */
-                  const editableField =
-                    label === "Nummerplade:"
-                      ? { value: numberPlateInput, setValue: setNumberPlateInput }
-                      : label === "Mærke:"
-                        ? { value: brandInput, setValue: setBrandInput }
-                        : label === "Model:"
-                          ? { value: modelInput, setValue: setModelInput }
-                          : label === "Årgang:"
-                            ? { value: modelYearInput, setValue: setModelYearInput }
-                            : label === "Kontaktperson:"
-                              ? { value: contactPersonInput, setValue: setContactPersonInput }
-                              : label === "Kontakt e-mail:"
-                                ? { value: contactEmailInput, setValue: setContactEmailInput }
-                                : label === "Kontakt tlf.:"
-                                  ? { value: contactNumberInput, setValue: setContactNumberInput }
-                                  : null;
-
-                  // Nummerplade keeps its MotorAPI lookup button alongside the input while editing — same button/popup as the read-only branch further below, just paired with an input instead of a plain span.
-                  if (editableField && label === "Nummerplade:" && isEditingOrder && !vehicleRegistered) {
-                    return (
-                      <FieldRow key={label} label={label}>
-                        <div className="flex min-w-0 items-center gap-3">
-                          <input
-                            type="text"
-                            value={editableField.value}
-                            onChange={(e) => editableField.setValue(e.target.value)}
-                            className="min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                          />
-                          <MotorApiLookupButton
-                            lookup={motorApi}
-                            onClick={handleOpenMotorApiPopup}
-                            ariaLabel="Slå nummerplade op i MotorAPI og udfyld Mærke/Model/Årgang/Drivmiddel"
-                          />
-                        </div>
-                      </FieldRow>
-                    );
-                  }
-
-                  if (editableField && isEditingOrder && !vehicleRegistered) {
-                    return (
-                      <FieldRow key={label} label={label}>
-                        <input
-                          type="text"
-                          value={editableField.value}
-                          onChange={(e) => editableField.setValue(e.target.value)}
-                          className="w-full min-w-0 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                        />
-                      </FieldRow>
-                    );
-                  }
-
-                  // FLEETii device combines two columns (needs_fleetii_device/fleetii_device_id) into one displayed row — same special-casing as Drivmiddel/Nummerplade above, editable while isEditingOrder.
-                  if (label === "FLEETii device:" && isEditingOrder && !vehicleRegistered) {
-                    return (
-                      <FieldRow key={label} label={label}>
-                        <div className="flex min-w-0 items-center gap-2">
-                          <label className="flex items-center gap-1 text-sm text-brand-800">
-                            <input
-                              type="checkbox"
-                              checked={needsFleetiiDeviceInput}
-                              onChange={(e) => setNeedsFleetiiDeviceInput(e.target.checked)}
-                              className={CHECKBOX_CLASSNAME}
-                            />
-                            Nyt device
-                          </label>
-                          {!needsFleetiiDeviceInput && (
-                            <input
-                              type="text"
-                              value={fleetiiDeviceIdInput}
-                              onChange={(e) => setFleetiiDeviceIdInput(e.target.value)}
-                              placeholder="device id"
-                              className="min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                            />
-                          )}
-                        </div>
-                      </FieldRow>
-                    );
-                  }
-
-                  return label === "Nummerplade:" ? (
-                    <FieldRow key={label} label={label}>
-                      <div className="flex min-w-0 items-center gap-3">
-                        {/* Plain text, same transparent-border look as Kunde/Afdeling/every other genuinely non-editable row below — a bordered input-shaped box here would visually claim this field is editable when it isn't. */}
-                        <span className="min-w-0 flex-1 truncate rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">{value}</span>
-                        {/* Right-aligned in the value column, not the label column. On the transition into "open", this ALSO autofills Mærke/Model/Årgang/Drivmiddel below from the same lookup (see ensureMotorApiDataLoaded/autofillFromMotorApi) — there's no separate per-field fill button anymore. */}
-                        <MotorApiLookupButton
-                          lookup={motorApi}
-                          onClick={handleOpenMotorApiPopup}
-                          ariaLabel="Slå nummerplade op i MotorAPI og udfyld Mærke/Model/Årgang/Drivmiddel"
-                        >
-                          <InlinePopup
-                            visible={showEditRequiredNotice}
-                            align="right"
-                            message="Kun mulig hvis redigering er aktiv"
-                          />
-                        </MotorApiLookupButton>
-                      </div>
-                    </FieldRow>
-                  ) : (
-                    <FieldRow key={label} label={label}>
-                      {/* Matches the editable inputs' own border/padding (just transparent) so its text lines up with theirs instead of sitting flush left — same trick as CostumerDetailsPage's locked CVR row. whitespace-pre-wrap on Kommentarer only, since that's the one multi-line free-text field here (NewVehiclePage.tsx's textarea) — collapsing its line breaks would run the note together. */}
-                      <span
-                        className={`rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800 ${label === "Kommentarer:" ? "whitespace-pre-wrap" : ""}`}
-                      >
-                        {value}
-                      </span>
-                    </FieldRow>
-                  );
-                })}
-              </div>
+        {/*
+          Redesign 2026-12-24 (Reservationsdetaljer look, like /edit-vehicle and
+          /new-vehicle): the order as stacked fields in cards — locked (grey)
+          until "Rediger" — then the 2hire registration card; the order's
+          actions pinned in the footer.
+        */}
+        <SheetPanel footer={footer}>
+          <TileCard>
+            {/* Kunde/Afdeling are foreign keys with no picker here: always locked. */}
+            <div className="grid grid-cols-2 gap-[10px]">
+              <StackedField label="Kunde">
+                <input type="text" disabled value={order.costumerName ?? "—"} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              <StackedField label="Afdeling">
+                <input type="text" disabled value={order.departmentName ?? "—"} className={STACKED_INPUT_CLASS} />
+              </StackedField>
             </div>
-            <div className="flex flex-col gap-3">
-              {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
-              {vehicleRegistered ? (
-                <div className="flex flex-row gap-3">
-                  <Button variant="secondary" type="button" onClick={() => void handleDelete()} disabled={isDeleting} className="flex-1">
-                    {isDeleting ? "Sletter…" : "Slet"}
-                  </Button>
-                  <span className="flex flex-1 items-center justify-center rounded-lg bg-green-600 px-2 py-1.5 text-center text-sm font-semibold text-white">
-                    ✓ Køretøj registreret i 2hire
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-2 rounded-2xl border border-brand-100 bg-brand-50/40 p-3">
-                    <div className="flex flex-col gap-0.5">
-                      <div className="grid grid-cols-2 items-center gap-2">
-                        <span className="flex items-center justify-between gap-2">
-                          <label className="text-sm font-medium text-brand-700">QR-kode:</label>
-                          <QrScanButton onScan={setQrCode} />
-                        </span>
-                        <input
-                          type="text"
-                          value={qrCode}
-                          onChange={(e) => setQrCode(e.target.value)}
-                          placeholder="fra det fysiske 2hire-device"
-                          className="rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 items-center gap-2">
-                        <div className="flex flex-col items-start">
-                          <label className="text-sm font-medium text-brand-700">2hire-profil:</label>
-                          {/* The i/funnel buttons get their own 44 px line under the label, 24 px apart (gap-6) and 12 px in (pl-3), so each 20 px button's 44 px tap area (tap-target-44, UI rules) fits without covering its neighbour. */}
-                          <div className="flex h-11 items-center gap-6 pl-3">
-                            <div className="relative" ref={profileJsonRef}>
-                              <button
-                                type="button"
-                                onClick={() => setShowProfileJson((prev) => !prev)}
-                                aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
-                                className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] font-bold italic leading-none text-brand-600 transition hover:bg-brand-50"
-                              >
-                                i
-                              </button>
-                              <InlinePopup
-                                visible={showProfileJson}
-                                align="right"
-                                message={
-                                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-[0.65rem]">
-                                    {selectedProfile
-                                      ? JSON.stringify(selectedProfile, null, 2)
-                                      : selectedProfileId
-                                        ? `Ingen profildata fundet for id: ${selectedProfileId}`
-                                        : profiles.length > 0
-                                          ? // No profile picked yet — dumps 2hire's ENTIRE raw fetched list instead (not just visibleProfiles, which may already be narrowed), so the actual field shapes/values 2hire returns are inspectable without needing DevTools — this is what narrowProfilesForVehicle's makerName/modelName/modelYearRange matching logic (src/lib/twoHireProfiles.ts) is keyed on, so it's the fastest way to diagnose why the narrowing isn't behaving as expected.
-                                            JSON.stringify(profiles, null, 2)
-                                          : "Ingen profiler indlæst."}
-                                  </pre>
-                                }
-                              />
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFilterProfilesByOrder((prev) => !prev);
-                                setSelectedProfileId("");
-                              }}
-                              aria-label={filterProfilesByOrder ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
-                              className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
-                                filterProfilesByOrder
-                                  ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
-                                  : "border-brand-300 text-brand-600 hover:bg-brand-50"
-                              }`}
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
-                                <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
-                              </svg>
-                            </button>
-                            {visibleProfiles.length > 1 && (
-                              <span
-                                aria-label={`${visibleProfiles.length} profiler i listen`}
-                                role="img"
-                                className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
-                              >
-                                {visibleProfiles.length}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        {profilesLoading ? (
-                          <span className="text-sm text-brand-500">Indlæser…</span>
-                        ) : profilesError ? (
-                          <span className="text-sm text-red-600">{profilesError}</span>
-                        ) : visibleProfiles.length === 0 ? (
-                          <span className="text-sm font-medium text-red-600">Ingen profil matcher køretøjet</span>
-                        ) : (
-                          <select
-                            value={selectedProfileId}
-                            onChange={(e) => setSelectedProfileId(e.target.value)}
-                            className="rounded-lg border border-brand-200 bg-white px-2 py-0.5 text-sm text-brand-800 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20"
-                          >
-                            <option value="">Vælg profil…</option>
-                            {visibleProfiles.map((profile) => (
-                              <option key={boardProfileId(profile)} value={boardProfileId(profile)}>
-                                {boardProfileLabel(profile)}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    </div>
-                    {registerError && <p className="text-sm text-red-600">{registerError}</p>}
-                    <button
-                      type="button"
-                      disabled={!qrCode.trim() || !selectedProfileId || isRegistering || isDeleting || isEditingOrder}
-                      onClick={() => void handleRegisterVehicle()}
-                      className="w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
+            <div className="grid grid-cols-2 gap-[10px]">
+              {/* Nummerplade with the MotorAPI lookup (fills Mærke/Model/Årgang/Drivmiddel; only while editing, otherwise a "Kun mulig hvis redigering er aktiv" notice). */}
+              <div className="flex flex-col gap-1">
+                <label htmlFor="vehicle-create-plate" className="text-xs text-brand-500">
+                  Nummerplade{fieldsEditable ? " *" : ""}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="vehicle-create-plate"
+                    type="text"
+                    value={numberPlateInput}
+                    onChange={(e) => setNumberPlateInput(e.target.value)}
+                    disabled={!fieldsEditable}
+                    className={`min-w-0 ${STACKED_INPUT_CLASS}`}
+                  />
+                  {!vehicleRegistered && (
+                    <MotorApiLookupButton
+                      lookup={motorApi}
+                      onClick={handleOpenMotorApiPopup}
+                      ariaLabel="Slå nummerplade op i MotorAPI og udfyld Mærke/Model/Årgang/Drivmiddel"
                     >
-                      {isRegistering ? "Registrerer…" : "Registrér køretøj i 2hire"}
-                    </button>
-                  </div>
-                  {orderEditError && <p className="text-sm text-red-600">{orderEditError}</p>}
-                  {isEditingOrder ? (
-                    <ButtonRow>
-                      <Button variant="secondary" type="button" onClick={handleCancelEditOrder} disabled={isSavingOrderEdit}>
-                        Fortryd
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        onClick={() => setConfirmUpdateOpen(true)}
-                        disabled={!canSubmitOrderEdit || isSavingOrderEdit}
-                      >
-                        {isSavingOrderEdit ? "Opdaterer…" : "Opdater"}
-                      </Button>
-                    </ButtonRow>
-                  ) : (
-                    <ButtonRow>
-                      <Button variant="secondary" type="button" onClick={handleStartEditOrder} disabled={isRegistering}>
-                        Rediger
-                      </Button>
-                      <Button variant="danger" type="button" onClick={() => setConfirmDeleteOpen(true)} disabled={isDeleting || isRegistering}>
-                        Slet
-                      </Button>
-                    </ButtonRow>
+                      <InlinePopup visible={showEditRequiredNotice} align="right" message="Kun mulig hvis redigering er aktiv" />
+                    </MotorApiLookupButton>
                   )}
                 </div>
-              )}
+              </div>
+              {/* Køretøj-ID is not edited here (optional, rarely typed by the customer); shown locked, or "Anvendes ikke" when the department doesn't use it. */}
+              <StackedField label="Køretøj-ID">
+                <input
+                  type="text"
+                  disabled
+                  value={useVehicleIdent ? order.vehicle_ident || "—" : ""}
+                  placeholder={useVehicleIdent ? undefined : "Anvendes ikke"}
+                  className={STACKED_INPUT_CLASS}
+                />
+              </StackedField>
             </div>
-          </PageSection>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {orderField("Mærke", brandInput, setBrandInput)}
+              {orderField("Model", modelInput, setModelInput)}
+            </div>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {orderField("Årgang", modelYearInput, setModelYearInput)}
+              <StackedField label="Drivmiddel">
+                <select value={drivmiddelInput} onChange={(e) => setDrivmiddelInput(e.target.value)} disabled={!fieldsEditable} className={STACKED_INPUT_CLASS}>
+                  {DRIVMIDDEL_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </StackedField>
+            </div>
+            {/* Kontakt (moved into this card without its own title, user request 2026-12-24). */}
+            {orderField(fieldsEditable ? "Kontaktperson *" : "Kontaktperson", contactPersonInput, setContactPersonInput)}
+            <div className="grid grid-cols-2 gap-[10px]">
+              {orderField(fieldsEditable ? "Kontakt tlf. *" : "Kontakt tlf.", contactNumberInput, setContactNumberInput, "tel")}
+              {orderField(fieldsEditable ? "Kontakt e-mail *" : "Kontakt e-mail", contactEmailInput, setContactEmailInput, "email")}
+            </div>
+          </TileCard>
+
+
+          {orderEditError && <p className="text-sm text-red-700">{orderEditError}</p>}
+          {deleteError && <p className="text-sm text-red-700">{deleteError}</p>}
+
+          {vehicleRegistered ? (
+            <TileCard>
+              {/* No title (user request 2026-12-24), like the unregistered card. */}
+              {deviceContent}
+              <StackedField label="2hire vehicle-id">
+                <input type="text" disabled value={registeredVehicleId ?? "—"} className={STACKED_INPUT_CLASS} />
+              </StackedField>
+              {registerError && <p className="text-sm text-red-700">{registerError}</p>}
+            </TileCard>
+          ) : (
+            <TileCard>
+              {/* No title (user request 2026-12-24): the Registrér button at the bottom says what the card is for. */}
+              {deviceContent}
+              <div className="flex flex-col gap-1">
+                <label htmlFor="vehicle-create-qr" className="text-xs text-brand-500">
+                  QR-kode
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="vehicle-create-qr"
+                    type="text"
+                    value={qrCode}
+                    onChange={(e) => setQrCode(e.target.value)}
+                    placeholder="Fra det fysiske 2hire-device"
+                    className={`min-w-0 ${STACKED_INPUT_CLASS}`}
+                  />
+                  <QrScanButton onScan={setQrCode} />
+                </div>
+              </div>
+              <div className="flex flex-col gap-1">
+                {/* Label row: "2hire-profil" left; the profile count, filter (funnel) and i (JSON) buttons right, 24 px apart so each 44 px tap area fits (same row as /edit-vehicle). */}
+                <div className="flex h-11 items-center justify-between gap-2">
+                  <span className="text-xs text-brand-500">2hire-profil</span>
+                  <div className="flex items-center gap-6 pr-3">
+                    {visibleProfiles.length > 1 && (
+                      <span
+                        aria-label={`${visibleProfiles.length} profiler i listen`}
+                        role="img"
+                        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-semibold text-white"
+                      >
+                        {visibleProfiles.length}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterProfilesByOrder((prev) => !prev);
+                        setSelectedProfileId("");
+                      }}
+                      aria-label={filterProfilesByOrder ? "Vis alle 2hire-profiler" : "Filtrér efter køretøjets mærke/model/årgang"}
+                      aria-pressed={filterProfilesByOrder}
+                      className={`tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border transition ${
+                        filterProfilesByOrder ? "border-accent-500 bg-accent-50 text-accent-700" : "border-brand-300 text-brand-600 hover:bg-brand-50"
+                      }`}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
+                        <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
+                      </svg>
+                    </button>
+                    <div className="relative" ref={profileJsonRef}>
+                      <button
+                        type="button"
+                        onClick={() => setShowProfileJson((prev) => !prev)}
+                        aria-label="Vis valgt profil, eller hele profil-listen, som JSON"
+                        className="tap-target-44 flex h-5 w-5 items-center justify-center rounded-full border border-brand-300 font-serif text-[0.7rem] leading-none font-bold text-brand-600 italic transition hover:bg-brand-50"
+                      >
+                        i
+                      </button>
+                      <InlinePopup
+                        visible={showProfileJson}
+                        align="right"
+                        message={
+                          <pre className="max-h-64 overflow-auto text-[0.65rem] break-all whitespace-pre-wrap">
+                            {selectedProfile
+                              ? JSON.stringify(selectedProfile, null, 2)
+                              : selectedProfileId
+                                ? `Ingen profildata fundet for id: ${selectedProfileId}`
+                                : profiles.length > 0
+                                  ? // No profile picked yet: 2hire's whole raw list, so the fields narrowProfilesForVehicle matches on can be inspected without DevTools.
+                                    JSON.stringify(profiles, null, 2)
+                                  : "Ingen profiler indlæst."}
+                          </pre>
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+                {profilesLoading ? (
+                  <span className="text-sm text-brand-500">Indlæser…</span>
+                ) : profilesError ? (
+                  <span className="text-sm text-red-700">{profilesError}</span>
+                ) : visibleProfiles.length === 0 ? (
+                  <span className="text-sm font-medium text-red-700">Ingen profil matcher køretøjet</span>
+                ) : (
+                  <select value={selectedProfileId} onChange={(e) => setSelectedProfileId(e.target.value)} className={STACKED_INPUT_CLASS}>
+                    <option value="">Vælg profil…</option>
+                    {visibleProfiles.map((profile) => (
+                      <option key={boardProfileId(profile)} value={boardProfileId(profile)}>
+                        {boardProfileLabel(profile)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {registerError && <p className="text-sm text-red-700">{registerError}</p>}
+              <Button
+                pill
+                variant="primary"
+                type="button"
+                disabled={!qrCode.trim() || !selectedProfileId || isRegistering || isDeleting || isEditingOrder}
+                onClick={() => void handleRegisterVehicle()}
+              >
+                {isRegistering ? "Registrerer…" : "Registrér køretøj i 2hire"}
+              </Button>
+              {isEditingOrder && <p className="-mt-1 text-xs text-brand-500">Gem eller fortryd ændringerne først.</p>}
+            </TileCard>
+          )}
+        </SheetPanel>
       </PageShell>
 
       {confirmDeleteOpen && (
         <ConfirmDialog
-          message="Er du sikker på, at du vil slette denne bestilling?"
+          message={
+            vehicleRegistered
+              ? "Er du sikker på, at du vil slette denne bestilling? Køretøjet er allerede registreret og slettes i både FLEETii og 2hire."
+              : "Er du sikker på, at du vil slette denne bestilling?"
+          }
           error={deleteError}
+          confirmLabel="Slet"
           onCancel={() => setConfirmDeleteOpen(false)}
           onConfirm={() => void handleDelete()}
           isPending={isDeleting}
           confirmPendingLabel="Sletter…"
-        />
-      )}
-
-      {confirmUpdateOpen && (
-        <ConfirmDialog
-          message="Er du sikker på, at du vil opdatere denne bestilling?"
-          error={orderEditError}
-          onCancel={() => setConfirmUpdateOpen(false)}
-          onConfirm={() => void handleUpdateOrder()}
-          isPending={isSavingOrderEdit}
-          confirmPendingLabel="Opdaterer…"
         />
       )}
     </>

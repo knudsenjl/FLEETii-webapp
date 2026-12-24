@@ -16,7 +16,7 @@ export function ImportVehiclesPage() {
       templateBaseName="koretojer"
       nounPlural="Køretøjer"
       introExtra={
-        <p className="text-sm text-brand-800">
+        <p className="text-sm text-brand-900">
           Hvert køretøj oprettes som en afventende bestilling, ligesom "Opret køretøj" — en sysadm
           skal stadig registrere hvert køretøj enkeltvis, da det kræver speciel konfigurering af hvert køretøj.
         </p>

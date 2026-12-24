@@ -98,7 +98,7 @@ export function AdminFrontpage() {
   const [costumersError, setCostumersError] = useState<string | null>(null);
   /** Whether the RAPPORTER button's "not implemented yet" InlinePopup is open — a plain click-to-toggle rather than a `title` tooltip, since hover has no equivalent on iOS/touch (see this project's own outline-button/InlinePopup conventions elsewhere, e.g. NewVehiclePage.tsx's "?" info popovers). */
   const [showRapporterInfo, setShowRapporterInfo] = useState(false);
-  /** Row counts for the Organisation card's Afdelinger/Brugere and the Køretøjer card's Liste, scoped to this admin's own costumer — shown as a green CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). null until loaded (no badge yet); admins only. */
+  /** Row counts for the Organisation card's Afdelinger/Brugere and the Køretøjer card's Liste, scoped to this admin's own costumer — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). null until loaded (no badge yet); admins only. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
   /** Active reservations (not yet ended, or open-ended) in this admin's granted departments: the count on the Reservationer card's "Liste", which opens /allbookings in the same "Alle" scope (see the effect forcing afdelingScopedToAllGrants below). Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
@@ -331,14 +331,14 @@ export function AdminFrontpage() {
               </ActionCard>
             </>
 
-            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Kort = Kort over køretøjer (/fleet-map), Liste = the Køretøjer list (/fleet-table). */}
+            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Flådekort = Kort over køretøjer (/fleet-map), Køretøjer = the Køretøjer list (/fleet-table); renamed from Kort/Liste 2026-12-24. */}
             <>
               <ActionCard title="Køretøjer" icon={<CarIcon />}>
                 <Button pill type="button" onClick={() => navigate("/fleet-map")}>
-                  Kort
+                  Flådekort
                 </Button>
                 <Button pill type="button" onClick={() => navigate("/fleet-table")} className="flex items-center justify-center gap-1.5">
-                  Liste
+                  Køretøjer
                   <CountBadge inline count={vehiclesCount} />
                 </Button>
               </ActionCard>

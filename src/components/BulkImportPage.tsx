@@ -12,13 +12,11 @@ import { isSysadm as isSysadmRole } from "../lib/roles";
 import { PageHeader } from "./PageHeader";
 import { PageShell } from "./PageShell";
 import { Button } from "./Button";
-import { FieldRow } from "./FieldRow";
-import { RequiredMark } from "./RequiredMark";
-import { SectionHeading } from "./SectionHeading";
-import { TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { SheetPanel } from "./SheetPanel";
+import { TileCard, StackedField } from "./TileCard";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { supabase } from "../lib/supabase";
 import { callFunction } from "../lib/callFunction";
-import { useWideLayoutActive } from "../hooks/useWideLayout";
 
 /**
  * Opens `url` in a new tab as plain text instead of letting the browser
@@ -67,7 +65,8 @@ export type BulkImportPageProps = {
  * links, a sysadm-only Kunde picker (bulk-import-*.mts both require
  * one to be chosen explicitly for a platform-wide role — same pattern as
  * UserDetailsPage.tsx's "Ny bruger" form), two file-picker buttons (JSON/
- * CSV), and a per-row success/failure summary once the import completes.
+ * CSV, pinned in the SheetPanel footer), and a per-row success/failure
+ * summary card once the import completes.
  */
 export function BulkImportPage({
   pageTitle,
@@ -77,8 +76,6 @@ export function BulkImportPage({
   introExtra,
   formatResultNoun,
 }: BulkImportPageProps) {
-  /** The section keeps its phone padding unless wide format is on, like PageSection (useWideLayout.ts). */
-  const wide = useWideLayoutActive();
   const { profile, costumerId } = useAuth();
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -136,124 +133,120 @@ export function BulkImportPage({
 
   return (
     <PageShell>
-      <PageHeader title={pageTitle} />
+      <PageHeader
+        title={pageTitle}
+        titleAside={isSysadm ? <span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span> : undefined}
+      />
 
-          <section className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
-            <SectionHeading>{pageTitle}</SectionHeading>
-            <p className="text-sm text-brand-800">
-              Her kan du oprette en række {nounPlural.toLowerCase()} på én gang ved at give oplysninger om de nye{" "}
-              {nounPlural.toLowerCase()} i en fil, enten i{" "}
-              <button
-                type="button"
-                onClick={() => void openAsPlainText(`/templates/bulk-import/${templateBaseName}-template.csv`)}
-                className="font-medium text-accent-600 underline hover:text-accent-800"
-              >
-                CSV-format
-              </button>{" "}
-              eller{" "}
-              <a
-                href={`/templates/bulk-import/${templateBaseName}-template.json`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-accent-600 underline hover:text-accent-800"
-              >
-                JSON-format
-              </a>{" "}
-              (ved at klikke på disse formater, kan du se et eksempel på de to formater). Detaljer om formaterne kan
-              ses i{" "}
-              <a
-                href="/templates/bulk-import/README.md"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-accent-600 underline hover:text-accent-800"
-              >
-                README.md
-              </a>
-              .
-            </p>
-            {introExtra}
+      {/*
+        Redesign 2026-12-24 (Reservationsdetaljer look): the explanation with
+        the template links in one card, the sysadm's Kunde picker in another,
+        the result in a third once an import has run; the two file buttons
+        (JSON · CSV) pinned in the footer within thumb reach.
+      */}
+      <SheetPanel
+        footer={
+          <div className="grid grid-cols-2 gap-[10px]">
+            <Button pill type="button" disabled={importing || !targetCostumerId} onClick={() => jsonInputRef.current?.click()}>
+              Vælg JSON-fil
+            </Button>
+            <Button pill type="button" disabled={importing || !targetCostumerId} onClick={() => csvInputRef.current?.click()}>
+              Vælg CSV-fil
+            </Button>
+          </div>
+        }
+      >
+        <TileCard>
+          <p className="text-sm text-brand-900">
+            Her kan du oprette en række {nounPlural.toLowerCase()} på én gang ved at give oplysninger om de nye{" "}
+            {nounPlural.toLowerCase()} i en fil, enten i{" "}
+            <button
+              type="button"
+              onClick={() => void openAsPlainText(`/templates/bulk-import/${templateBaseName}-template.csv`)}
+              className="font-medium text-accent-700 underline"
+            >
+              CSV-format
+            </button>{" "}
+            eller{" "}
+            <a
+              href={`/templates/bulk-import/${templateBaseName}-template.json`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-accent-700 underline"
+            >
+              JSON-format
+            </a>{" "}
+            (tryk på formatet for at se et eksempel). Detaljer om formaterne står i{" "}
+            <a href="/templates/bulk-import/README.md" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-700 underline">
+              README.md
+            </a>
+            .
+          </p>
+          {introExtra}
+        </TileCard>
 
-            {isSysadm && (
-              // sysadm-only Kunde picker — the two import buttons
-              // below stay disabled until one's chosen: there's no
-              // meaningful default costumer for a platform-wide role.
-              <FieldRow label={<>Kunde: <RequiredMark /></>}>
-                <select
-                  required
-                  aria-required="true"
-                  value={filterCostumerId}
-                  onChange={(e) => setFilterCostumerId(e.target.value)}
-                  className={TEXT_INPUT_CLASSNAME}
-                >
-                  <option value="" className="bg-brand-100">Vælg kunde:</option>
-                  {costumerOptions.map((costumer) => (
-                    <option key={costumer.costumer_id} value={costumer.costumer_id}>
-                      {costumer.name}
-                    </option>
-                  ))}
-                </select>
-              </FieldRow>
-            )}
-
-            <div className="flex gap-3">
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={importing || !targetCostumerId}
-                onClick={() => jsonInputRef.current?.click()}
-                className="flex-1"
+        {isSysadm && (
+          // sysadm-only Kunde picker — the file buttons stay disabled until
+          // one's chosen: there's no meaningful default costumer for a
+          // platform-wide role.
+          <TileCard>
+            <StackedField label="Kunde *">
+              <select
+                required
+                aria-required="true"
+                value={filterCostumerId}
+                onChange={(e) => setFilterCostumerId(e.target.value)}
+                className={STACKED_INPUT_CLASS}
               >
-                {nounPlural} i JSON format
-              </Button>
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={importing || !targetCostumerId}
-                onClick={() => csvInputRef.current?.click()}
-                className="flex-1"
-              >
-                {nounPlural} i CSV format
-              </Button>
-            </div>
+                <option value="">Vælg kunde…</option>
+                {costumerOptions.map((costumer) => (
+                  <option key={costumer.costumer_id} value={costumer.costumer_id}>
+                    {costumer.name}
+                  </option>
+                ))}
+              </select>
+            </StackedField>
+          </TileCard>
+        )}
 
-            {/* Hidden native file pickers — the buttons above just forward
-                their click to whichever of these actually matches the
-                chosen format. Resetting .value in onChange (not after,
-                since the handler below is async) is what lets picking the
-                exact same file twice in a row still fire another change
-                event — browsers otherwise treat it as a no-op change. */}
-            <input
-              ref={jsonInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void handleFileChosen(file, "json");
-              }}
-            />
-            <input
-              ref={csvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) void handleFileChosen(file, "csv");
-              }}
-            />
+        {/* Hidden native file pickers — the footer buttons forward their
+            click to whichever matches the chosen format. Resetting .value in
+            onChange (not after, since the handler is async) lets picking the
+            exact same file twice in a row still fire another change event. */}
+        <input
+          ref={jsonInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void handleFileChosen(file, "json");
+          }}
+        />
+        <input
+          ref={csvInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void handleFileChosen(file, "csv");
+          }}
+        />
 
-            {importing && <p className="text-sm text-brand-600">Importerer {nounPlural.toLowerCase()}…</p>}
-            {requestError && <p className="text-sm text-red-600">{requestError}</p>}
+        {(importing || requestError || summary) && (
+          <TileCard title="Resultat">
+            {importing && <p className="text-sm text-brand-500">Importerer {nounPlural.toLowerCase()}…</p>}
+            {requestError && <p className="text-sm text-red-700">{requestError}</p>}
             {summary && (
-              <div className="text-sm text-brand-800">
-                <p>
+              <>
+                <p className="text-sm text-brand-900">
                   {summary.successCount} af {formatResultNoun(summary.results.length)} oprettet.
                 </p>
                 {summary.failureCount > 0 && (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-red-600">
+                  <ul className="list-disc space-y-0.5 pl-5 text-sm text-red-700">
                     {summary.results
                       .filter((r) => !r.success)
                       .map((r) => (
@@ -263,9 +256,11 @@ export function BulkImportPage({
                       ))}
                   </ul>
                 )}
-              </div>
+              </>
             )}
-          </section>
+          </TileCard>
+        )}
+      </SheetPanel>
     </PageShell>
   );
 }

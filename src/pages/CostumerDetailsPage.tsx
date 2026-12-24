@@ -1,22 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/Button";
-import { FieldRow } from "../components/FieldRow";
-import { FieldList } from "../components/FieldList";
 import { PageLoading } from "../components/PageLoading";
 import { PageShell } from "../components/PageShell";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard, StackedField } from "../components/TileCard";
+import { ActionCard } from "../components/ActionCard";
+import { BriefcaseIcon, CarIcon, UsersIcon } from "../components/LineIcons";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { InlinePopup } from "../components/InlinePopup";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CountBadge } from "../components/CountBadge";
-import { TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
 import { EyeGlyph } from "../components/EyeGlyph";
-import { PageSection } from "../components/PageSection";
-import { DashboardTile } from "../components/DashboardTile";
 import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
-import { ButtonRow } from "../components/ButtonRow";
 import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing } from "../lib/textNormalization";
@@ -44,6 +42,16 @@ type Costumer = {
   /** Presence-only companion for the SECRET (see supabase/applied/costumers_add_has_twohire_client_id_and_secret.sql) — the raw value itself stays SELECT-revoked (it's the actual credential), so this is all the edit form's own row can show: whether one is set, never what it is. */
   has_twohire_client_secret: boolean | null;
 };
+
+/** One bordered value tile (the /vehicle-details tile look, without an icon): a small grey label over the value; a long value is cut with "…". */
+function InfoTile({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`${className} flex min-w-0 flex-col rounded-xl border border-brand-100 px-[14px] py-3`}>
+      <span className="truncate text-xs text-brand-500">{label}</span>
+      <span className="truncate text-sm font-semibold text-brand-900">{children}</span>
+    </div>
+  );
+}
 
 /**
  * Costumer view — "/costumer-details/:costumerId", reachable only by role
@@ -154,7 +162,8 @@ export function CostumerDetailsPage() {
   // didn't fill it in this time).
   const [editTwoHireClientId, setEditTwoHireClientId] = useState("");
   const [editTwoHireClientSecret, setEditTwoHireClientSecret] = useState("");
-  const [pendingAction, setPendingAction] = useState<"update" | "delete" | "deactivate" | "reactivate" | null>(null);
+  /** Which ConfirmDialog is open. Opdater no longer confirms (UI rules: only destructive actions do, 2026-12-24 redesign). */
+  const [pendingAction, setPendingAction] = useState<"delete" | "deactivate" | "reactivate" | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Local copy of costumer.deactivated_at, updated after a successful
@@ -171,7 +180,7 @@ export function CostumerDetailsPage() {
   const [showRapporterInfo, setShowRapporterInfo] = useState(false);
   /** Drives the "2hire client ID" row's reveal-on-click: masked by default, the eye button triggers "client-id" to show the real value for 5s before it auto-re-masks. Shared self-dismissing-flag hook — see useTimedFlag.ts. */
   const { activeKey: revealedField, trigger: triggerReveal } = useTimedFlag(5000);
-  /** Row counts for the AFDELINGER/KØRETØJER/BRUGERE buttons' own tables, scoped to this costumer — drives each button's green corner CountBadge. null until loaded (no badge yet). */
+  /** Row counts for the AFDELINGER/KØRETØJER/BRUGERE buttons' own tables, scoped to this costumer — drives each button's teal CountBadge. null until loaded (no badge yet). */
   const [departmentsCount, setDepartmentsCount] = useState<number | null>(null);
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
@@ -374,9 +383,8 @@ export function CostumerDetailsPage() {
    * saved-but-not-subscribed — see this page's own doc comment for why that
    * matters even though the main creation-time registration flow now lives
    * on CostumerNewPage.tsx. A failed subscribe leaves the typed field
-   * values and pendingAction untouched (ConfirmDialog stays open showing
-   * the error) so pressing "Opdater kunde" again is an obvious, safe-
-   * looking retry — the Supabase update itself already succeeded by then.
+   * values untouched and shows the error under the form, so pressing
+   * "Opdater" again is an obvious, safe-looking retry — the Supabase update itself already succeeded by then.
    */
   const handleUpdate = async () => {
     if (!costumer) return;
@@ -525,9 +533,7 @@ export function CostumerDetailsPage() {
   const scopeSwitch = useScopeSwitchGroup();
 
   const handleConfirm = async () => {
-    if (pendingAction === "update") {
-      await handleUpdate();
-    } else if (pendingAction === "delete") {
+    if (pendingAction === "delete") {
       await handleDelete();
     } else if (pendingAction === "deactivate") {
       await handleDeactivate();
@@ -551,342 +557,309 @@ export function CostumerDetailsPage() {
     return null;
   }
 
+  /** Resets every edit field to the saved costumer (on opening the form, and on Fortryd). */
+  const resetEditFields = () => {
+    setEditName(costumer.name ?? "");
+    setEditCvr(costumer.cvr ?? "");
+    setEditStreet(costumer.address_street ?? "");
+    setEditPostalCity(costumer.address_postal_city ?? "");
+    setEditCountry(costumer.address_country ?? "");
+    setEditContactPerson(costumer.contact_person ?? "");
+    setEditPhone(costumer.phone ?? "");
+    setEditEmail(costumer.email ?? "");
+    setEditTwoHireClientId("");
+    setEditTwoHireClientSecret("");
+    setSubmitError(null);
+  };
+
+  /** One scope-switching pill (switch the header to this costumer, "Alle" departments, then navigate): "Vent…" while its own switch runs, the switch error in an InlinePopup. */
+  const scopePill = (key: string, label: string, path: string, count?: number | null) => (
+    <div className="relative">
+      <Button
+        pill
+        type="button"
+        disabled={scopeSwitch.isSwitching}
+        onClick={() => void scopeSwitch.switchAndNavigate(key, null, costumer.costumer_id, path)}
+        className="flex w-full items-center justify-center gap-1.5"
+      >
+        {scopeSwitch.activeKey === key && scopeSwitch.isSwitching ? "Vent…" : label}
+        {count !== undefined && <CountBadge inline count={count} />}
+      </Button>
+      <InlinePopup visible={scopeSwitch.activeKey === key && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
+    </div>
+  );
+
+  /** The sheet's pinned footer: Fortryd · Opdater while editing; otherwise Bloker adgang · Rediger, or — once access is blocked — Genetabler adgang · Slet permanent (Rediger is hidden then: only restoring or purging makes sense for a blocked costumer). */
+  const footer = isEditing ? (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button
+        pill
+        type="button"
+        disabled={isSubmitting}
+        onClick={() => {
+          resetEditFields();
+          setIsEditing(false);
+        }}
+      >
+        Fortryd
+      </Button>
+      <Button pill variant="primary" type="button" disabled={!canSubmitEdit || isSubmitting} onClick={() => void handleUpdate()}>
+        {isSubmitting ? "Gemmer…" : "Opdater"}
+      </Button>
+    </div>
+  ) : deactivatedAt ? (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button pill type="button" onClick={() => setPendingAction("reactivate")}>
+        Genetabler adgang
+      </Button>
+      <Button
+        pill
+        variant="danger"
+        type="button"
+        onClick={() => {
+          setPurgeConfirmText("");
+          setPendingAction("delete");
+        }}
+      >
+        Slet permanent
+      </Button>
+    </div>
+  ) : (
+    <div className="grid grid-cols-2 gap-[10px]">
+      <Button pill variant="danger" type="button" onClick={() => setPendingAction("deactivate")}>
+        Bloker adgang
+      </Button>
+      <Button
+        pill
+        variant="primary"
+        type="button"
+        onClick={() => {
+          resetEditFields();
+          setIsEditing(true);
+        }}
+      >
+        Rediger
+      </Button>
+    </div>
+  );
+
   return (
     <>
       <PageShell>
-          <PageHeader
-            title={pageTitle(isEditing ? "Rediger kunde" : "Kundedetaljer", costumer.name)}
-            kundePage={
-              costumerId
-                ? {
-                    costumerId,
-                    // "Alle" here means "back to every costumer": clear the
-                    // global scope (only if it isn't "Alle" already) and
-                    // return to the sysadm front page — this page itself
-                    // only ever shows one costumer.
-                    onAlle: () => {
-                      void (async () => {
-                        if (activeCostumerId || activeAfdelingId) await switchDepartment(null);
-                        navigate("/admin");
-                      })();
-                    },
-                  }
-                : undefined
-            }
-            koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
-            brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}
-            onSwitcherOpenChange={(open) => {
-              if (open) setQuickJumpEnabled(true);
-            }}
-          />
+        <PageHeader
+          title={pageTitle(isEditing ? "Rediger kunde" : "Kundedetaljer", costumer.name)}
+          titleAside={
+            isEditing ? <span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span> : <BriefcaseIcon />
+          }
+          kundePage={
+            costumerId
+              ? {
+                  costumerId,
+                  // "Alle" here means "back to every costumer": clear the
+                  // global scope (only if it isn't "Alle" already) and
+                  // return to the sysadm front page — this page itself
+                  // only ever shows one costumer.
+                  onAlle: () => {
+                    void (async () => {
+                      if (activeCostumerId || activeAfdelingId) await switchDepartment(null);
+                      navigate("/admin");
+                    })();
+                  },
+                }
+              : undefined
+          }
+          koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
+          brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}
+          onSwitcherOpenChange={(open) => {
+            if (open) setQuickJumpEnabled(true);
+          }}
+        />
 
-          {/* Two stacked panes in one scrolling column (same layout as DepartmentDetailsPage.tsx/AdminFrontpage.tsx): the costumer's own details + Rediger/Bloker buttons first, then its quick-nav buttons — the panes' own gap replaces the <hr> dividers that used to separate these inside a single card. The second pane is hidden while editing, as those buttons were before. */}
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-          <PageSection grow={false} className="gap-4">
-            {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
-
-            {isEditing ? (
-              <>
-                <FieldList>
-                    <FieldRow label="CVR.">
-                      {/* Locked — CVR is the unique Danish company registration number and shouldn't change after the fact (see costumers_cvr_unique.sql). Read-only here, unlike every other field in this form. Matches the editable inputs' own border/padding (just transparent) so its text lines up with theirs instead of sitting flush left. */}
-                      <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                        {editCvr || "—"}
-                      </span>
-                    </FieldRow>
-                    <RequiredFieldRow label="Navn:" value={editName} onChange={setEditName} />
-                    <RequiredFieldRow label="Vej og husnr.:" value={editStreet} onChange={setEditStreet} />
-                    <RequiredFieldRow label="Postnr. og by:" value={editPostalCity} onChange={setEditPostalCity} />
-                    <RequiredFieldRow label="Land:" value={editCountry} onChange={setEditCountry} />
-                    <RequiredFieldRow label="Kontaktperson:" value={editContactPerson} onChange={setEditContactPerson} />
-                    <RequiredFieldRow label="Tlf:" value={editPhone} onChange={setEditPhone} type="tel" />
-                    <RequiredFieldRow label="E-mail:" value={editEmail} onChange={setEditEmail} type="email" />
-                    <FieldRow label="2hire client ID:">
-                      {/* Locked once set (same "shown, not editable" treatment as CVR above) — the actual id (client_id isn't secret the way client_secret is, but is scoped to sysadm only, see costumers_scope_twohire_client_id_to_fleetii_admin.sql), not a status word, since the value itself already communicates "configured". Only editable while genuinely empty. twoHireClientId comes from a separate RPC (see its own state comment above), so this briefly shows the empty <input> while that resolves even for an already-configured costumer. Masked by default (fixed-length, same as the client secret row below) with a right-aligned eye button that reveals the real value for 5s — see useTimedFlag above. */}
-                      {twoHireClientId ? (
-                        <span className="relative flex items-center rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                          <span className="truncate pr-6">
-                            {revealedField === "client-id" ? twoHireClientId : "**********"}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => triggerReveal("client-id")}
-                            aria-label={revealedField === "client-id" ? "2hire client ID vist" : "Vis 2hire client ID"}
-                            className="absolute right-1 flex h-6 w-6 items-center justify-center rounded text-brand-500 transition hover:text-brand-700"
-                          >
-                            <EyeGlyph className="h-4 w-4" />
-                          </button>
-                        </span>
-                      ) : (
-                        <input
-                          type="text"
-                          value={editTwoHireClientId}
-                          onChange={(e) => setEditTwoHireClientId(e.target.value)}
-                          placeholder="Indtast 2hire Client ID her"
-                          className={TEXT_INPUT_CLASSNAME}
-                        />
-                      )}
-                    </FieldRow>
-                    <FieldRow label="2hire client secret:">
-                      {/* Never the raw secret — a fixed mask once set, same locked treatment as the ID row above. Only editable while genuinely empty. */}
-                      {costumer.has_twohire_client_secret ? (
-                        <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                          **********
-                        </span>
-                      ) : (
-                        <input
-                          type="password"
-                          value={editTwoHireClientSecret}
-                          onChange={(e) => setEditTwoHireClientSecret(e.target.value)}
-                          placeholder="Indtast 2hire Client Secret her"
-                          className={TEXT_INPUT_CLASSNAME}
-                        />
-                      )}
-                    </FieldRow>
-                </FieldList>
-
-                <p className="text-right text-xs text-brand-500">
-                  <span className="text-red-600">*</span> Feltet skal udfyldes
-                </p>
-
-                {submitError && <p className="text-sm text-red-600">{submitError}</p>}
-
-                <ButtonRow>
-                  <Button variant="secondary" type="button" onClick={() => setPendingAction("update")} disabled={!canSubmitEdit}>
-                    Opdater kunde
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => {
-                      setEditName(costumer.name ?? "");
-                      setEditCvr(costumer.cvr ?? "");
-                      setEditStreet(costumer.address_street ?? "");
-                      setEditPostalCity(costumer.address_postal_city ?? "");
-                      setEditCountry(costumer.address_country ?? "");
-                      setEditContactPerson(costumer.contact_person ?? "");
-                      setEditPhone(costumer.phone ?? "");
-                      setEditEmail(costumer.email ?? "");
-                      setEditTwoHireClientId("");
-                      setEditTwoHireClientSecret("");
-                      setIsEditing(false);
-                    }}
-                  >
-                    Fortryd
-                  </Button>
-                </ButtonRow>
-              </>
-            ) : (
-              <>
-                <FieldList>
-                    <FieldRow label="CVR.">
-                      <span className="text-sm text-brand-800">{costumer.cvr ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="Vej og husnr.:">
-                      <span className="text-sm text-brand-800">{costumer.address_street ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="Postnr. og by:">
-                      <span className="text-sm text-brand-800">{costumer.address_postal_city ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="Land:">
-                      <span className="text-sm text-brand-800">{costumer.address_country ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="Kontaktperson:">
-                      <span className="text-sm text-brand-800">{costumer.contact_person ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="Tlf:">
-                      <span className="text-sm text-brand-800">{costumer.phone ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="E-mail:">
-                      <span className="text-sm text-brand-800">{costumer.email ?? "—"}</span>
-                    </FieldRow>
-                    <FieldRow label="2hire:">
-                      <span className="text-sm text-brand-800">
-                        {costumer.has_twohire_credentials ? (
-                          <span className="font-semibold text-green-700">Konfigureret</span>
-                        ) : (
-                          <span className="font-semibold text-amber-700">Ikke konfigureret</span>
-                        )}
-                      </span>
-                    </FieldRow>
-                </FieldList>
-
-                {deactivatedAt && (
-                  <p className="text-sm font-medium text-red-600">
-                    Kundens adgang er blokeret — alle brugere er låst ude.
-                  </p>
-                )}
-
-                {submitError && <p className="text-sm text-red-600">{submitError}</p>}
-
-                <ButtonRow>
-                  {deactivatedAt ? (
-                    <>
-                      {/* Rediger kunde is intentionally hidden while access
-                          is blocked — only two actions are meaningful for a
-                          blocked costumer: restore access, or purge it for
-                          good. */}
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        onClick={() => setPendingAction("reactivate")}
-                        className="col-span-2"
-                      >
-                        Genetabler kundens adgang
-                      </Button>
-                      <Button
-                        variant="danger"
-                        type="button"
-                        onClick={() => {
-                          setPurgeConfirmText("");
-                          setPendingAction("delete");
-                        }}
-                        className="col-span-2"
-                      >
-                        Slet kunden permanent
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        onClick={() => {
-                          setEditName(costumer.name ?? "");
-                          setEditCvr(costumer.cvr ?? "");
-                          setEditStreet(costumer.address_street ?? "");
-                          setEditPostalCity(costumer.address_postal_city ?? "");
-                          setEditCountry(costumer.address_country ?? "");
-                          setEditContactPerson(costumer.contact_person ?? "");
-                          setEditPhone(costumer.phone ?? "");
-                          setEditEmail(costumer.email ?? "");
-                          setEditTwoHireClientId("");
-                          setEditTwoHireClientSecret("");
-                          setIsEditing(true);
-                        }}
-                      >
-                        Rediger kunde
-                      </Button>
-                      <Button variant="danger" type="button" onClick={() => setPendingAction("deactivate")}>
-                        Bloker kundens adgang
-                      </Button>
-                    </>
-                  )}
-                </ButtonRow>
-              </>
-            )}
-          </PageSection>
-
-            {!isEditing && (
-              <PageSection grow={false}>
-                <div className="grid grid-cols-[repeat(2,max-content)] justify-center gap-3">
-                  {/* KORT OVER KØRETØJER — a col-span-2 row at the top of the grid, same width as the two tile columns below it (2026-10-01, at the user's request, matching DepartmentDetailsPage.tsx; was a full-width button above the grid, separated by dividers). Same switch-then-navigate pattern as the tiles below. */}
-                  <div className="relative col-span-2">
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={scopeSwitch.isSwitching}
-                      onClick={() => void scopeSwitch.switchAndNavigate("fleet", null, costumer.costumer_id, "/fleet-map")}
-                      className="w-full"
-                    >
-                      {scopeSwitch.activeKey === "fleet" && scopeSwitch.isSwitching ? "Vent…" : "KORT OVER KØRETØJER"}
-                    </Button>
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "fleet" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </div>
-                  <DashboardTile
-                    onClick={() => void scopeSwitch.switchAndNavigate("afdelinger", null, costumer.costumer_id, "/department-details")}
-                    disabled={scopeSwitch.isSwitching}
-                    label={scopeSwitch.activeKey === "afdelinger" && scopeSwitch.isSwitching ? "Vent…" : "AFDELINGER"}
-                  >
-                    <CountBadge count={departmentsCount} />
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "afdelinger" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </DashboardTile>
-                  <DashboardTile
-                    onClick={() => void scopeSwitch.switchAndNavigate("koretojer", null, costumer.costumer_id, "/fleet-table")}
-                    disabled={scopeSwitch.isSwitching}
-                    label={scopeSwitch.activeKey === "koretojer" && scopeSwitch.isSwitching ? "Vent…" : "KØRETØJER"}
-                  >
-                    <CountBadge count={vehiclesCount} />
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "koretojer" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </DashboardTile>
-                  <DashboardTile
-                    onClick={() => void scopeSwitch.switchAndNavigate("brugere", null, costumer.costumer_id, "/department")}
-                    disabled={scopeSwitch.isSwitching}
-                    label={scopeSwitch.activeKey === "brugere" && scopeSwitch.isSwitching ? "Vent…" : "BRUGERE"}
-                  >
-                    <CountBadge count={usersCount} />
-                    <InlinePopup
-                      visible={scopeSwitch.activeKey === "brugere" && Boolean(scopeSwitch.error)}
-                      message={scopeSwitch.error ?? ""}
-                      align="right"
-                    />
-                  </DashboardTile>
-                  <DashboardTile onClick={() => setShowRapporterInfo((prev) => !prev)} dimmed label="RAPPORTER">
-                    {showRapporterInfo && (
-                      <ClickOutsideOverlay onClick={() => setShowRapporterInfo(false)} />
-                    )}
-                    <InlinePopup visible={showRapporterInfo} align="right" message="Ikke implementeret endnu" />
-                  </DashboardTile>
+        {/*
+          Redesign 2026-12-24 (Reservationsdetaljer look, like /admin and
+          /department-details): one white sheet with the footer actions pinned.
+          View: a details card (CVR, address, contact, 2hire status), then the
+          Køretøjer card (Flådekort · Køretøjer) and the Organisation card (Afdelinger ·
+          Brugere), each switching the header to this costumer first, and the
+          dimmed RAPPORTER. Edit: the form card and a 2hire card.
+        */}
+        <SheetPanel footer={footer}>
+          {isEditing ? (
+            <>
+              <TileCard>
+                <StackedField label="CVR">
+                  {/* Locked: CVR is the company's unique registration number and doesn't change (costumers_cvr_unique.sql). */}
+                  <input type="text" readOnly disabled value={editCvr || "—"} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Navn *">
+                  <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <StackedField label="Vej og husnr. *">
+                  <input type="text" value={editStreet} onChange={(e) => setEditStreet(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <div className="grid grid-cols-2 gap-[10px]">
+                  <StackedField label="Postnr. og by *">
+                    <input type="text" value={editPostalCity} onChange={(e) => setEditPostalCity(e.target.value)} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
+                  <StackedField label="Land *">
+                    <input type="text" value={editCountry} onChange={(e) => setEditCountry(e.target.value)} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
                 </div>
-              </PageSection>
-            )}
-          </div>
+                <StackedField label="Kontaktperson *">
+                  <input type="text" value={editContactPerson} onChange={(e) => setEditContactPerson(e.target.value)} className={STACKED_INPUT_CLASS} />
+                </StackedField>
+                <div className="grid grid-cols-2 gap-[10px]">
+                  <StackedField label="Telefon *">
+                    <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
+                  <StackedField label="E-mail *">
+                    <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
+                </div>
+              </TileCard>
+
+              {/* 2hire credentials: each is locked (masked) once set and only typed into while empty; typing either one also re-subscribes the webhook on Opdater (see handleUpdate). The client ID can be shown for 5 s with the eye button; the secret never. */}
+              <TileCard title="2hire">
+                <StackedField label="Client ID">
+                  {twoHireClientId ? (
+                    <span className="relative flex">
+                      <input
+                        type="text"
+                        readOnly
+                        disabled
+                        value={revealedField === "client-id" ? twoHireClientId : "**********"}
+                        className={`${STACKED_INPUT_CLASS} pr-11`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => triggerReveal("client-id")}
+                        aria-label={revealedField === "client-id" ? "2hire client ID vist" : "Vis 2hire client ID"}
+                        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-brand-500 transition hover:text-brand-700"
+                      >
+                        <EyeGlyph className="h-4 w-4" />
+                      </button>
+                    </span>
+                  ) : (
+                    <input
+                      type="text"
+                      value={editTwoHireClientId}
+                      onChange={(e) => setEditTwoHireClientId(e.target.value)}
+                      placeholder="Indtast 2hire Client ID"
+                      className={STACKED_INPUT_CLASS}
+                    />
+                  )}
+                </StackedField>
+                <StackedField label="Client secret">
+                  {costumer.has_twohire_client_secret ? (
+                    <input type="text" readOnly disabled value="**********" className={STACKED_INPUT_CLASS} />
+                  ) : (
+                    <input
+                      type="password"
+                      value={editTwoHireClientSecret}
+                      onChange={(e) => setEditTwoHireClientSecret(e.target.value)}
+                      placeholder="Indtast 2hire Client Secret"
+                      className={STACKED_INPUT_CLASS}
+                    />
+                  )}
+                </StackedField>
+              </TileCard>
+
+              {submitError && <p className="text-sm text-red-700">{submitError}</p>}
+            </>
+          ) : (
+            <>
+              {/* The customer's details as bordered value tiles, like /vehicle-details (user request 2026-12-24): CVR · Kontaktperson, Telefon · E-mail, then Adresse and 2hire full width. Telefon/E-mail are tap-to-call/mail links. */}
+              <div className="grid grid-cols-2 gap-2">
+                <InfoTile label="CVR">{costumer.cvr ?? "—"}</InfoTile>
+                <InfoTile label="Kontaktperson">{costumer.contact_person ?? "—"}</InfoTile>
+                <InfoTile label="Telefon">
+                  {costumer.phone ? (
+                    <a href={`tel:${costumer.phone.replace(/\s+/g, "")}`} className="text-accent-700 underline">
+                      {costumer.phone}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
+                </InfoTile>
+                <InfoTile label="E-mail">
+                  {costumer.email ? (
+                    <a href={`mailto:${costumer.email}`} className="text-accent-700 underline">
+                      {costumer.email}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
+                </InfoTile>
+                <InfoTile label="Adresse" className="col-span-2">
+                  {[costumer.address_street, costumer.address_postal_city, costumer.address_country].filter(Boolean).join(", ") || "—"}
+                </InfoTile>
+                <InfoTile label="2hire" className="col-span-2">
+                  {costumer.has_twohire_credentials ? (
+                    <span className="text-green-700">Konfigureret</span>
+                  ) : (
+                    <span className="text-amber-700">Ikke konfigureret</span>
+                  )}
+                </InfoTile>
+              </div>
+              {deactivatedAt && <p className="text-sm font-medium text-red-700">Kundens adgang er blokeret — alle brugere er låst ude.</p>}
+
+              <ActionCard title="Køretøjer" icon={<CarIcon />}>
+                {scopePill("fleet", "Flådekort", "/fleet-map")}
+                {scopePill("koretojer", "Køretøjer", "/fleet-table", vehiclesCount)}
+              </ActionCard>
+
+              <ActionCard title="Organisation" icon={<UsersIcon />}>
+                {scopePill("afdelinger", "Afdelinger", "/department-details", departmentsCount)}
+                {scopePill("brugere", "Brugere", "/department", usersCount)}
+              </ActionCard>
+
+              {/* RAPPORTER: dimmed, a tap shows "Ikke implementeret endnu" (as on /admin). */}
+              <div className="relative">
+                <Button variant="secondary" type="button" onClick={() => setShowRapporterInfo((prev) => !prev)} className="w-full opacity-50">
+                  RAPPORTER
+                </Button>
+                {showRapporterInfo && <ClickOutsideOverlay onClick={() => setShowRapporterInfo(false)} />}
+                <InlinePopup visible={showRapporterInfo} align="right" message="Ikke implementeret endnu" />
+              </div>
+
+              {submitError && !pendingAction && <p className="text-sm text-red-700">{submitError}</p>}
+            </>
+          )}
+        </SheetPanel>
       </PageShell>
 
       {pendingAction && (
         <ConfirmDialog
           message={
-            pendingAction === "update"
-              ? "Er du sikker på, at du vil opdatere denne kunde?"
-              : pendingAction === "delete"
-                ? (
-                    <>
-                      <p>
-                        Dette sletter PERMANENT al data for "{costumer.name ?? "denne kunde"}" — bookinger,
-                        køretøjer, indstillinger og brugerkonti. Kan ikke fortrydes.
-                      </p>
-                      <p className="mt-2">Skriv kundens navn for at bekræfte:</p>
-                      <input
-                        type="text"
-                        value={purgeConfirmText}
-                        onChange={(e) => setPurgeConfirmText(e.target.value)}
-                        placeholder={costumer.name ?? ""}
-                        className="mt-1.5 w-full rounded-lg border border-brand-200 bg-brand-50/50 px-3 py-1.5 text-sm text-brand-900 outline-none transition focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
-                      />
-                    </>
-                  )
-                : pendingAction === "deactivate"
-                  ? "Er du sikker på, at du vil blokere kundens adgang? Alle brugere under kunden bliver låst ude med det samme."
-                  : "Er du sikker på, at du vil genetablere kundens adgang? Alle brugere under kunden får adgang igen."
+            pendingAction === "delete" ? (
+              <>
+                <p>
+                  Dette sletter PERMANENT al data for "{costumer.name ?? "denne kunde"}" — bookinger, køretøjer, indstillinger og
+                  brugerkonti. Kan ikke fortrydes.
+                </p>
+                <p className="mt-2">Skriv kundens navn for at bekræfte:</p>
+                <input
+                  type="text"
+                  value={purgeConfirmText}
+                  onChange={(e) => setPurgeConfirmText(e.target.value)}
+                  placeholder={costumer.name ?? ""}
+                  aria-label="Kundens navn"
+                  className={`mt-1.5 ${STACKED_INPUT_CLASS}`}
+                />
+              </>
+            ) : pendingAction === "deactivate" ? (
+              "Er du sikker på, at du vil blokere kundens adgang? Alle brugere under kunden bliver låst ude med det samme."
+            ) : (
+              "Er du sikker på, at du vil genetablere kundens adgang? Alle brugere under kunden får adgang igen."
+            )
           }
           error={submitError}
           onCancel={() => setPendingAction(null)}
           onConfirm={() => void handleConfirm()}
           isPending={isSubmitting}
-          confirmDisabled={
-            pendingAction === "delete" && (!costumer.name?.trim() || purgeConfirmText.trim() !== costumer.name.trim())
-          }
-          confirmPendingLabel={
-            pendingAction === "delete"
-              ? "Sletter…"
-              : pendingAction === "deactivate"
-                ? "Blokerer…"
-                : pendingAction === "reactivate"
-                  ? "Genetablerer…"
-                  : "Vent…"
-          }
+          confirmLabel={pendingAction === "delete" ? "Slet" : pendingAction === "deactivate" ? "Bloker" : "Genetabler"}
+          confirmDisabled={pendingAction === "delete" && (!costumer.name?.trim() || purgeConfirmText.trim() !== costumer.name.trim())}
+          confirmPendingLabel={pendingAction === "delete" ? "Sletter…" : pendingAction === "deactivate" ? "Blokerer…" : "Genetablerer…"}
         />
       )}
     </>

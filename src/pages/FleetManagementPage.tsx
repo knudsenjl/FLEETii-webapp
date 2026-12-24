@@ -7,6 +7,9 @@ import { PageHeader } from "../components/PageHeader";
 import { MapOverlayMessage } from "../components/MapOverlayMessage";
 import { PageShell } from "../components/PageShell";
 import { InlinePopup } from "../components/InlinePopup";
+import { SheetPanel } from "../components/SheetPanel";
+import { Button } from "../components/Button";
+import { CountBadge } from "../components/CountBadge";
 import { LeafletMap } from "../components/LeafletMap";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
@@ -15,7 +18,6 @@ import { fetchDepartmentOptions, type DepartmentOption } from "../lib/department
 import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { useClickOutside } from "../hooks/useClickOutside";
-import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { pageTitle } from "../lib/pageTitle";
 
 /** Fallback map center used when the department has no vehicles with a GPS fix yet — same as BookingDetailsPage/VehicleDetailsPage's "no GPS position" fallback, showing all of Denmark rather than one city. */
@@ -78,8 +80,6 @@ function isPageReload(): boolean {
  * instead of three.
  */
 export function FleetManagementPage() {
-  /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
-  const wide = useWideLayoutActive();
   const { afdelingId, costumerId, costumerName, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -263,28 +263,29 @@ export function FleetManagementPage() {
         }}
       />
 
-      <section className={`flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
-        {/* The customer/department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
-        <div className="flex items-center justify-end gap-2 space-y-4">
-          <div className="flex shrink-0 items-center gap-2">
+      {/*
+        Redesign 2026-12-24 (Reservationsdetaljer look): the map fills the white
+        sheet; its two controls sit in the pinned footer — "Uden lokation"
+        (only when some in-scope vehicle has no GPS position yet; its list
+        opens upward) and "Vis alle"/"Saml køretøjer" (cluster toggle).
+      */}
+      <SheetPanel
+        footer={
+          <div className={`grid gap-[10px] ${vehiclesWithoutGps.length > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
             {vehiclesWithoutGps.length > 0 && (
-              // z-[1001] — Leaflet's own controls/panes reach z-index 1000 (see the empty-notice's z-[1000] further down); this div otherwise has no z-index of its own, so its InlinePopup would lose to Leaflet's much higher values in the shared ambient stacking context and render underneath the map.
-              <div className="relative z-[1001]" ref={noGpsRef}>
-                <button
-                  type="button"
-                  onClick={() => setNoGpsOpen((prev) => !prev)}
-                  className="rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
-                >
+              <div className="relative" ref={noGpsRef}>
+                <Button pill type="button" onClick={() => setNoGpsOpen((prev) => !prev)} aria-expanded={noGpsOpen} className="flex w-full items-center justify-center gap-1.5">
                   Uden lokation
-                </button>
+                  <CountBadge inline count={vehiclesWithoutGps.length} />
+                </Button>
                 <InlinePopup
                   visible={noGpsOpen}
-                  align="right"
+                  position="top"
                   message={
                     <>
                       <p className="mb-2">
-                        Følgende køretøjer vises ikke, da de ikke har nogen GPS positioner endnu — vil blive
-                        opdateret når de har været ude at køre første gang:
+                        Følgende køretøjer vises ikke, da de ikke har nogen GPS positioner endnu — vil blive opdateret når de
+                        har været ude at køre første gang:
                       </p>
                       <ul className="list-inside list-disc">
                         {vehiclesWithoutGps.map((v) => (
@@ -296,17 +297,13 @@ export function FleetManagementPage() {
                 />
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => setClusterMarkers((prev) => !prev)}
-              className="shrink-0 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100"
-            >
+            <Button pill type="button" onClick={() => setClusterMarkers((prev) => !prev)}>
               {clusterMarkers ? "Vis alle" : "Saml køretøjer"}
-            </button>
+            </Button>
           </div>
-        </div>
-
-        <div className="relative mt-4 min-h-[16rem] flex-1 overflow-hidden rounded-2xl border border-brand-100">
+        }
+      >
+        <div className="relative isolate min-h-[16rem] flex-1 overflow-hidden rounded-xl border border-brand-100">
           <LeafletMap
             lat={savedMapView?.lat ?? stableCenter.lat}
             lng={savedMapView?.lng ?? stableCenter.lng}
@@ -354,8 +351,7 @@ export function FleetManagementPage() {
             </MapOverlayMessage>
           )}
         </div>
-
-      </section>
+      </SheetPanel>
     </PageShell>
   );
 }

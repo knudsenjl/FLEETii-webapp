@@ -1,16 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
-import { PageSection } from "../components/PageSection";
 import { PageShell } from "../components/PageShell";
+import { SheetPanel } from "../components/SheetPanel";
+import { TileCard, StackedField } from "../components/TileCard";
 import { Button } from "../components/Button";
-import { FieldRow } from "../components/FieldRow";
-import { RequiredMark } from "../components/RequiredMark";
-import { ButtonRow } from "../components/ButtonRow";
-import { FieldList } from "../components/FieldList";
-import { RequiredFieldRow } from "../components/RequiredFieldRow";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { TEXT_INPUT_CLASSNAME } from "../lib/inputStyles";
+import { BriefcaseIcon } from "../components/LineIcons";
+import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing, stripNumberSpacing } from "../lib/textNormalization";
@@ -84,9 +81,8 @@ export function CostumerNewPage() {
   const [twoHireClientId, setTwoHireClientId] = useState("");
   const [twoHireClientSecret, setTwoHireClientSecret] = useState("");
 
-  const [pendingAction, setPendingAction] = useState<"create" | "register" | "discardDraft" | "closeCreate" | null>(
-    null,
-  );
+  /** Which ConfirmDialog is open. Opret no longer confirms (UI rules: only destructive/irreversible steps do, redesign 2026-12-24); "register" stays as a "did you really register it in 2hire?" check. */
+  const [pendingAction, setPendingAction] = useState<"register" | "discardDraft" | "closeCreate" | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -253,154 +249,157 @@ export function CostumerNewPage() {
     }
     if (pendingAction === "discardDraft") {
       await handleDiscardDraft();
-      return;
     }
-    await handleCreate();
   };
+
+  /** One stacked text field (label over input) for the create form. */
+  const field = (label: string, value: string, onChange: (value: string) => void, type: "text" | "tel" | "email" = "text") => (
+    <StackedField label={label}>
+      <input type={type} required aria-required="true" value={value} onChange={(e) => onChange(e.target.value)} className={STACKED_INPUT_CLASS} />
+    </StackedField>
+  );
+
+  /** The sheet's pinned footer, per step: Fortryd · Opret (create), Fortryd · Registrer i 2hire (register), Til kundeliste (success). */
+  const footer =
+    step === "success" ? (
+      <Button pill variant="primary" type="button" onClick={() => navigate("/costumers")} className="w-full">
+        Til kundeliste
+      </Button>
+    ) : step === "register" ? (
+      <div className="grid grid-cols-2 gap-[10px]">
+        <Button pill type="button" onClick={() => setPendingAction("discardDraft")}>
+          Fortryd
+        </Button>
+        <Button pill variant="primary" type="button" onClick={() => setPendingAction("register")} disabled={!canSubmitRegister}>
+          Registrer i 2hire
+        </Button>
+      </div>
+    ) : (
+      <div className="grid grid-cols-2 gap-[10px]">
+        <Button pill type="button" onClick={() => setPendingAction("closeCreate")} disabled={isSubmitting}>
+          Fortryd
+        </Button>
+        <Button pill variant="primary" type="button" onClick={() => void handleCreate()} disabled={!canSubmitCreate || isSubmitting}>
+          {isSubmitting ? "Opretter…" : "Opret"}
+        </Button>
+      </div>
+    );
 
   return (
     <>
       <PageShell>
-          {/* The title follows the step (it used to be a second heading under a fixed "Opret kunde" title; user request 2026-12-23). */}
-          <PageHeader title={step === "success" ? "Kunde registreret" : step === "register" ? "Registrer kunde i 2hire" : "Opret kunde"} />
+        {/* The title follows the step; "* skal udfyldes" sits in the title bar while there are fields to fill (as on the other redesigned forms). */}
+        <PageHeader
+          title={step === "success" ? "Kunde registreret" : step === "register" ? "Registrer kunde i 2hire" : "Opret kunde"}
+          titleAside={
+            step === "success" ? <BriefcaseIcon /> : <span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span>
+          }
+        />
 
-          <PageSection className="gap-4 overflow-y-auto">
-
-            {step === "success" ? (
-              <>
-                <p className="text-sm text-brand-800">Den nye kunde er nu registreret i 2hire, og klar til brug.</p>
-                <Button variant="secondary" type="button" onClick={() => navigate("/costumers")}>
-                  Til kundeliste
-                </Button>
-              </>
-            ) : step === "register" ? (
-              <>
-                <FieldList>
-                    {/* Matches the 2hire inputs' own border/padding (just transparent) below so this static text lines up with theirs instead of sitting flush left. */}
-                    <FieldRow label="CVR.">
-                      <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                        {costumer?.cvr ?? "—"}
-                      </span>
-                    </FieldRow>
-                    <FieldRow label="Navn:">
-                      <span className="rounded-lg border border-transparent px-2 py-0.5 text-sm text-brand-800">
-                        {costumer?.name ?? "—"}
-                      </span>
-                    </FieldRow>
-                    <RequiredFieldRow label="2hire client ID:" value={twoHireClientId} onChange={setTwoHireClientId} />
-                    <RequiredFieldRow
-                      label="2hire client secret:"
-                      value={twoHireClientSecret}
-                      onChange={setTwoHireClientSecret}
-                      type="password"
+        {/* Redesign 2026-12-24 (Reservationsdetaljer look, matching /costumer-details' edit form): the fields in TileCards on one white sheet, the step's actions pinned in the footer. */}
+        <SheetPanel footer={footer}>
+          {step === "success" ? (
+            <TileCard>
+              <p className="text-sm text-brand-900">Den nye kunde er nu registreret i 2hire, og klar til brug.</p>
+            </TileCard>
+          ) : step === "register" ? (
+            <>
+              <TileCard>
+                <div className="grid grid-cols-2 gap-[10px]">
+                  <StackedField label="CVR">
+                    <input type="text" readOnly disabled value={costumer?.cvr ?? "—"} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
+                  <StackedField label="Navn">
+                    <input type="text" readOnly disabled value={costumer?.name ?? "—"} className={STACKED_INPUT_CLASS} />
+                  </StackedField>
+                </div>
+              </TileCard>
+              <TileCard title="2hire">
+                {field("Client ID *", twoHireClientId, setTwoHireClientId)}
+                <StackedField label="Client secret *">
+                  <input
+                    type="password"
+                    required
+                    aria-required="true"
+                    value={twoHireClientSecret}
+                    onChange={(e) => setTwoHireClientSecret(e.target.value)}
+                    className={STACKED_INPUT_CLASS}
+                  />
+                </StackedField>
+              </TileCard>
+              {submitError && <p className="text-sm text-red-700">{submitError}</p>}
+            </>
+          ) : (
+            <>
+              <TileCard>
+                {/* CVR with the round lookup button (cvr-lookup.mts fills Navn, Vej og husnr. and Postnr. og by), same look as the MotorAPI button on /new-vehicle. */}
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="costumer-new-cvr" className="text-xs text-brand-500">
+                    CVR *
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      id="costumer-new-cvr"
+                      type="text"
+                      required
+                      aria-required="true"
+                      value={cvr}
+                      onChange={(e) => setCvr(e.target.value)}
+                      className={`min-w-0 ${STACKED_INPUT_CLASS}`}
                     />
-                </FieldList>
-
-                <p className="text-right text-xs text-brand-500">
-                  <span className="text-red-600">*</span> Feltet skal udfyldes
-                </p>
-
-                {submitError && <p className="text-sm text-red-600">{submitError}</p>}
-
-                <ButtonRow>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => setPendingAction("register")}
-                    disabled={!canSubmitRegister}
-                  >
-                    Registrer i 2hire
-                  </Button>
-                  <Button variant="secondary" type="button" onClick={() => setPendingAction("discardDraft")}>
-                    Fortryd
-                  </Button>
-                </ButtonRow>
-              </>
-            ) : (
-              <>
-                <FieldList>
-                    <FieldRow label={<>CVR: <RequiredMark /></>}>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="text"
-                          required
-                          aria-required="true"
-                          value={cvr}
-                          onChange={(e) => setCvr(e.target.value)}
-                          className={`min-w-0 flex-1 ${TEXT_INPUT_CLASSNAME}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleCvrLookup()}
-                          disabled={cvrLookupLoading || !/^\d{8}$/.test(stripNumberSpacing(cvr))}
-                          aria-label="Slå op i CVR-registret"
-                          className="tap-target-44 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-                        >
-                          {cvrLookupLoading ? (
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3 w-3 animate-spin">
-                              <path d="M21 12a9 9 0 1 1-9-9" />
-                            </svg>
-                          ) : (
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
-                              <circle cx="11" cy="11" r="7" />
-                              <path d="m21 21-4.3-4.3" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-                    </FieldRow>
-                    {cvrLookupError && <p className="px-0.5 pb-1 text-xs text-red-600">{cvrLookupError}</p>}
-                    <RequiredFieldRow label="Navn:" value={name} onChange={setName} />
-                    <RequiredFieldRow label="Vej og husnr.:" value={street} onChange={setStreet} />
-                    <RequiredFieldRow label="Postnr. og by:" value={postalCity} onChange={setPostalCity} />
-                    <RequiredFieldRow label="Land:" value={country} onChange={setCountry} />
-                    <RequiredFieldRow label="Kontaktperson:" value={contactPerson} onChange={setContactPerson} />
-                    <RequiredFieldRow label="Tlf:" value={phone} onChange={setPhone} type="tel" />
-                    <RequiredFieldRow label="E-mail:" value={email} onChange={setEmail} type="email" />
-                </FieldList>
-
-                <p className="text-right text-xs text-brand-500">
-                  <span className="text-red-600">*</span> Feltet skal udfyldes
-                </p>
-
-                {submitError && <p className="text-sm text-red-600">{submitError}</p>}
-
-                <ButtonRow>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => setPendingAction("create")}
-                    disabled={!canSubmitCreate}
-                  >
-                    Opret kunde
-                  </Button>
-                  <Button variant="secondary" type="button" onClick={() => setPendingAction("closeCreate")}>
-                    Fortryd
-                  </Button>
-                </ButtonRow>
-              </>
-            )}
-          </PageSection>
+                    <button
+                      type="button"
+                      onClick={() => void handleCvrLookup()}
+                      disabled={cvrLookupLoading || !/^\d{8}$/.test(stripNumberSpacing(cvr))}
+                      aria-label="Slå op i CVR-registret"
+                      className="tap-target-44 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-brand-300 text-brand-600 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      {cvrLookupLoading ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3 w-3 animate-spin">
+                          <path d="M21 12a9 9 0 1 1-9-9" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="m21 21-4.3-4.3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                  {cvrLookupError && <p className="text-xs text-red-700">{cvrLookupError}</p>}
+                </div>
+                {field("Navn *", name, setName)}
+                {field("Vej og husnr. *", street, setStreet)}
+                <div className="grid grid-cols-2 gap-[10px]">
+                  {field("Postnr. og by *", postalCity, setPostalCity)}
+                  {field("Land *", country, setCountry)}
+                </div>
+                {field("Kontaktperson *", contactPerson, setContactPerson)}
+                <div className="grid grid-cols-2 gap-[10px]">
+                  {field("Telefon *", phone, setPhone, "tel")}
+                  {field("E-mail *", email, setEmail, "email")}
+                </div>
+              </TileCard>
+              {submitError && !pendingAction && <p className="text-sm text-red-700">{submitError}</p>}
+            </>
+          )}
+        </SheetPanel>
       </PageShell>
 
       {pendingAction && (
         <ConfirmDialog
           message={
-            pendingAction === "create"
-              ? "Er du sikker på, at du vil oprette denne kunde?"
-              : pendingAction === "register"
-                ? "Er du sikker på, at kunden er oprettet i 2hire, og de indtastede oplysninger er korrekte?"
-                : pendingAction === "discardDraft"
-                  ? `Er du sikker på, at du vil fortryde? Kunden "${costumer?.name ?? ""}" er endnu ikke færdigregistreret i 2hire og bliver slettet permanent.`
-                  : "Er du sikker på, at du vil lukke uden at gemme?"
+            pendingAction === "register"
+              ? "Er du sikker på, at kunden er oprettet i 2hire, og de indtastede oplysninger er korrekte?"
+              : pendingAction === "discardDraft"
+                ? `Er du sikker på, at du vil fortryde? Kunden "${costumer?.name ?? ""}" er endnu ikke færdigregistreret i 2hire og bliver slettet permanent.`
+                : "Er du sikker på, at du vil lukke uden at gemme?"
           }
           error={submitError}
           onCancel={() => setPendingAction(null)}
           onConfirm={() => void handleConfirm()}
           isPending={isSubmitting}
-          confirmPendingLabel={
-            pendingAction === "discardDraft" ? "Sletter…" : pendingAction === "register" ? "Registrerer…" : "Vent…"
-          }
+          confirmPendingLabel={pendingAction === "discardDraft" ? "Sletter…" : pendingAction === "register" ? "Registrerer…" : "Vent…"}
         />
       )}
     </>
