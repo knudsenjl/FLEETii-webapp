@@ -1,8 +1,9 @@
 // The band of small status icons for one vehicle, right-aligned after its
 // name: driving car, low 12 V battery, Startspærre shield, and the health
 // "!"/offline icon (always last). Used by VehiclesPage.tsx's fleet table on
-// every row and by VehicleDetailsPage.tsx next to its heading (user request
-// 2026-12-23), so both show exactly the same icons by the same rules:
+// every row, and by VehicleDetailsPage.tsx and BookingDetailsPage.tsx in the
+// vehicle's own title row, right-aligned (user requests 2026-12-23/27), so all
+// show exactly the same icons by the same rules:
 // - Driving car (green): 2hire's trip_detected is currently true.
 // - Battery (red-filled): latest 12 V reading below LOW_BATTERY_VOLTS
 //   (lib/battery.ts); a tap shows the voltage.

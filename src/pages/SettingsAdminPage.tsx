@@ -41,7 +41,6 @@ import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { SheetPanel } from "../components/SheetPanel";
-import { Button } from "../components/Button";
 import { StackedField, TileCard } from "../components/TileCard";
 import { FieldInfoButton } from "../components/FieldInfoButton";
 import { AnvendelseSettings } from "../components/AnvendelseSettings";
@@ -56,7 +55,7 @@ type IdentRow = { name: string; value_bool: boolean | null };
 /** Settings page ("/department-settings"): the header's current department (afdelingId) in a SheetPanel, with the shared Fortryd · Opdater pair pinned in the footer. The content itself is DepartmentSettingsPanel below, which DepartmentDetailsPage.tsx also shows in place (user request 2026-12-23). */
 export function SettingsAdminPage() {
   const { afdelingId } = useAuth();
-  /** The SheetPanel footer element: StandardSettings portals the shared Fortryd · Opdater pair into it, so the pair stays visible while the Indstillinger card is folded (it saves every card on the page). State, not a ref, so StandardSettings re-renders once the element exists. */
+  /** The SheetPanel footer element: StandardSettings portals the shared Fortryd · Opdater pair into it, so the pair stays visible however far the page is scrolled (it saves every card on the page). State, not a ref, so StandardSettings re-renders once the element exists. */
   const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
 
   return (
@@ -84,9 +83,10 @@ interface DepartmentSettingsPanelProps {
 
 /**
  * One department's settings, in the Reservationsdetaljer look: the
- * Afdelingsoplysninger card (Navn, Adresse, the two ID choices and the
- * "Vis tilladelser"/"Vis indstillinger" fold buttons), then the folded
- * Tilladelser and Indstillinger cards. All three save together through one
+ * Afdelingsoplysninger card (Navn, Adresse, the two ID choices), then the
+ * Tilladelser and Indstillinger cards, always shown (their folds were removed
+ * 2026-12-27, user request: the floating "Rul ned" button shows there is more
+ * below). All three save together through one
  * Fortryd · Opdater pair (rendered by StandardSettings into actionsContainer).
  * Used by SettingsAdminPage and in place on DepartmentDetailsPage.tsx.
  */
@@ -95,18 +95,6 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Mirrors RettighederSettings' own dirty/clean state (via its onDirtyChange prop) so StandardSettings' Opdater/Fortryd pair knows to stay enabled even when its OWN rows (Standard varighed/interval/Login timeout/Anvendelser) have nothing pending but Tilladelser (or Afdelingsoplysninger, below) does. */
   const [rettighederDirty, setRettighederDirty] = useState(false);
-  /** The Tilladelser and Indstillinger cards are folded away until "Vis tilladelser"/"Vis indstillinger" is pressed (user request 2026-12-23, same as UserDetailsPage). Folded cards stay mounted, so drafts survive and the shared Opdater still saves them. */
-  const [showPermissions, setShowPermissions] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  /** The folding cards' wrappers: scrolled into view when unfolded, since they open below the fold. */
-  const permissionsRef = useRef<HTMLDivElement>(null);
-  const settingsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showPermissions) permissionsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showPermissions]);
-  useEffect(() => {
-    if (showSettings) settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showSettings]);
   // Afdelingsoplysninger's own draft state — Navn/Adresse (departments.name/
   // address, a different table entirely from department_settings) alongside
   // the two use_user_ident/use_vehicle_ident checkboxes (department_settings
@@ -265,7 +253,7 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
 
   return (
     <>
-      {/* Reservationsdetaljer look (user request 2026-12-23), like UserDetailsPage: the white panel with the Afdelingsoplysninger card, whose "Vis tilladelser"/"Vis indstillinger" buttons unfold those two cards below it. The one shared Fortryd · Opdater pair (rendered by StandardSettings) is pinned in the footer. */}
+      {/* Reservationsdetaljer look (user request 2026-12-23), like UserDetailsPage: the white panel with the Afdelingsoplysninger, Tilladelser and Indstillinger cards. The one shared Fortryd · Opdater pair (rendered by StandardSettings) is pinned in the footer. */}
         {/* Afdelingsoplysninger: no title row (the page title says it). Navn/Adresse are stacked fields; the two ID choices are rows like the Tilladelser card's (label and "?" left, checkbox right). Hand-rolled, since Navn/Adresse live on the departments row, not in department_settings. */}
         <TileCard>
           {afdelingsoplysningerLoading && <p className="text-sm text-brand-500">Indlæser…</p>}
@@ -328,20 +316,9 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
               </ul>
             </>
           )}
-          {/* The two fold buttons, as wide as the fields (like UserDetailsPage's "Vis tilladelser"). */}
-          <div className="flex flex-col gap-[10px]">
-            <Button pill type="button" onClick={() => setShowPermissions((shown) => !shown)} aria-expanded={showPermissions}>
-              {showPermissions ? "Skjul tilladelser" : "Vis tilladelser"}
-            </Button>
-            <Button pill type="button" onClick={() => setShowSettings((shown) => !shown)} aria-expanded={showSettings}>
-              {showSettings ? "Skjul indstillinger" : "Vis indstillinger"}
-            </Button>
-          </div>
         </TileCard>
 
-        <div ref={permissionsRef} className={showPermissions ? "" : "hidden"}>
-          <RettighederSettings
-            heading=""
+        <RettighederSettings
             ref={rettighederRef}
             table="department_settings"
             scopeColumn="department_id"
@@ -349,10 +326,8 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
             deferSave
             onDirtyChange={setRettighederDirty}
           />
-        </div>
-        <div ref={settingsRef} className={showSettings ? "" : "hidden"}>
-          <StandardSettings
-            heading=""
+        <StandardSettings
+            heading="Indstillinger"
             actionsContainer={actionsContainer}
             table="department_settings"
             scopeColumn="department_id"
@@ -372,7 +347,6 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
               rettighederRef.current?.revert();
             }}
           />
-        </div>
     </>
   );
 }

@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Modal } from "../components/Modal";
 import { CountBadge } from "../components/CountBadge";
 import { InlinePopup } from "../components/InlinePopup";
-import { BriefcaseIcon } from "../components/LineIcons";
+import { BriefcaseIcon, GearIcon } from "../components/LineIcons";
 import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
 import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { LeafletMap } from "../components/LeafletMap";
@@ -29,6 +29,7 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
 import { supabase } from "../lib/supabase";
 import { pageTitle } from "../lib/pageTitle";
+import { ScrollArea } from "../components/ScrollArea";
 
 /** A row from the `departments` table, scoped to this costumer. */
 type Department = { department_id: string; name: string | null; address: string | null };
@@ -560,14 +561,14 @@ export function DepartmentDetailsPage() {
           )}
           {/* The settings scroll inside their own box (min 224 px, otherwise all free height), so the department card with its buttons below always stays in view — without this the tall settings pushed the buttons off-screen and there was no way back to the map (user report 2026-12-23). */}
           {selectedDepartment && topView === "settings" && costumerId && (
-            <div className="-mx-1 flex min-h-56 flex-1 basis-0 flex-col gap-[10px] overflow-y-auto px-1">
+            <ScrollArea outerClassName="-mx-1 min-h-56 flex-1 basis-0" className="flex flex-col gap-[10px] px-1">
               <DepartmentSettingsPanel
                 key={selectedDepartment.department_id}
                 departmentId={selectedDepartment.department_id}
                 actionsContainer={settingsFooterElement}
                 onSaved={() => void loadDepartments(costumerId)}
               />
-            </div>
+            </ScrollArea>
           )}
           {/* The settings' Fortryd · Opdater pair is portalled here: right under the settings and above the department card, so the department buttons stay lowest (user request 2026-12-23), not in the sheet footer. */}
           {selectedDepartment && topView === "settings" && <div ref={setSettingsFooterElement} className="shrink-0" />}
@@ -672,9 +673,11 @@ export function DepartmentDetailsPage() {
                   type="button"
                   aria-pressed={topView === "settings"}
                   onClick={() => setTopView((prev) => (prev === "settings" ? "map" : "settings"))}
-                  className={topView === "settings" ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}
+                  className={`flex w-full items-center justify-center gap-1.5 ${topView === "settings" ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}`}
                 >
                   Indstillinger
+                  {/* Gear icon in the slot where Køretøjer/Brugere show their count (user request 2026-12-27). */}
+                  <GearIcon className="h-4 w-4 shrink-0" />
                 </Button>
               </div>
             </TileCard>

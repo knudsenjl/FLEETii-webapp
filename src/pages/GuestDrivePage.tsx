@@ -35,6 +35,7 @@ import { useTimedFlag } from "../hooks/useTimedFlag";
 import { splitIsoDateTime } from "../lib/bookings";
 import { toUtcMs } from "../lib/time";
 import { callFunction } from "../lib/callFunction";
+import { ScrollArea } from "../components/ScrollArea";
 
 /** guest-booking-status.mts's response — see that function for each field. */
 type GuestStatus = {
@@ -227,7 +228,7 @@ export function GuestDrivePage() {
           <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{mapArea}</div>
 
           <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
-            <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">
+            <ScrollArea className="flex flex-col gap-[10px] px-5 pt-4 pb-4">
               {/* Title rows: the Køretøj identification leads (it's what's on the car the guest is looking for), the model follows. */}
               <div className="flex flex-col gap-0.5">
                 <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{status.vehicleIdentLabel}</h2>
@@ -248,7 +249,7 @@ export function GuestDrivePage() {
               )}
 
               {loadError && <p className="text-sm text-red-700">{loadError}</p>}
-            </div>
+            </ScrollArea>
 
             {showLockButtons && (
               <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">

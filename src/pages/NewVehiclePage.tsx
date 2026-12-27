@@ -112,29 +112,8 @@ export function NewVehiclePage() {
   const [duplicatePlateOpen, setDuplicatePlateOpen] = useState(false);
   /** Which (if either) of the FLEETii-device "?" info popovers is open — mirrors UserDetailsPage.tsx's own Afdeling(er)/Hjemmeafdeling popover pattern. */
   const [openInfoPopover, setOpenInfoPopover] = useState<"device" | "deviceId" | null>(null);
-  /** The FLEETii device card is folded away until "Vis FLEETii device info" is pressed (user request 2026-12-23: saves vertical space; the default, "skal installeres", fits most orders). It stays mounted, so its answers survive folding and are sent. */
-  const [showDevice, setShowDevice] = useState(false);
-  /** The comments card is folded away the same way, behind "Kommentarer" (user request 2026-12-23). */
-  const [showComments, setShowComments] = useState(false);
-  /** The contact card (pre-filled from the profile) is folded away the same way, behind "Kontakt" (user request 2026-12-23). */
-  const [showContact, setShowContact] = useState(false);
-  /** The contact card's wrapper: scrolled into view when unfolded. */
-  const contactRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showContact) contactRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showContact]);
   /** "Send bestilling til FLEETii" first opens a confirmation with what happens next and FLEETii's direct contact details (user request 2026-12-23); "Afsend" there sends. */
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
-  /** The comments card's wrapper: scrolled into view when unfolded. */
-  const commentsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showComments) commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showComments]);
-  /** The device card's wrapper: scrolled into view when unfolded. */
-  const deviceRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showDevice) deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showDevice]);
 
   /** Pre-fills Kontaktperson/Kontakt e-mail/Kontakt tlf. from the logged-in user's own profile once it's loaded (profile is null until AuthContext's async fetch resolves) — seeded once via this ref rather than on every profile change, so it doesn't clobber anything the user has already typed/edited (e.g. after a "Data Filter" refresh). */
   const contactSeededRef = useRef(false);
@@ -144,10 +123,6 @@ export function NewVehiclePage() {
     setKontaktperson(profile.full_name ?? "");
     setKontaktemail(profile.email ?? "");
     setKontaktnummer(profile.phone ?? "");
-    // The contact card is folded by default; open it when the profile leaves a required field empty or badly formatted, so it's clear why Send is greyed out.
-    const email = (profile.email ?? "").trim();
-    const phone = (profile.phone ?? "").trim();
-    if (!profile.full_name?.trim() || !EMAIL_PATTERN.test(email) || !PHONE_PATTERN.test(phone)) setShowContact(true);
   }, [profile]);
 
   /** MotorAPI lookup (see motorapi-vehicle-lookup.mts) for the Nummerplade row's lookup button (state/fetch/popup in useMotorApiLookup + MotorApiLookupButton) — same button/icon and { data } | { error } JSON popup as VehicleCreatePage.tsx's own identical Køretøj-row button. Unlike that page (a fixed, already-saved order's plate), nummerplade here is still being typed, so no "fetch once and cache forever" guard — see handleOpenMotorApiPopup below. */
@@ -391,32 +366,10 @@ export function NewVehiclePage() {
                 </select>
               </StackedField>
             </div>
-            {/* The three fold buttons in one row (user request 2026-12-23: saves vertical space). Short fixed labels; an open card's button is highlighted instead of renamed. */}
-            <div className="grid grid-cols-3 gap-[10px]">
-              {(
-                [
-                  ["Kontakt", showContact, setShowContact],
-                  ["FLEETii device", showDevice, setShowDevice],
-                  ["Kommentarer", showComments, setShowComments],
-                ] as const
-              ).map(([label, shown, setShown]) => (
-                <Button
-                  key={label}
-                  pill
-                  type="button"
-                  onClick={() => setShown((open) => !open)}
-                  aria-expanded={shown}
-                  className={`px-1 ${shown ? "!border-accent-500 !bg-accent-50 !text-accent-700" : ""}`}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
           </TileCard>
 
-          {/* Who FLEETii contacts about the installation: pre-filled from the logged-in user's profile, so folded away behind "Kontakt" (opened by itself when the profile leaves a field empty, see the seeding effect). Kept while folded, and sent. */}
-          <div ref={contactRef} className={showContact ? "" : "hidden"}>
-            <TileCard>
+          {/* Who FLEETii contacts about the installation, pre-filled from the logged-in user's profile. The Kontakt, FLEETii device and Kommentarer cards are always shown (their folds were removed 2026-12-27, user request: the floating "Rul ned" button shows there is more below). */}
+          <TileCard title="Kontakt">
               <div className="grid grid-cols-2 gap-[10px]">
                 <StackedField label="Kontaktperson *">
                   <input type="text" required aria-required="true" value={kontaktperson} onChange={(e) => setKontaktperson(e.target.value)} className={STACKED_INPUT_CLASS} />
@@ -431,11 +384,9 @@ export function NewVehiclePage() {
               </StackedField>
               {emailFormatInvalid && <p className="text-xs text-red-700">Ugyldig e-mailadresse.</p>}
             </TileCard>
-          </div>
 
-          {/* The FLEETii device, folded away behind the "FLEETii device" button: whether a device must be fitted (row like the ID rows on /department-settings: label and "?" left, checkbox right), and the existing device's id when not. */}
-          <div ref={deviceRef} className={showDevice ? "" : "hidden"}>
-            <TileCard>
+          {/* The FLEETii device: whether a device must be fitted (row like the ID rows on /department-settings: label and "?" left, checkbox right), and the existing device's id when not. */}
+          <TileCard title="FLEETii device">
               <div className="relative flex min-h-7 items-center justify-between gap-2">
                 <div className="relative flex min-w-0 items-center gap-1">
                   <label htmlFor="needs-fleetii-device" className="min-w-0 text-sm text-brand-900">
@@ -482,12 +433,9 @@ export function NewVehiclePage() {
                 </div>
               )}
             </TileCard>
-          </div>
 
-
-          {/* Free-text comments for FLEETii, folded away behind the "Kommentarer" button (no label: the button says what it is). Kept while folded, and sent. */}
-          <div ref={commentsRef} className={showComments ? "" : "hidden"}>
-            <TileCard>
+          {/* Free-text comments for FLEETii (no field label: the card title says what it is). */}
+          <TileCard title="Kommentarer">
               <textarea
                 rows={3}
                 value={comment}
@@ -497,8 +445,6 @@ export function NewVehiclePage() {
                 className={`${STACKED_INPUT_CLASS} resize-none py-2 placeholder:text-brand-400`}
               />
             </TileCard>
-          </div>
-
 
           {sendError && <p className="text-sm text-red-700">{sendError}</p>}
 

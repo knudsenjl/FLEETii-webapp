@@ -409,7 +409,7 @@ export const RettighederSettings = forwardRef<RettighederSettingsHandle, Rettigh
         {!loading && !loadError && (
           // ListCard.tsx's frame, but without its scroll box, so the "?" and warning pop-ups in the rows aren't clipped.
           <section className="flex flex-col gap-2 rounded-xl border border-brand-100 bg-white px-[14px] py-3">
-            {/* An empty heading drops the title row (UserDetailsPage: the "Vis tilladelser" button above already says what it is). */}
+            {/* An empty heading drops the title row (no caller uses it since the folds were removed 2026-12-27; kept for a card whose context already names it). */}
             {heading && (
               <div className="flex min-h-11 items-center">
                 <h2 className="text-base font-semibold text-brand-900">{heading}</h2>

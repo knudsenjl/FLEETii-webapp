@@ -12,8 +12,7 @@ import { InlinePopup } from "../components/InlinePopup";
 import { SheetPanel } from "../components/SheetPanel";
 import { TileCard } from "../components/TileCard";
 import { DetailRow } from "../components/DetailRow";
-import { ChevronDownIcon, ChevronRightIcon, MailIcon, UsersIcon } from "../components/LineIcons";
-import { Button } from "../components/Button";
+import { BookIcon, ChevronRightIcon, MailIcon, UsersIcon } from "../components/LineIcons";
 import { useAuth } from "../contexts/AuthContext";
 import { isAnyAdmin, isSysadm, isReceptionist } from "../lib/roles";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
@@ -59,8 +58,6 @@ export function AboutPage() {
   const { profile } = useAuth();
   /** Toggles the anti-cloning clause popup below the copyright line — see ANTI_CLONING_NOTICE's own comment for why this same clause is shared with LoginPage.tsx's identical copyright line. */
   const [showCopyrightNotice, setShowCopyrightNotice] = useState(false);
-  /** Whether the Manualer pop-up menu is open. */
-  const [showManuals, setShowManuals] = useState(false);
   const brugerguideUrl = import.meta.env.VITE_BRUGERMANUAL_URL;
   const administratormanualUrl = import.meta.env.VITE_ADMINMANUAL_URL;
   const fleetiiAdministratormanualUrl = import.meta.env.VITE_FLEETIIMANUAL_URL;
@@ -78,7 +75,7 @@ export function AboutPage() {
     <PageShell>
       <PageHeader title="Om FLEETii" />
 
-      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel holding the product card (intro + Hvem bruger FLEETii), the Manualer pop-up menu button, the Kontakt card, and the version and copyright at the bottom. */}
+      {/* Reservationsdetaljer look (user request 2026-12-23): the white panel holding the product card (intro + Hvem bruger FLEETii), the Manualer card, the Kontakt card, and the version and copyright at the bottom. */}
       <SheetPanel>
 
         {/* One card for the product text (user request 2026-12-23: the intro moved in here, above "Hvem bruger FLEETii"). */}
@@ -116,42 +113,24 @@ export function AboutPage() {
           </div>
         </TileCard>
 
-        {/* Manualer as a pop-up menu under the "Hvem bruger FLEETii" card (user request 2026-12-23): one full-width button; a tap opens the list of manuals this viewer may open, right under it (each opens in a new tab). A tap outside, on a manual, or Escape closes it. */}
+        {/* Manualer as a card under the "Hvem bruger FLEETii" card, always open (user request 2026-12-27: no more pop-up menu): one row per manual this viewer may open, each in a new tab. */}
         {manualLinks.length > 0 && (
-          <div className="relative shrink-0" onKeyDown={(e) => e.key === "Escape" && setShowManuals(false)}>
-            <Button
-              pill
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={showManuals}
-              onClick={() => setShowManuals((open) => !open)}
-              className="flex w-full items-center justify-center gap-1.5 text-sm"
-            >
-              Manualer
-              <ChevronDownIcon className={`h-4 w-4 transition ${showManuals ? "rotate-180" : ""}`} />
-            </Button>
-            {showManuals && (
-              <>
-                <ClickOutsideOverlay onClick={() => setShowManuals(false)} />
-                <div role="menu" className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-lg">
-                  {manualLinks.map(({ label, url }) => (
-                    <a
-                      key={label}
-                      role="menuitem"
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setShowManuals(false)}
-                      className="flex min-h-11 items-center justify-between gap-3 border-b border-brand-100 px-[14px] text-sm font-medium text-brand-900 transition last:border-b-0 hover:bg-brand-50"
-                    >
-                      {label}
-                      <ChevronRightIcon className="h-4 w-4 shrink-0 text-brand-500" />
-                    </a>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
+          <TileCard title="Manualer" icon={<BookIcon />}>
+            <div className="-mx-[14px] -mb-3 flex flex-col divide-y divide-brand-100 border-t border-brand-100">
+              {manualLinks.map(({ label, url }) => (
+                <a
+                  key={label}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-11 items-center justify-between gap-3 px-[14px] text-sm font-medium text-brand-900"
+                >
+                  {label}
+                  <ChevronRightIcon className="h-4 w-4 shrink-0 text-brand-500" />
+                </a>
+              ))}
+            </div>
+          </TileCard>
         )}
 
         <TileCard title="Kontakt" icon={<MailIcon />}>

@@ -111,13 +111,6 @@ export function HandleVehiclePage() {
   const [filterProfilesByVehicle, setFilterProfilesByVehicle] = useState(true);
   /** Whether the "i" popup showing the selected profile's raw JSON is open. */
   const [showProfileJson, setShowProfileJson] = useState(false);
-  /** sysadm: the 2hire card is folded away until "Vis 2hire" is pressed (user request 2026-12-23: saves vertical space); it stays mounted, so its picks survive folding and Gem still saves them. */
-  const [showTwoHire, setShowTwoHire] = useState(false);
-  /** The 2hire card's wrapper: scrolled into view when unfolded. */
-  const twoHireRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showTwoHire) twoHireRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showTwoHire]);
   const profileJsonRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -611,16 +604,11 @@ export function HandleVehiclePage() {
                   </select>
                 </StackedField>
               </div>
-              {isSysadm && (
-                <Button pill type="button" onClick={() => setShowTwoHire((shown) => !shown)} aria-expanded={showTwoHire}>
-                  {showTwoHire ? "Skjul 2hire" : "Vis 2hire"}
-                </Button>
-              )}
             </TileCard>
 
             {/* sysadm-only — 2hire-board device internals, not fleet-management info a regular admin manages. Same picker as VehicleCreatePage.tsx's own "Registrér køretøj i 2hire" QR-kode/2hire-profil section (incl. the same QrScanButton and live 2hire-board-profiles fetch), but purely to correct OUR OWN already-stored twohire_profile label — saving via "Gem" never calls 2hire itself (see vehicle_profiles_add_twohire_profile.sql), it doesn't re-associate anything with 2hire. The "Registrér køretøj i 2hire" button below is a deliberate placeholder, not wired to any action yet — a REAL re-registration would call 2hire's registerVehicle again, which returns a brand-new vehicleId distinct from this vehicle's existing one (vehicle_profiles.vehicle_id IS 2hire's own real vehicleId, used everywhere — bookings, lock/unlock, webhook signals — and must never be regenerated independently of an actual 2hire registration), so what should happen to the vehicle's identity on a real re-registration needs resolving with 2hire first before this can be implemented. */}
+            {/* Always shown for a sysadm (the "Vis 2hire" fold was removed 2026-12-27, user request: the floating "Rul ned" button shows there is more below). */}
             {isSysadm && (
-              <div ref={twoHireRef} className={showTwoHire ? "" : "hidden"}>
                 <TileCard>
                   <div className="flex flex-col gap-1">
                     <span className="text-xs text-brand-500">QR-kode</span>
@@ -709,7 +697,6 @@ export function HandleVehiclePage() {
                     Endnu ikke implementeret — kræver afklaring med 2hire af hvordan køretøjets vehicle_id håndteres ved en reel gen-registrering.
                   </p>
                 </TileCard>
-              </div>
             )}
           </>
         )}

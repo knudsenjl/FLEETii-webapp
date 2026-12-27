@@ -43,6 +43,9 @@ import { immobilizerIcon, immobilizerStatusText } from "../lib/immobilizer";
 import { useNow } from "../hooks/useNow";
 import { useDropInGuest } from "../hooks/useDropInGuest";
 import { PageHeader } from "../components/PageHeader";
+import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
+import { getVehicleHealthIssues } from "../lib/vehicleHealth";
+import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useBookingLifecycle, type LifecycleBooking } from "../hooks/useBookingLifecycle";
 import { useIdentSettings } from "../hooks/useIdentSettings";
@@ -51,6 +54,7 @@ import { useReloadPersistedBoolean } from "../hooks/useReloadPersistedBoolean";
 import { supabase } from "../lib/supabase";
 import { useReverseGeocode } from "../lib/geocode";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
+import { ScrollArea } from "../components/ScrollArea";
 
 /** A booking as passed in via router state from BookingsPage/AllBookingsPage, or fetched fresh by id below — a superset of useBookingLifecycle's own LifecycleBooking (the extra startDate/start/endDate/end fields are display strings this page's own formatBookingPeriod call below needs). */
 export type BookingDetails = LifecycleBooking & {
@@ -216,6 +220,13 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   /** Wide format (the header's button, 768 px+ screens): admins get the map and panel side by side, as before the mobile-first change (doc/reservationsdetaljer.md §2); everyone else gets the phone layout in a wide column. */
   const wideLayout = useWideLayoutActive();
   const adminDesktop = isAdmin && wideLayout;
+  /** Health issues of this booking's vehicle for the status icon band in the vehicle's title row (user request 2026-12-27: the same band as the fleet table and Køretøjsdetaljer, see VehicleStatusIcons). Admin/sysadm only, like on Køretøjsdetaljer. Reads `liveVehicle` (not the booking snapshot) so it follows live signals; empty until the vehicle is loaded. */
+  const healthIssues = isAdmin && liveVehicle ? getVehicleHealthIssues(liveVehicle, gpsPositions.find((g) => g.vehicleId === liveVehicle.vehicleId)?.updatedAtIso ?? null) : [];
+  /** Re-reads a too-old signal from 2hire before settling on a warning, as on Køretøjsdetaljer (see useStaleSignalRefresh). */
+  useStaleSignalRefresh(liveVehicle ? [{ vehicleId: liveVehicle.vehicleId, issues: healthIssues }] : []);
+  /** The status icon band is shown (admin/sysadm, live data loaded); it then takes the connection icon's place. Kept as the narrowed vehicle so the JSX needs no non-null check. */
+  const statusBandVehicle = isAdmin ? liveVehicle : null;
+  const showStatusBand = statusBandVehicle !== null;
   /** The "receptionist" role (drop-in reservations only) sees only drop-in bookings here — anything else redirects to their list (see the effect below). On a drop-in booking they get the staff parts of this page: the Bruger row, the Gæst panel and Rediger/Slet. Lås/Lås op follows the guest's own window, not the admin override (set-vehicle-lock.mts checks the same). */
   const isReceptionist = isReceptionistRole(profile?.role);
   const isDropInStaff = isAdmin || (isReceptionist && Boolean(booking?.isGuest));
@@ -423,22 +434,27 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{plate}</h2>
             {vehicleIdentInfo?.blocked && <BlockedBadge />}
           </div>
-          <IconPopupButton
-            label="Forbindelse"
-            icon={offline ? <WifiOffIcon /> : <WifiIcon />}
-            tone={offline ? "problem" : twoHireVehicle ? "accent" : "neutral"}
-            message={onlineMessage}
-            open={openPopup === "online"}
-            onToggle={() => setOpenPopup((current) => (current === "online" ? null : "online"))}
-            onClose={closePopup}
-          />
+          {/* Right side of the vehicle's title row (user requests 2026-12-27): for an admin/sysadm the fleet table's status icon band (driving car, low battery, Startspærre, health "!"/offline — see VehicleStatusIcons), which replaces the connection icon since its offline icon says the same; everyone else keeps the connection icon. The connection icon also stands in for an admin until the vehicle's live data has loaded. */}
+          {showStatusBand ? (
+            <VehicleStatusIcons vehicle={statusBandVehicle} healthIssues={healthIssues} />
+          ) : (
+            <IconPopupButton
+              label="Forbindelse"
+              icon={offline ? <WifiOffIcon /> : <WifiIcon />}
+              tone={offline ? "problem" : twoHireVehicle ? "accent" : "neutral"}
+              message={onlineMessage}
+              open={openPopup === "online"}
+              onToggle={() => setOpenPopup((current) => (current === "online" ? null : "online"))}
+              onClose={closePopup}
+            />
+          )}
         </div>
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm text-brand-500">
             {subtitle || "—"}
           </p>
-          {/* Startspærre icon: hidden while on, grey-filled when off, red-filled without data (immobilizerIcon, user decision 2026-12-23). */}
-          {immobilizerIconState !== "hidden" && (
+          {/* Startspærre icon: hidden while on, grey-filled when off, red-filled without data (immobilizerIcon, user decision 2026-12-23). Not shown when the status icon band above is (admin/sysadm): the band has its own Startspærre shield (user request 2026-12-27: it was shown twice). */}
+          {!showStatusBand && immobilizerIconState !== "hidden" && (
             <IconPopupButton
               label="Startspærre"
               icon={<ShieldCheckIcon fill={immobilizerIconState} />}
@@ -555,7 +571,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
             <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
 
             <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
-              <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{content}</div>
+              <ScrollArea className="flex flex-col gap-[10px] px-5 pt-4 pb-4">{content}</ScrollArea>
               {showFooter && <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footerRows}</div>}
             </div>
           </div>

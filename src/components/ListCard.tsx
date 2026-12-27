@@ -21,8 +21,10 @@
 // right), ListCardMessage (loading/empty/error). ListCardMeta puts two short
 // lines (e.g. a period) at a row's right side. ListCardAddButton is the
 // round "+" for headerAction.
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useScrollMore } from "../hooks/useScrollMore";
 import { ChevronRightIcon } from "./LineIcons";
+import { ScrollMoreButton } from "./ScrollMoreButton";
 
 /** Row heights in rem: one line (h-7) and two lines (h-11). */
 const ROW_HEIGHT_REM = 1.75;
@@ -46,6 +48,8 @@ export function ListCard({ title, headerAction, visibleRows = 5, twoLine = false
   const fill = visibleRows === "fill";
   const rowRem = twoLine ? TWO_LINE_ROW_HEIGHT_REM : ROW_HEIGHT_REM;
   const hasHeader = Boolean(title || headerAction);
+  const listRef = useRef<HTMLUListElement>(null);
+  const { canScrollDown, scrollDown, scrollbarWidth } = useScrollMore(listRef);
   return (
     <section className={`flex flex-col gap-2 rounded-xl border border-brand-100 bg-white px-[14px] ${hasHeader ? "py-3" : "overflow-hidden"} ${fill ? "min-h-0 flex-1" : ""}`}>
       {hasHeader && (
@@ -54,12 +58,17 @@ export function ListCard({ title, headerAction, visibleRows = 5, twoLine = false
           {headerAction}
         </div>
       )}
-      <ul
-        className={`-mx-[14px] divide-y divide-brand-100 overflow-y-auto ${hasHeader ? "border-t border-brand-100" : ""} ${fill ? "min-h-0 flex-1" : ""}`}
-        style={fill ? undefined : { maxHeight: `calc(${visibleRows * rowRem}rem + ${visibleRows}px)` }}
-      >
-        {children}
-      </ul>
+      {/* The list scrolls inside a relative wrapper that also holds the floating "Rul ned" button (user request 2026-12-27; see useScrollMore). */}
+      <div className={`relative -mx-[14px] flex flex-col ${fill ? "min-h-0 flex-1" : ""}`}>
+        <ul
+          ref={listRef}
+          className={`divide-y divide-brand-100 overflow-y-auto ${hasHeader ? "border-t border-brand-100" : ""} ${fill ? "min-h-0 flex-1" : ""}`}
+          style={fill ? undefined : { maxHeight: `calc(${visibleRows * rowRem}rem + ${visibleRows}px)` }}
+        >
+          {children}
+        </ul>
+        <ScrollMoreButton visible={canScrollDown} onClick={scrollDown} scrollbarWidth={scrollbarWidth} />
+      </div>
     </section>
   );
 }

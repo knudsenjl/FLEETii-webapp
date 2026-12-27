@@ -67,7 +67,7 @@ interface StandardSettingsProps {
   onExtraCommit?: () => Promise<{ error: string | null }>;
   /** deferSave only: called by "Fortryd" alongside its own `values` revert, to also discard whatever `extraDirty` was tracking — the other half of onExtraCommit, no network call needed on this side either (mirrors handleRevertAll's own local-only reset). */
   onExtraRevert?: () => void;
-  /** The card's title, e.g. "Indstillinger". Empty: no title row (SettingsAdminPage: the "Vis indstillinger" button above says what it is). */
+  /** The card's title, e.g. "Indstillinger". Empty: no title row (no caller uses it since the folds were removed 2026-12-27; kept for a card whose context already names it). */
   heading?: string;
   /** deferSave only: where to render the Fortryd · Opdater pair instead of under the card, e.g. SettingsAdminPage's pinned footer (that page can fold this card away, and the pair must stay reachable since it also saves the page's other cards). Rendered there through a portal, so it works even while this card is hidden. Null (element not mounted yet): the pair isn't shown. */
   actionsContainer?: HTMLElement | null;

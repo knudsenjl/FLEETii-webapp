@@ -233,23 +233,9 @@ export function UserDetailsPage() {
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
   const [isLastAdmin, setIsLastAdmin] = useState(false);
   const { activeKey: warningKey, trigger: triggerWarning } = useTimedFlag();
-  /** The Tilladelser card is folded away until "Vis tilladelser" is pressed (user request 2026-12-23: the page should fit one screen). It stays mounted while folded, so a draft survives folding and Opdater/Opret still save it. */
-  const [showPermissions, setShowPermissions] = useState(false);
   /** The Tilladelser card's draft (admin editing or creating a Bruger): saved by Opdater/Opret via its save(). */
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
-  /** The Tilladelser card's wrapper: scrolled into view when the card is unfolded (user request 2026-12-23), since it opens below the fold. */
-  const permissionsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showPermissions) permissionsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showPermissions]);
   /** Whether the Hjemmeafdeling "?" pop-up is open (stays open until toggled or a tap outside). */
-  /** The Indstillinger card is folded away until "Vis indstillinger" is pressed, like Tilladelser (user request 2026-12-24); it has no title row of its own (the button names it). Also kept mounted while folded, so the self-edit draft and its Fortryd/Opdater pair survive folding. */
-  const [showSettings, setShowSettings] = useState(false);
-  /** The Indstillinger card's wrapper: scrolled into view when unfolded, same as permissionsRef. */
-  const settingsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (showSettings) settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [showSettings]);
   const [homeInfoOpen, setHomeInfoOpen] = useState(false);
   /** Fetch-by-id fallback for a direct URL/refresh/bookmark to "/user-details/:userId" (no router state) — skipped entirely when stateUser is already present. Includes blocked users (deleted_at set) — unlike DepartmentPage's own list, this page needs to reach them so "Genetabler brugers adgang" is reachable — and is naturally scoped to the admin's own department (or any, for a sysadm) by user_profiles' SELECT RLS policy — a userId outside it just resolves to null, same as "not found". */
   useEffect(() => {
@@ -542,7 +528,7 @@ export function UserDetailsPage() {
     userDepartmentIds.size > 0 &&
     !availableDepartments.some((d) => userDepartmentIds.has(d.department_id));
 
-  /** STANDARDER (the card shows no title here: heading="" since 2026-12-24, the "Vis indstillinger" button names it), then a trailing "Anvendelser" row embedding AnvendelseSettings itself — the same shape the old standalone "/settings-user"'s own userStandarder used, minus the RETTIGHEDER checkbox rows (those are handled by the separate RettighederSettings instances above/below instead, not merged into this table). AnvendelseSettings' own readOnly mirrors StandardSettings' (both flip together on isSelf). Memoized since it's passed to StandardSettings' settings prop, which that component's own load effect depends on by reference — an unmemoized inline array would re-trigger a refetch every render. */
+  /** STANDARDER (the card's "Indstillinger" title comes from StandardSettings' heading prop in its card look), then a trailing "Anvendelser" row embedding AnvendelseSettings itself — the same shape the old standalone "/settings-user"'s own userStandarder used, minus the RETTIGHEDER checkbox rows (those are handled by the separate RettighederSettings instances above/below instead, not merged into this table). AnvendelseSettings' own readOnly mirrors StandardSettings' (both flip together on isSelf). Memoized since it's passed to StandardSettings' settings prop, which that component's own load effect depends on by reference — an unmemoized inline array would re-trigger a refetch every render. */
   const standardAndAnvendelserSettings = useMemo<StandardSetting[]>(
     () => [
       ...STANDARDER,
@@ -754,7 +740,7 @@ export function UserDetailsPage() {
       }
     }
 
-    // Restrictions made in the Tilladelser card (draft, see showPermissions).
+    // Restrictions made in the Tilladelser card (its draft, see rettighederRef).
     const rettighederResult = await rettighederRef.current?.save();
     if (rettighederResult?.error) {
       setSubmitError(rettighederResult.error);
@@ -1183,19 +1169,6 @@ export function UserDetailsPage() {
               </StackedField>
               {phoneFormatInvalid && <p className="text-xs text-red-700">Ugyldigt telefonnummer.</p>}
 
-              {/* "Vis tilladelser": inside the user card, as wide as its fields (user request 2026-12-23); the Tilladelser card unfolds below this card. */}
-              {permissionsMode !== "none" && (
-                <Button pill type="button" onClick={() => setShowPermissions((shown) => !shown)} aria-expanded={showPermissions}>
-                  {showPermissions ? "Skjul tilladelser" : "Vis tilladelser"}
-                </Button>
-              )}
-              {/* "Vis indstillinger", right below "Vis tilladelser" (user request 2026-12-24); the Indstillinger card unfolds at the bottom of the page. Only for an existing user (nothing to scope settings to while creating). */}
-              {user && (
-                <Button pill type="button" onClick={() => setShowSettings((shown) => !shown)} aria-expanded={showSettings}>
-                  {showSettings ? "Skjul indstillinger" : "Vis indstillinger"}
-                </Button>
-              )}
-
               {/* An admin's own profile: its own Fortryd/Opdater pair inside the card it saves (the Indstillinger section further down keeps its separate pair), active only when something actually changed. */}
               {canEditOwnProfile && (
                 <>
@@ -1222,23 +1195,17 @@ export function UserDetailsPage() {
               )}
             </TileCard>
 
-              {/* Tilladelser, folded away behind a button at the bottom of the user card (user request 2026-12-23). Editable (draft, saved by Opdater/Opret) when an admin edits or creates a user with the role Bruger: the form's role, so it follows a role change; when creating, the department's rights show and restrictions are saved once the user exists. Read-only on the user's own profile, not for a receptionist (the rights only govern ordinary bookings). */}
+              {/* Tilladelser, always shown below the user card (the fold behind "Vis tilladelser" was removed 2026-12-27, user request: the floating "Rul ned" button now shows there is more below). Editable (draft, saved by Opdater/Opret) when an admin edits or creates a user with the role Bruger: the form's role, so it follows a role change; when creating, the department's rights show and restrictions are saved once the user exists. Read-only on the user's own profile, not for a receptionist (the rights only govern ordinary bookings). */}
               {permissionsMode !== "none" && (
-                <>
-                  {/* The button that unfolds this sits at the bottom of the user card above. */}
-                  <div ref={permissionsRef} className={showPermissions ? "" : "hidden"}>
-                    <RettighederSettings
-                      ref={permissionsMode === "edit" ? rettighederRef : undefined}
-                      table="user_settings"
-                      scopeColumn="user_id"
-                      scopeId={user?.user_id ?? null}
-                      departmentId={homeDepartmentId ?? null}
-                      deferSave={permissionsMode === "edit"}
-                      readOnly={permissionsMode === "view"}
-                      heading=""
-                    />
-                  </div>
-                </>
+                <RettighederSettings
+                  ref={permissionsMode === "edit" ? rettighederRef : undefined}
+                  table="user_settings"
+                  scopeColumn="user_id"
+                  scopeId={user?.user_id ?? null}
+                  departmentId={homeDepartmentId ?? null}
+                  deferSave={permissionsMode === "edit"}
+                  readOnly={permissionsMode === "view"}
+                />
               )}
 
               {/* Standard settings/Anvendelser — full edit for self (deferSave,
@@ -1254,9 +1221,8 @@ export function UserDetailsPage() {
                   submit-error/bottom action buttons, rather than sitting in
                   the middle of the page. */}
               {user && (
-                <div ref={settingsRef} className={showSettings ? "" : "hidden"}>
                 <StandardSettings
-                  heading=""
+                  heading="Indstillinger"
                   table="user_settings"
                   scopeColumn="user_id"
                   scopeId={user.user_id}
@@ -1268,7 +1234,6 @@ export function UserDetailsPage() {
                   onExtraCommit={() => anvendelseRef.current?.save() ?? Promise.resolve({ error: null })}
                   onExtraRevert={() => anvendelseRef.current?.revert()}
                 />
-                </div>
               )}
 
             {submitError && <p className="text-sm text-red-700">{submitError}</p>}

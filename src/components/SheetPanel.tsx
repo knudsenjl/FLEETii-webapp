@@ -7,6 +7,7 @@
 // buttons within thumb reach). Used by DropInGuestPage.tsx and
 // ReservationPage.tsx (2026-12-23).
 import type { ReactNode } from "react";
+import { ScrollArea } from "./ScrollArea";
 
 interface SheetPanelProps {
   /** The scrolling content: usually TileCards. */
@@ -15,11 +16,11 @@ interface SheetPanelProps {
   footer?: ReactNode;
 }
 
-/** The panel: content that scrolls when too tall, footer always visible. */
+/** The panel: content that scrolls when too tall (with the floating "Rul ned" button while there is more below, see ScrollArea), footer always visible. */
 export function SheetPanel({ children, footer }: SheetPanelProps) {
   return (
     <div className="mt-3 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
-      <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{children}</div>
+      <ScrollArea className="flex flex-col gap-[10px] px-5 pt-4 pb-4">{children}</ScrollArea>
       {footer && <div className="shrink-0 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footer}</div>}
     </div>
   );

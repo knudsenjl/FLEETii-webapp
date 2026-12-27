@@ -201,6 +201,26 @@ export function ClockIcon(props: LineIconProps) {
   );
 }
 
+/** A gear: settings. The header's settings button and the "Indstillinger" buttons (2026-12-27). */
+export function GearIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </LineIcon>
+  );
+}
+
+/** An open book: the Manualer card on Om FLEETii (2026-12-27). */
+export function BookIcon(props: LineIconProps) {
+  return (
+    <LineIcon {...props}>
+      <path d="M12 6.5C10.5 5.3 8.3 4.8 5 5v13c3.3-.2 5.5.3 7 1.5 1.5-1.2 3.7-1.7 7-1.5V5c-3.3-.2-5.5.3-7 1.5z" />
+      <path d="M12 6.5v13" />
+    </LineIcon>
+  );
+}
+
 /** Chevron pointing right: a row that opens another page. */
 export function ChevronRightIcon(props: LineIconProps) {
   return (

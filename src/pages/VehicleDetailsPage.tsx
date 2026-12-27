@@ -18,7 +18,6 @@ import { BatteryIcon, CarIcon, FuelIcon, GaugeIcon, RouteIcon } from "../compone
 import { BlockedBadge } from "../components/BlockedBadge";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
-import { EyeGlyph } from "../components/EyeGlyph";
 import { useVehicleLockState, type VehicleLockBookingContext } from "../hooks/useVehicleLockState";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useMapViewSnapshot } from "../hooks/useMapViewSnapshot";
@@ -33,6 +32,7 @@ import { supabase } from "../lib/supabase";
 import { getVehicleHealthIssues } from "../lib/vehicleHealth";
 import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
 import { callFunction } from "../lib/callFunction";
+import { ScrollArea } from "../components/ScrollArea";
 
 /** The DisplayVehicle shape (see toDisplayVehicle in lib/bookings.ts), as received via router state from whichever page navigated here (VehiclesPage, FleetManagementPage, BookingDetailsPage). */
 type Vehicle = {
@@ -277,8 +277,6 @@ export function VehicleDetailsPage() {
   const [iotId, setIotId] = useState<string | null>(null);
   /** vehicle_profiles.twohire_profile — fetched alongside numberPlate below, shown in the sysadm-only "2hire-profil:" row. */
   const [twohireProfile, setTwohireProfile] = useState<string | null>(null);
-  /** Whether the "QR-kode:"/"2hire-profil:" rows are expanded — toggled via the eye button on the "2hire-device:" row above them; start collapsed since both are raw device internals nobody needs on every visit. */
-  const [showTwoHireDetails, setShowTwoHireDetails] = useState(false);
   /** Reverse-geocoded address for the vehicle's current GPS position, shown in the full-width row below the map — see lib/geocode.ts's useReverseGeocode. Suppressed entirely while Live is on (`!liveEnabled`): a driving vehicle's position changes on every broadcast tick, which was firing a fresh reverse-geocode request just as often — pointless traffic for an address nobody's looking at mid-drive. useReverseGeocode's own `enabled` semantics already do exactly what's wanted here for free: address clears to null the instant Live turns on, and one fresh lookup fires automatically the instant Live turns back off (manually, or via the auto-stop-when-parked effect above) for wherever the vehicle actually ended up. */
   const { address, addressLoading } = useReverseGeocode(vehicle?.vehicleId, position, isAdmin && !liveEnabled);
   /** Whether this vehicle's own home department shows vehicle_ident at all in the merged "Køretøj:" row below — see useIdentSettings' own doc comment. */
@@ -625,10 +623,14 @@ export function VehicleDetailsPage() {
   const content = (
     <>
       <div className="flex flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{plate}</h2>
-          {/* Same "Blokeret" badge as everywhere this vehicle is shown (vehicle_profiles.blocked_at). */}
-          {blockedAt && <BlockedBadge />}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-2xl font-bold tracking-[0.02em] text-brand-900">{plate}</h2>
+            {/* Same "Blokeret" badge as everywhere this vehicle is shown (vehicle_profiles.blocked_at). */}
+            {blockedAt && <BlockedBadge />}
+          </div>
+          {/* Status icon band right-aligned in the vehicle's title row, the same as each row of the fleet table and as on Reservationsdetaljer: driving car, low battery, Startspærre, health "!"/offline — see VehicleStatusIcons. Admin/sysadm only. Moved here from the top header's title bar (user request 2026-12-27). */}
+          {isAdmin && <VehicleStatusIcons vehicle={liveVehicle ?? vehicle} healthIssues={healthIssues} />}
         </div>
         <p className="min-w-0 truncate text-sm text-brand-500">
           {subtitle || "—"}
@@ -662,36 +664,21 @@ export function VehicleDetailsPage() {
             )}
             <DetailRow label="Hjemmeafdeling">{departmentsLoading ? "Indlæser…" : (homeDepartmentName ?? "—")}</DetailRow>
             <DetailRow label="P-plads">{numberPlateLoading ? "Indlæser…" : (parking ?? "—")}</DetailRow>
-            {/* sysadm only: the 2hire board's internals. "2hire-device" sums up QR-kode + 2hire-profil; the eye button shows the two raw values. */}
+            {/* sysadm only: the 2hire board's internals. "2hire-device" sums up QR-kode + 2hire-profil, and the two raw values are always shown below it (the eye-button fold was removed 2026-12-27, user request). */}
             {isSysadm && (
               <>
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="text-brand-500">2hire-device</span>
-                  <span className="flex items-center gap-1">
-                    {numberPlateLoading ? (
-                      <span className="text-brand-500">Indlæser…</span>
-                    ) : (
-                      <span className={`font-medium ${iotId && twohireProfile ? "text-brand-900" : "text-red-700"}`}>
-                        {iotId && twohireProfile ? "Konfigureret" : "Ikke konfigureret"}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowTwoHireDetails((shown) => !shown)}
-                      aria-label={showTwoHireDetails ? "Skjul QR-kode og 2hire-profil" : "Vis QR-kode og 2hire-profil"}
-                      aria-pressed={showTwoHireDetails}
-                      className="tap-target-44 flex h-6 w-6 items-center justify-center rounded text-brand-500"
-                    >
-                      <EyeGlyph className="h-4 w-4" />
-                    </button>
-                  </span>
+                  {numberPlateLoading ? (
+                    <span className="text-brand-500">Indlæser…</span>
+                  ) : (
+                    <span className={`font-medium ${iotId && twohireProfile ? "text-brand-900" : "text-red-700"}`}>
+                      {iotId && twohireProfile ? "Konfigureret" : "Ikke konfigureret"}
+                    </span>
+                  )}
                 </div>
-                {showTwoHireDetails && (
-                  <>
-                    <DetailRow label="QR-kode">{iotId ?? "—"}</DetailRow>
-                    <DetailRow label="2hire-profil">{twohireProfile ?? "—"}</DetailRow>
-                  </>
-                )}
+                <DetailRow label="QR-kode">{iotId ?? "—"}</DetailRow>
+                <DetailRow label="2hire-profil">{twohireProfile ?? "—"}</DetailRow>
               </>
             )}
           </div>
@@ -738,11 +725,7 @@ export function VehicleDetailsPage() {
   return (
     <>
       <PageShell>
-        {/* Status icon band in the top header's title bar, the same as each row of the fleet table: driving car, low battery, Startspærre, health "!"/offline — see VehicleStatusIcons. Admin/sysadm only. */}
-        <PageHeader
-          title="Køretøjsdetaljer"
-          titleAside={isAdmin ? <VehicleStatusIcons vehicle={liveVehicle ?? vehicle} healthIssues={healthIssues} /> : undefined}
-        />
+        <PageHeader title="Køretøjsdetaljer" />
 
         {/* Same look as BookingDetailsPage (user request 2026-12-23). Admin wide format: map and panel side by side. Admin phone: a 200 px map with the white panel overlapping it. Non-admin: no map, the panel alone. */}
         {adminDesktop ? (
@@ -758,7 +741,7 @@ export function VehicleDetailsPage() {
             {/* isolate + z-0 keep Leaflet's own high z-index panes underneath the overlapping panel. */}
             <div className="relative isolate z-0 h-[200px] shrink-0 overflow-hidden">{renderMapArea("bottom-[30px]")}</div>
             <div className="relative z-10 -mt-6 flex min-h-0 flex-1 flex-col rounded-[24px] bg-white shadow-[0_-6px_16px_rgba(12,29,47,0.08)]">
-              <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto px-5 pt-4 pb-4">{content}</div>
+              <ScrollArea className="flex flex-col gap-[10px] px-5 pt-4 pb-4">{content}</ScrollArea>
               <div className="flex shrink-0 flex-col gap-2 border-t border-[#eef1f4] px-5 pt-2 pb-4">{footerRows}</div>
             </div>
           </div>

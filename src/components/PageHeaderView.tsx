@@ -6,7 +6,7 @@
 // the Claude Design library, retired 2026-12-23) to keep the markup free of
 // AuthContext/Supabase/react-router. This is still the single source of truth
 // for that layout; changing it here changes it everywhere.
-import { NarrowIcon, WidenIcon } from "./LineIcons";
+import { GearIcon, NarrowIcon, WidenIcon } from "./LineIcons";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 // Type-only: erased at build time, so this does not load AuthContext/Supabase.
 import type { DepartmentOption, Profile } from "../contexts/AuthContext";
@@ -688,10 +688,7 @@ export function PageHeaderView({
                 aria-label="Indstillinger"
                 className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-                </svg>
+                <GearIcon className="h-4.5 w-4.5" />
               </button>
               {settingsMenuOpen && settingsMenuItems.length > 0 && (
                 <>
