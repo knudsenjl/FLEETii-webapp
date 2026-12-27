@@ -95,7 +95,7 @@ type SysadmRow = {
  * opens UserDetailsPage's "Opret systemadministrator" form.
  */
 export function DepartmentPage() {
-  const { costumerId, costumerName, afdeling, profile } = useAuth();
+  const { costumerId, costumerName, afdeling, profile, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   /** Only emailWarning still travels via router state — see UserDetailsPage.tsx's create-success navigate — a one-off banner flag, unrelated to Kunde/Afdeling scope. */
@@ -273,6 +273,7 @@ export function DepartmentPage() {
     <PageShell minWidth0>
       <PageHeader
             title={pageTitle("Brugeradministration", targetCostumerName, targetDepartmentName)}
+            departmentPicker={{ allowAll: true }}
             rolleFilter={{
               label: "Rolle",
               value: filterRolle,
@@ -361,10 +362,10 @@ export function DepartmentPage() {
               </ListCard>
 
               <div className="flex gap-3">
-                <Button variant="secondary" type="button" onClick={() => navigate("/user-details")} className="flex-1">
+                <Button variant="secondary" type="button" onClick={() => navigate("/user-details", { state: withCurrentScope() })} className="flex-1">
                   Opret bruger
                 </Button>
-                <Button variant="secondary" type="button" onClick={() => navigate("/import-users")} className="flex-1">
+                <Button variant="secondary" type="button" onClick={() => navigate("/import-users", { state: withCurrentScope() })} className="flex-1">
                   Opret brugere fra fil
                 </Button>
               </div>
@@ -379,7 +380,7 @@ export function DepartmentPage() {
                 title="Systemadministratorer"
                 twoLine
                 visibleRows={4}
-                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: { createSysadm: true } })} />}
+                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: withCurrentScope({ createSysadm: true }) })} />}
               >
                 {sysadmsLoading && <ListCardMessage>Indlæser systemadministratorer…</ListCardMessage>}
                 {!sysadmsLoading && sysadmsError && <ListCardMessage error>{sysadmsError}</ListCardMessage>}

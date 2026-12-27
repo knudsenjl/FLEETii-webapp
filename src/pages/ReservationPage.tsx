@@ -143,7 +143,7 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * with "Nu"/"Uden slut" chips), the main button pinned at the bottom.
  */
 export function ReservationPage() {
-  const { session, profile, afdelingId, afdeling, costumerName } = useAuth();
+  const { session, profile, afdelingId, afdeling, costumerName, withCurrentScope } = useAuth();
   /** Whether afdelingId's department shows the Bruger-ID value (vs. plain E-mail) below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/BookingDetailsPage.tsx: the label is always "Bruger", only the value source swaps — this is the actual required field for picking who a booking is for, not an optional extra. */
   const { useUserIdent } = useIdentSettings(afdelingId);
   const navigate = useNavigate();
@@ -595,8 +595,10 @@ export function ReservationPage() {
       state: { ...(location.state as Record<string, unknown> | null), formSnapshot: snapshot },
     });
 
+    // withCurrentScope: Ledige køretøjer (and Bekræft after it) work in this
+    // page's department (lib/pageScope.ts).
     navigate("/available", {
-      state: {
+      state: withCurrentScope({
         user: bruger,
         userLabel: brugerLabel,
         use: anvendelse,
@@ -608,7 +610,7 @@ export function ReservationPage() {
         departmentLabel,
         dropInGuest: dropInGuest ?? undefined,
         editingIsGuest: editing?.isGuest || undefined,
-      },
+      }),
     });
   };
 
@@ -630,7 +632,12 @@ export function ReservationPage() {
 
   return (
     <PageShell>
-      <PageHeader title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"} />
+      <PageHeader
+        title={editing ? "Rediger reservation" : dropInGuest ? "Drop-in reservation" : "Opret reservation"}
+        // A sysadm picks Kunde/afdeling in the form below instead; an edit
+        // stays in the booking's own department (see the effect above).
+        departmentPicker={isSysadm || editing ? undefined : {}}
+      />
 
       {/* Reservationsdetaljer look without the map (user request 2026-12-23): SheetPanel = the white panel with the main button pinned at the bottom. Two cards: who and why (Reservation), and when (Tidspunkt). */}
       <SheetPanel

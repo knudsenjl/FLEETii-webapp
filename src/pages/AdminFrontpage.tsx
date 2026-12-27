@@ -90,7 +90,7 @@ type Costumer = {
  */
 export function AdminFrontpage() {
   const navigate = useNavigate();
-  const { profile, costumerId, afdelingId, availableDepartments, setAfdelingScopedToAllGrants } = useAuth();
+  const { profile, costumerId, afdelingId, availableDepartments } = useAuth();
   /** Every costumer_orders row currently pending — an "Opret" row is deleted the moment its vehicle is fully registered (see VehicleCreatePage.tsx's handleRegisterVehicle), and a "Nedlæg" row once VehicleDeletePage.tsx's own delete-vehicle.mts call finishes, so any row still present here IS by definition unfinished. Drives the count badge on the "INSTALLATIONER" button below. sysadm only, fetched via count-only head:true so this doesn't pull every row's data just to size a badge. */
   const [pendingInstallationsCount, setPendingInstallationsCount] = useState<number | null>(null);
   const [costumers, setCostumers] = useState<Costumer[]>([]);
@@ -98,13 +98,11 @@ export function AdminFrontpage() {
   const [costumersError, setCostumersError] = useState<string | null>(null);
   /** Whether the RAPPORTER button's "not implemented yet" InlinePopup is open — a plain click-to-toggle rather than a `title` tooltip, since hover has no equivalent on iOS/touch (see this project's own outline-button/InlinePopup conventions elsewhere, e.g. NewVehiclePage.tsx's "?" info popovers). */
   const [showRapporterInfo, setShowRapporterInfo] = useState(false);
-  /** Row counts for the Organisation card's Afdelinger/Brugere and the Køretøjer card's Liste, scoped to this admin's own costumer — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). null until loaded (no badge yet); admins only. */
+  /** Row counts for the Organisation card's Brugere and the Køretøjer card's Køretøjer button — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). Counted in the admin's Hjemmeafdeling (afdelingId on this page), which is where those pages open (simple department selection, 2026-12-27). null until loaded (no badge yet); admins only. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
-  /** Active reservations (not yet ended, or open-ended) in this admin's granted departments: the count on the Reservationer card's "Liste", which opens /allbookings in the same "Alle" scope (see the effect forcing afdelingScopedToAllGrants below). Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
+  /** Active reservations (not yet ended, or open-ended) in the admin's Hjemmeafdeling: the count on the Reservationer card's "Liste", which opens /allbookings on that department. Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
   const [bookingsCount, setBookingsCount] = useState<number | null>(null);
-  /** The granted department ids as one stable string, so the count effect below re-runs only when the grants really change. */
-  const grantedDepartmentKey = availableDepartments.map((d) => d.department_id).sort().join(",");
   /** Whether afdelingId's (this admin's own CURRENT department's) department_settings shows Køretøj-ID/Bruger-ID — used only for the "Data Filter" quick-jump labels below, same fail-closed-to-plain-plate/email approximation DepartmentPage.tsx's own UNLOCKED mode uses when listing across more than one department at once (there's no single department's setting to apply costumer-wide here either). */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(afdelingId);
   /** True once the Data Filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment for why this gates its fetch instead of firing unconditionally on mount. Sticky (never reset back to false): once fetched, the options stay valid via that hook's own re-fetch-on-dependency-change, so there's no reason to re-hide them behind `enabled` again on a later close. */
@@ -120,20 +118,22 @@ export function AdminFrontpage() {
   const [departmentMenuOpen, setDepartmentMenuOpen] = useState(false);
 
   useEffect(() => {
-    if (!isDepartmentAdmin(profile?.role) || !costumerId) return;
+    if (!isDepartmentAdmin(profile?.role) || !afdelingId) return;
 
     let cancelled = false;
+    // A vehicle's departments are its vehicle_departments rows (the same
+    // membership /fleet-table filters on).
     void supabase
-      .from("vehicle_profiles")
+      .from("vehicle_departments")
       .select("vehicle_id", { count: "exact", head: true })
-      .eq("costumer_id", costumerId)
+      .eq("department_id", afdelingId)
       .then(({ count }) => {
         if (!cancelled) setVehiclesCount(count ?? 0);
       });
     void supabase
       .from("user_profiles")
       .select("user_id", { count: "exact", head: true })
-      .eq("costumer_id", costumerId)
+      .eq("department_id", afdelingId)
       // Excludes sysadm — that role's own costumer_id is just a Data Filter
       // scope pointer left over from having switched Kunde at some point,
       // not real membership (same exclusion DepartmentPage.tsx's own
@@ -149,16 +149,16 @@ export function AdminFrontpage() {
     return () => {
       cancelled = true;
     };
-  }, [profile?.role, costumerId]);
+  }, [profile?.role, afdelingId]);
 
   useEffect(() => {
-    if (!isDepartmentAdmin(profile?.role) || !grantedDepartmentKey) return;
+    if (!isDepartmentAdmin(profile?.role) || !afdelingId) return;
 
     let cancelled = false;
     void supabase
       .from("bookings")
       .select("booking_id", { count: "exact", head: true })
-      .in("department_id", grantedDepartmentKey.split(","))
+      .eq("department_id", afdelingId)
       // "end >= now" OR "end is null" (open-ended), the same rule as AllBookingsPage.tsx's own query.
       .or(`end.gte.${nowUtcIso()},end.is.null`)
       .then(({ count }) => {
@@ -168,7 +168,7 @@ export function AdminFrontpage() {
     return () => {
       cancelled = true;
     };
-  }, [profile?.role, grantedDepartmentKey]);
+  }, [profile?.role, afdelingId]);
 
   useEffect(() => {
     if (!isSysadm(profile?.role)) return;
@@ -205,36 +205,6 @@ export function AdminFrontpage() {
       cancelled = true;
     };
   }, [profile?.role]);
-
-  /**
-   * This page's own counts/buttons (departmentsCount/vehiclesCount/
-   * usersCount above, KØRETØJER/BRUGERE/AFDELINGER navigation) are always
-   * scoped to this admin's WHOLE costumer (see the fetches above — none of
-   * them filter by afdelingId), never narrowed to just afdelingId's one
-   * department. Yet the header's own Afdeling select (PageHeader.tsx)
-   * otherwise defaults to showing this admin's single current department
-   * (e.g. "Region Nord") — visually implying a filter this page doesn't
-   * actually apply. Force the header's local "Alle" (afdelingScopedToAllGrants,
-   * see AuthContext) while this page is mounted so the two stay consistent.
-   *
-   * Deliberately does NOT restore the previous value on unmount (an earlier
-   * version did) — KØRETØJER/BRUGERE below now navigate with a bare
-   * navigate() and no scope switch of their own (VehiclesPage/DepartmentPage
-   * read this same flag straight from context), relying on it staying true
-   * across that navigation for their own "every vehicle/user in the
-   * costumer" promise to hold. A restore-on-unmount cleanup runs in the same
-   * commit that mounts the destination page, which read the browser through
-   * as true-then-immediately-false-again — VehiclesPage's list would
-   * genuinely show every vehicle for one render, then narrow to just this
-   * admin's own department a moment later, an unrequested scope change. Once
-   * turned on for a department-admin, leaving it on is a harmless resting
-   * state (same as it already is for a sysadm, who has no restore concept
-   * here at all).
-   */
-  useEffect(() => {
-    if (!isDepartmentAdmin(profile?.role)) return;
-    setAfdelingScopedToAllGrants(true);
-  }, [profile?.role, setAfdelingScopedToAllGrants]);
 
   /**
    * Afdelinger's handler (user request 2026-12-23): the button is a dropdown

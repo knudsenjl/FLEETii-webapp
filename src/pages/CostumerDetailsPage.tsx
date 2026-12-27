@@ -111,7 +111,6 @@ export function CostumerDetailsPage() {
     costumerId: activeCostumerId,
     costumerName: activeCostumerName,
     afdelingId: activeAfdelingId,
-    switchDepartment,
   } = useAuth();
   const location = useLocation();
   const { costumerId } = useParams<{ costumerId: string }>();
@@ -655,16 +654,10 @@ export function CostumerDetailsPage() {
             costumerId
               ? {
                   costumerId,
-                  // "Alle" here means "back to every costumer": clear the
-                  // global scope (only if it isn't "Alle" already) and
-                  // return to the sysadm front page — this page itself
+                  // "Alle" here means "back to every costumer": the sysadm
+                  // front page (which starts on "Alle") — this page itself
                   // only ever shows one costumer.
-                  onAlle: () => {
-                    void (async () => {
-                      if (activeCostumerId || activeAfdelingId) await switchDepartment(null);
-                      navigate("/admin");
-                    })();
-                  },
+                  onAlle: () => navigate("/admin"),
                 }
               : undefined
           }

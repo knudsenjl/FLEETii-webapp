@@ -4,19 +4,28 @@
 // user) and department scoping (Afdeling) used throughout the app. Every
 // page that needs to know "who is logged in" or "are they an admin" reads
 // this via useAuth() rather than talking to Supabase directly.
+//
+// Department scope (since 2026-12-27, "simple department selection"): the
+// department a page works in is that page's own choice, kept in its browser-
+// history entry (see lib/pageScope.ts), never saved in the database. It
+// defaults to the Hjemmeafdeling (a sysadm: Alle). afdelingId/costumerId/
+// afdeling/costumerName/afdelingScopedToAllGrants below are derived from it
+// on every render, so pages read them exactly as before.
 import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPasswordRecoveryCallback, supabase } from "../lib/supabase";
 import { fetchSettingText } from "../lib/settings";
 import { isSysadm } from "../lib/roles";
-import { callFunction } from "../lib/callFunction";
+import { readPageScope, withPageScope, type PageScope } from "../lib/pageScope";
 
 /** localStorage key for the idle-timeout tracker below — deliberately plain localStorage regardless of "remember me" (lib/supabase.ts's rememberAwareStorage), since it needs to survive a full browser/VS Code restart to catch "closed overnight" — a non-sensitive timestamp, not the session itself. Also written to (same key, same throttle, same event list, hand-copied since a static file can't import this constant) by each public/manualer/*.html's own inline script — without that, reading a manual (a real full-page navigation away from the React app, so nothing here runs while it's open) let this go stale and walked the user straight into an immediate forced idle-logout the moment they clicked "Tilbage til FLEETii" and this effect re-ran. */
 const LAST_ACTIVITY_KEY = "fleetii_last_activity";
@@ -35,10 +44,8 @@ export interface Profile {
   user_ident: string | null;
   full_name: string | null;
   phone: string | null;
-  /** The user's HOME department (Hjemmeafdeling) — references departments.department_id (uuid), NOT a name. Only changed via create-user/update-user/bulk import, never by the Data Filter (see active_department_id). For a sysadm (no home department) this is instead their Data Filter scope pointer, set via switch-department.mts. Compare against afdelingId (the ACTIVE department) for everything scoping-related, not this. */
+  /** The user's HOME department (Hjemmeafdeling) — references departments.department_id (uuid), NOT a name. Only changed via create-user/update-user/bulk import. A sysadm has no home department (ignore this for them). Compare against afdelingId (the department the current PAGE works in) for everything scoping-related, not this. */
   department_id: string | null;
-  /** Admins/users only: the department currently selected in the Data Filter, or null = the home department (see supabase/applied/user_profiles_add_active_department_id.sql). Reset to null on every explicit login. Use afdelingId rather than reading this directly. */
-  active_department_id: string | null;
   /** References costumers.costumer_id (uuid, see supabase/applied/user_profiles_add_costumer_id.sql). Use costumerName (context value, below) for the display name. */
   costumer_id: string | null;
   role: string;
@@ -52,17 +59,14 @@ type ProfileRow = {
   full_name: string | null;
   phone: string | null;
   department_id: string | null;
-  active_department_id: string | null;
   costumer_id: string | null;
   role: string;
   departments: { name: string; costumers: { name: string; deactivated_at: string | null } | null } | null;
-  /** The ACTIVE department's name (user_profiles_active_department_id_fkey) — null when active_department_id is null, i.e. the home department is active. */
-  active_department: { name: string } | null;
-  /** Direct costumer_id embed (user_profiles_costumer_id_fkey), independent of the departments embed above — needed to resolve costumerName when department_id is null but costumer_id is set (the "Kunde only" scope, see switchDepartment/switch-department.mts): the departments embed alone resolves to null in that case since it joins through department_id. */
+  /** Direct costumer_id embed (user_profiles_costumer_id_fkey), independent of the departments embed above — resolves the own costumer's name even if department_id is null. */
   costumers: { name: string } | null;
 };
 
-/** One department a user is allowed to switch into (see user_departments_table.sql) — the set PageHeader's "Data Filter" control offers, distinct from afdelingId (the one currently active). For a sysadm, this is EVERY department platform-wide rather than a personal grant list (see loadAvailableDepartments) — costumerName/costumerId are only ever populated on that branch, letting PageHeader.tsx disambiguate/group same-named departments across different costumers (name alone isn't a safe grouping key). */
+/** One department a page can work in — the options of the title-row Afdeling dropdown (PageHeaderView.tsx). For a sysadm, availableDepartments holds EVERY department platform-wide (see loadAvailableDepartments) and costumerName/costumerId are set, letting the header group/disambiguate same-named departments across costumers (name alone isn't a safe grouping key). */
 export interface DepartmentOption {
   department_id: string;
   name: string;
@@ -89,21 +93,25 @@ interface AuthContextValue {
   session: Session | null;
   /** Extra user data (name, phone, department_id, role) synced from auth.users. */
   profile: Profile | null;
-  /** The logged-in user's department NAME (Afdeling), resolved via the departments join — for display. Use afdelingId for permission/filtering comparisons instead (afdeling is a name, not comparable to other tables' department_id columns). */
+  /** NAME of the department the current page works in (afdelingId's name) — for display. Null for a sysadm on "Alle". Use afdelingId for comparisons. */
   afdeling: string | null;
-  /** The logged-in user's ACTIVE department_id (uuid): profile.active_department_id when a department is selected in the Data Filter, otherwise the home department (profile.department_id) — the same rule as the DB's current_department_id(), which every RLS policy uses. Compare this against other tables' department_id columns (bookings, settings), not afdeling. For the user's own Hjemmeafdeling use profile.department_id. */
+  /** The department_id (uuid) the CURRENT PAGE works in: the page's own title-row choice (lib/pageScope.ts), otherwise the user's Hjemmeafdeling (profile.department_id). A sysadm: their chosen department, or null for "Alle". Compare this against other tables' department_id columns (bookings, settings), not afdeling. For the user's own Hjemmeafdeling use profile.department_id. */
   afdelingId: string | null;
-  /** The NAME of the costumer associated with the logged-in user's department (departments.costumer_id -> costumers.name), resolved via a nested join alongside afdeling. Null if the department has no costumer_id set. Display-only, like afdeling. */
+  /** NAME of costumerId's costumer. Display-only, like afdeling. */
   costumerName: string | null;
-  /** The logged-in user's costumer_id (uuid). Alias for profile?.costumer_id — compare/scope queries against this (e.g. UserDetailsPage's department dropdown, DepartmentPage's department picker), not costumerName. */
+  /** The costumer the current page works in: profile.costumer_id for every role but sysadm (their Kunde is fixed); a sysadm's own page choice (null = "Alle"). */
   costumerId: string | null;
-  /** The departments this user is allowed to switch into (see user_departments_table.sql) — offered by the "Data Filter" control (PageHeader.tsx). Includes the currently active one. Empty until loaded/if the user has no grants. */
+  /** The departments this user may work in: the Hjemmeafdeling plus every user_departments grant (a sysadm: every department). The title-row Afdeling dropdown offers these. Empty until loaded. */
   availableDepartments: DepartmentOption[];
-  /** Switches the user's active department (afdelingId) to one of availableDepartments, via a direct update of user_profiles.active_department_id (never the home department_id; RLS restricts it to a department the user holds a grant for — see user_profiles_add_active_department_id.sql). Refreshes profile/afdeling/costumerName on success. Returns an error message on failure (e.g. the grant was revoked between load and click), null on success. A sysadm may also pass null, meaning "Alle" — clears department_id/costumer_id back to unscoped (their default state) via switch-department.mts; null is not a valid argument for any other role (a non-sysadm's own "Alle" is the client-only afdelingScopedToAllGrants below instead — this function is never called for it, since department_id itself never actually changes). A sysadm may additionally pass a second argument, costumerId, together with a null departmentId — "just this Kunde, every department under it" — which switch-department.mts persists as department_id=null/costumer_id=<given>, distinct from plain "Alle" (both null). Ignored (never sent to the function) unless departmentId is null and the caller is a sysadm. */
+  /** Sets the CURRENT PAGE's department (afdelingId) in place — stored in this page's history entry only (lib/pageScope.ts), nothing is saved. A sysadm may pass null ("Alle") or null + costumerId ("just this Kunde"); for every other role null means the home department. Always resolves to null (no error); kept async so existing callers read unchanged. */
   switchDepartment: (departmentId: string | null, costumerId?: string | null) => Promise<string | null>;
-  /** Non-sysadm ONLY: true when "Alle" is locally selected in the Afdeling <select> (see this state's own doc comment above, next to its useState). Admin list pages (DepartmentPage.tsx/VehiclesPage.tsx/FleetManagementPage.tsx/AllBookingsPage.tsx) check this ALONGSIDE afdelingId when computing their own "effective" department scope — true means "show every department I hold a grant for", ignoring afdelingId's own (always-real, for this role) value. Always false for a sysadm. */
+  /** The history state to pass to navigate() to open ANOTHER page already working in the given department/costumer (same arguments as switchDepartment). Used by useScopeSwitch(Group).ts. */
+  scopeNavigationState: (departmentId: string | null, costumerId?: string | null) => Record<string, unknown>;
+  /** A page's own router state plus the CURRENT page's department, for the next step of a flow (e.g. navigate("/available", { state: withCurrentScope({...}) })). */
+  withCurrentScope: (state?: unknown) => Record<string, unknown>;
+  /** Non-sysadm ONLY: true when the current page shows "Alle mine afdelinger" (every department in availableDepartments). Pages check this ALONGSIDE afdelingId. Always false for a sysadm, whose "Alle" is afdelingId === null. */
   afdelingScopedToAllGrants: boolean;
-  /** Sets afdelingScopedToAllGrants — PageHeader.tsx's own Afdeling <select> calls this (never switchDepartment) when a non-sysadm picks "Alle", and clears it back to false the moment they pick a real department again. */
+  /** Sets afdelingScopedToAllGrants for the current page (the title-row dropdown's "Alle mine afdelinger"); false goes back to afdelingId. */
   setAfdelingScopedToAllGrants: (value: boolean) => void;
   /** true once a valid auth session exists */
   isFullyAuthenticated: boolean;
@@ -156,8 +164,10 @@ export async function fetchCostumerDeactivatedAt(userId: string): Promise<string
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [afdeling, setAfdeling] = useState<string | null>(null);
-  const [costumerName, setCostumerName] = useState<string | null>(null);
+  /** Name of the user's Hjemmeafdeling (profile.department_id) — the fallback for afdeling below until availableDepartments has loaded. */
+  const [homeAfdeling, setHomeAfdeling] = useState<string | null>(null);
+  /** Name of the user's own costumer (profile.costumer_id) — costumerName for every role but sysadm. */
+  const [ownCostumerName, setOwnCostumerName] = useState<string | null>(null);
   const [availableDepartments, setAvailableDepartments] = useState<DepartmentOption[]>([]);
   const [isFullyAuthenticated, setIsFullyAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -168,8 +178,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(isPasswordRecoveryCallback);
   const [deactivationMessage, setDeactivationMessage] = useState<string | null>(null);
   const [idleTimeoutMessage, setIdleTimeoutMessage] = useState<string | null>(null);
-  /** Non-sysadm ONLY: true when the admin has locally chosen "Alle" in the Afdeling <select> (see PageHeader.tsx) — widening admin list pages (DepartmentPage.tsx/VehiclesPage.tsx/FleetManagementPage.tsx/AllBookingsPage.tsx) back to every department they hold a user_departments grant for, WITHOUT changing which department is actually ACTIVE (afdelingId) server-side — switchDepartment can never persist departmentId=null for a non-sysadm (see its own doc comment), so this is a client-only, non-persisted override rather than a real scope change. Cleared the moment a real department is picked instead (PageHeader.tsx's own onChange), or on sign-out (below) — never meaningful across sessions/reloads. Always false for a sysadm; their own "Alle" is the real, persisted afdelingId===null state instead. */
-  const [afdelingScopedToAllGrants, setAfdelingScopedToAllGrants] = useState(false);
 
   /** True for the AuthProvider's actual mount lifetime (only flips false on real unmount, near the app root — practically never). Distinct from the idle-timeout effect's own per-run `cancelled` local below: forceSignOutForIdle's setIsFullyAuthenticated(false) call causes THAT effect to tear itself down and re-run (isFullyAuthenticated is one of its deps), which would set its `cancelled` local to true before its own in-flight signOut() resolves — silently swallowing the setLoading(false) that's supposed to clear the blank-logo loading screen, leaving it stuck forever until a manual refresh. This ref sidesteps that self-cancellation by tracking real unmount instead of "this particular effect run got superseded." */
   const isMountedRef = useRef(true);
@@ -200,7 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // user_departments, so a bare "departments(...)" is now ambiguous
         // (PGRST201) and fails outright — this pins it to the direct FK.
         .select(
-          "user_id, email, user_ident, full_name, phone, department_id, active_department_id, costumer_id, role, departments!user_profiles_department_id_fkey(name, costumers(name, deactivated_at)), active_department:departments!user_profiles_active_department_id_fkey(name), costumers!user_profiles_costumer_id_fkey(name)",
+          "user_id, email, user_ident, full_name, phone, department_id, costumer_id, role, departments!user_profiles_department_id_fkey(name, costumers(name, deactivated_at)), costumers!user_profiles_costumer_id_fkey(name)",
         )
         .eq("user_id", userId)
         .maybeSingle<ProfileRow>();
@@ -218,17 +226,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!data) {
       return { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null };
     }
-    const { departments, active_department, costumers, ...profileFields } = data;
+    const { departments, costumers, ...profileFields } = data;
     return {
       profile: profileFields,
-      // The ACTIVE department's name when one is selected, otherwise the
-      // home department's (same rule as afdelingId below).
-      afdeling: active_department?.name ?? departments?.name ?? null,
-      // The departments embed resolves costumerName via department_id, which
-      // is null in the "Kunde only" scope (see costumers's own doc comment
-      // on ProfileRow) — fall back to the direct costumer_id embed so the
-      // header's "Afdeling: <Kunde>/..." display still shows the right Kunde
-      // name in that state instead of going blank.
+      // The Hjemmeafdeling's name (the page-scope fallback, see homeAfdeling).
+      afdeling: departments?.name ?? null,
+      // Via the home department, else the direct costumer_id embed.
       costumerName: departments?.costumers?.name ?? costumers?.name ?? null,
       // "sysadm" is exempt from the deactivation lockout, mirroring
       // is_sysadm() being left untouched by costumers_add_
@@ -238,7 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  /** Fetches the departments the given user is allowed to switch into. A sysadm has no personal user_departments grants (platform-wide role, intentionally cleared — see the "let sysadm operate unscoped" work) — for them alone, this returns EVERY department platform-wide instead, each carrying its own costumer's name (PageHeader.tsx shows "Kunde / Afdeling" for these, disambiguating same-named departments across costumers); switching into one of these goes through switch-department.mts rather than the direct update every other role uses (see switchDepartment below), since the column-scoped GRANT backing that direct update can never touch costumer_id. Returns [] (and logs) on any Supabase error, same degrade-gracefully approach as loadProfile. */
+  /** Fetches the departments the given user has been granted (user_departments; the home department is added in myDepartments below). A sysadm has no personal grants (platform-wide role) — for them this returns EVERY department platform-wide instead, each carrying its own costumer's id/name (the title-row Kunde/Afdeling dropdowns group by these). Returns [] (and logs) on any Supabase error, same degrade-gracefully approach as loadProfile. */
   const loadAvailableDepartments = async (userId: string, role: string | null): Promise<DepartmentOption[]> => {
     if (isSysadm(role)) {
       const { data, error } = await supabase
@@ -299,8 +302,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!mounted || requestId !== latestRequestId) return;
         setSession(null);
         setProfile(null);
-        setAfdeling(null);
-        setCostumerName(null);
+        setHomeAfdeling(null);
+        setOwnCostumerName(null);
         setAvailableDepartments([]);
         setIsFullyAuthenticated(false);
         setDeactivationMessage("Din virksomheds adgang er blokeret. Kontakt FLEETii for detaljer.");
@@ -327,8 +330,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted || requestId !== latestRequestId) return;
       setSession(newSession);
       setProfile(next.profile);
-      setAfdeling(next.afdeling);
-      setCostumerName(next.costumerName);
+      setHomeAfdeling(next.afdeling);
+      setOwnCostumerName(next.costumerName);
       setAvailableDepartments(departments);
       setIsFullyAuthenticated(Boolean(newSession));
     };
@@ -436,8 +439,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const forceSignOutForIdle = () => {
       setSession(null);
       setProfile(null);
-      setAfdeling(null);
-      setCostumerName(null);
+      setHomeAfdeling(null);
+      setOwnCostumerName(null);
       setAvailableDepartments([]);
       setIsFullyAuthenticated(false);
       setIdleTimeoutMessage("Du er blevet logget ud pga. længere tids inaktivitet. Log venligst ind igen.");
@@ -523,12 +526,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSession(null);
     setProfile(null);
-    setAfdeling(null);
-    setCostumerName(null);
+    setHomeAfdeling(null);
+    setOwnCostumerName(null);
     setAvailableDepartments([]);
     setIsFullyAuthenticated(false);
     setIsPasswordRecovery(false);
-    setAfdelingScopedToAllGrants(false);
   };
 
   /**
@@ -552,70 +554,95 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const departments = data.session ? await loadAvailableDepartments(data.session.user.id, next.profile?.role ?? null) : [];
     setSession(data.session);
     setProfile(next.profile);
-    setAfdeling(next.afdeling);
-    setCostumerName(next.costumerName);
+    setHomeAfdeling(next.afdeling);
+    setOwnCostumerName(next.costumerName);
     setAvailableDepartments(departments);
     setIsFullyAuthenticated(Boolean(data.session));
   };
 
-  /**
-   * Switches the user's active department. A sysadm goes through
-   * switch-department.mts (a service-role-backed Netlify Function) instead
-   * of the direct update below — that function also updates costumer_id to
-   * match the target department's own, which a sysadm genuinely
-   * needs (they may switch into a department under a completely different
-   * costumer) but the direct path below structurally cannot do (its GRANT
-   * only ever covers the department_id column — see
-   * user_profiles_update_own_department.sql) and which no user_departments
-   * grant exists for anyway (a sysadm's grants are intentionally
-   * empty — see the "let sysadm operate unscoped" work). A FLEETii
-   * admin may also pass departmentId as null — "Alle" (PageHeader.tsx's own
-   * pseudo-entry) — which the function treats as "clear back to unscoped"
-   * rather than a specific department; every other role updates only
-   * its own user_profiles.active_department_id directly — never the home
-   * department_id (RLS restricts it to a department present in the user's
-   * own user_departments grants — see
-   * user_profiles_add_active_department_id.sql — so an already-revoked or
-   * foreign department is rejected server-side, not just skipped
-   * client-side; null is never passed on this path since PageHeader never
-   * offers "Alle" to a non-sysadm).
-   * A sysadm may pass costumerId alongside a null departmentId, for "just
-   * this Kunde" (see the switchDepartment doc comment on AuthContextValue);
-   * it's only ever included in the request body on that branch, so it's a
-   * no-op to pass it in any other case.
-   * Re-loads profile/afdeling/costumerName on success either way, so
-   * PageHeader and every afdelingId comparison update immediately.
-   */
-  const switchDepartment = async (departmentId: string | null, costumerId?: string | null): Promise<string | null> => {
-    if (!session) return "Ikke logget ind.";
+  // ---- Page department scope (lib/pageScope.ts) ------------------------
+  const location = useLocation();
+  const navigate = useNavigate();
+  const sysadm = isSysadm(profile?.role);
+  const homeDepartmentId = sysadm ? null : (profile?.department_id ?? null);
 
-    if (isSysadm(profile?.role)) {
-      try {
-        const response = await callFunction("switch-department", { body: departmentId ? { departmentId } : { departmentId, costumerId } });
-        const result = response.data as { error?: string };
-        if (!response.ok) return result.error ?? "Kunne ikke skifte afdeling.";
-      } catch {
-        return "Kunne ikke kontakte serveren. Prøv igen senere.";
-      }
-    } else {
-      if (!departmentId) return "Ugyldig afdeling.";
-      // Only the ACTIVE department changes — the home department
-      // (department_id) is never touched by the Data Filter. Picking the
-      // home department again stores null ("home"), the same state a fresh
-      // login starts in.
-      const { error: updateError } = await supabase
-        .from("user_profiles")
-        .update({ active_department_id: departmentId === profile?.department_id ? null : departmentId })
-        .eq("user_id", session.user.id);
-      if (updateError) return updateError.message;
+  /** The departments this user may work in: the Hjemmeafdeling plus every grant (a sysadm: every department, as loaded). The home department is added here because a user_departments grant for it isn't guaranteed. */
+  const myDepartments = useMemo<DepartmentOption[]>(() => {
+    if (sysadm || !homeDepartmentId || availableDepartments.some((d) => d.department_id === homeDepartmentId)) {
+      return availableDepartments;
     }
+    return [...availableDepartments, { department_id: homeDepartmentId, name: homeAfdeling ?? "Hjemmeafdeling" }].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [sysadm, homeDepartmentId, homeAfdeling, availableDepartments]);
 
-    const next = await loadProfile(session.user.id);
-    setProfile(next.profile);
-    setAfdeling(next.afdeling);
-    setCostumerName(next.costumerName);
-    return null;
+  const pageScope = readPageScope(location.state);
+
+  /** The page's chosen department, if it's still one this user may use. A sysadm's choice is trusted as is (they may use every department, and their list may not have loaded yet on a refresh); for anyone else a stale choice (a revoked grant, or another user's history entry after a re-login) falls back to the home department once the list has loaded. */
+  const chosenDepartmentId = (() => {
+    const id = pageScope?.departmentId ?? null;
+    if (!id || sysadm) return id;
+    if (id === homeDepartmentId) return id;
+    if (availableDepartments.length > 0 && !myDepartments.some((d) => d.department_id === id)) return null;
+    return id;
+  })();
+
+  const afdelingId = sysadm ? chosenDepartmentId : (chosenDepartmentId ?? homeDepartmentId);
+  const afdelingScopedToAllGrants = !sysadm && Boolean(pageScope?.allGrants) && myDepartments.length > 1;
+  const chosenDepartment = afdelingId ? myDepartments.find((d) => d.department_id === afdelingId) : undefined;
+  const costumerId = sysadm ? (chosenDepartment?.costumerId ?? pageScope?.costumerId ?? null) : (profile?.costumer_id ?? null);
+  const afdeling = afdelingId ? (chosenDepartment?.name ?? (afdelingId === homeDepartmentId ? homeAfdeling : null)) : null;
+  const costumerName = sysadm
+    ? costumerId
+      ? (myDepartments.find((d) => d.costumerId === costumerId)?.costumerName ?? null)
+      : null
+    : ownCostumerName;
+
+  /** Everything the scope functions below need from THIS render. They read it through this ref so they can keep one identity for the provider's lifetime: pages call them from effects, and a new function every render would re-run (and, as replacePageScope navigates, loop) such an effect. */
+  const scopeInputsRef = useRef({ location, navigate, sysadm, myDepartments, afdelingId, costumerId });
+  scopeInputsRef.current = { location, navigate, sysadm, myDepartments, afdelingId, costumerId };
+
+  /** Builds the stored scope for (departmentId, costumerId): a department always carries its own costumer (sysadm), so the Kunde shown stays right even before the list has loaded on the next page. */
+  const buildScope = (departmentId: string | null, givenCostumerId?: string | null): PageScope => {
+    const { sysadm: isSys, myDepartments: departments } = scopeInputsRef.current;
+    return {
+      departmentId,
+      costumerId: isSys
+        ? departmentId
+          ? (departments.find((d) => d.department_id === departmentId)?.costumerId ?? null)
+          : (givenCostumerId ?? null)
+        : null,
+      allGrants: false,
+    };
   };
+
+  /** Replaces the current history entry's state with `scope`, keeping the page's own router-state fields (e.g. ReservationPage's formSnapshot) and the URL as they are. */
+  const replacePageScope = (scope: PageScope) => {
+    const { location: loc, navigate: nav } = scopeInputsRef.current;
+    nav({ pathname: loc.pathname, search: loc.search, hash: loc.hash }, { replace: true, state: withPageScope(loc.state, scope) });
+  };
+
+  const scopeFunctions = useMemo(
+    () => ({
+      switchDepartment: async (departmentId: string | null, givenCostumerId?: string | null): Promise<string | null> => {
+        replacePageScope(buildScope(departmentId, givenCostumerId));
+        return null;
+      },
+      scopeNavigationState: (departmentId: string | null, givenCostumerId?: string | null) =>
+        withPageScope(null, buildScope(departmentId, givenCostumerId)),
+      /** `state` (a page's own router state, optional) plus the CURRENT page's department, for the next step of a flow (Opret reservation → Ledige → Bekræft, Køretøjer → Opret køretøj …). "Alle mine afdelinger" isn't carried: the next page gets afdelingId (the home department). */
+      withCurrentScope: (state?: unknown) => {
+        const { sysadm: isSys, afdelingId: dept, costumerId: cost } = scopeInputsRef.current;
+        return withPageScope(state ?? null, { departmentId: dept, costumerId: isSys ? cost : null, allGrants: false });
+      },
+      setAfdelingScopedToAllGrants: (value: boolean) => {
+        replacePageScope({ departmentId: value ? null : scopeInputsRef.current.afdelingId, costumerId: null, allGrants: value });
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads everything through scopeInputsRef
+    [],
+  );
+  const { switchDepartment, scopeNavigationState, withCurrentScope, setAfdelingScopedToAllGrants } = scopeFunctions;
 
   return (
     <AuthContext.Provider
@@ -623,11 +650,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         profile,
         afdeling,
-        afdelingId: profile?.active_department_id ?? profile?.department_id ?? null,
+        afdelingId,
         costumerName,
-        costumerId: profile?.costumer_id ?? null,
-        availableDepartments,
+        costumerId,
+        availableDepartments: myDepartments,
         switchDepartment,
+        scopeNavigationState,
+        withCurrentScope,
         afdelingScopedToAllGrants,
         setAfdelingScopedToAllGrants,
         isFullyAuthenticated,

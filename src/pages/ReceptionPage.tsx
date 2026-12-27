@@ -40,7 +40,7 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * for the receptionist's own departments anyway (booking_guests' RLS).
  */
 export function ReceptionPage() {
-  const { afdelingId, availableDepartments, afdelingScopedToAllGrants } = useAuth();
+  const { afdelingId, availableDepartments, afdelingScopedToAllGrants, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const { useVehicleIdent } = useIdentSettings(afdelingId);
   const [bookings, setBookings] = useState<DropInBooking[]>([]);
@@ -100,12 +100,12 @@ export function ReceptionPage() {
 
   return (
     <PageShell minWidth0>
-      <PageHeader title="Drop-in reservationer - Aktive" />
+      <PageHeader title="Drop-in reservationer - Aktive" departmentPicker={{ allowAll: true }} />
 
       {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with "Opret ny" (was "NY DROP-IN RESERVATION", same wording as /bookings) pinned at the bottom; the list is the table in wide format, the card list on phones. */}
       <SheetPanel
         footer={
-          <Button pill variant="primary" type="button" onClick={() => navigate("/drop-in")} className="w-full">
+          <Button pill variant="primary" type="button" onClick={() => navigate("/drop-in", { state: withCurrentScope() })} className="w-full">
             Opret ny
           </Button>
         }

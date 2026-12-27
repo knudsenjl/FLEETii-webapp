@@ -70,7 +70,7 @@ export function useBookingLifecycle(
   },
 ) {
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, scopeNavigationState } = useAuth();
   // Where "Slet"/"Afslut" return to: "/bookings" is gated to role "user"
   // exactly, so an admin/sysadm sent there got ForbiddenNotice (2026-11-12) —
   // they go back to their own list, "/allbookings", and a receptionist to
@@ -166,7 +166,10 @@ export function useBookingLifecycle(
       departmentId: booking.departmentId,
       isGuest: booking.isGuest ?? false,
     };
-    navigate("/reservation", { state: { editing } });
+    // The edit works in the booking's own department (its Anvendelser,
+    // Tillad_* rules and vehicles), whatever department the viewer's own
+    // pages are on — see lib/pageScope.ts.
+    navigate("/reservation", { state: { ...scopeNavigationState(booking.departmentId ?? null), editing } });
   };
 
   /** Deletes this booking and returns to the viewer's bookings list (bookingsListPath). `.select()` returns the deleted rows: RLS silently filters a delete the viewer isn't allowed to make down to 0 rows with no error, so an empty result is reported as a failure instead of navigating away as if it worked. */

@@ -18,7 +18,7 @@
 // create-user.mts's welcome email. MAIL_RECEIVER is this function's own
 // recipient (FLEETii staff) — unrelated to who create-user.mts emails.
 import { getAdminClient } from "./_shared/adminClient.js";
-import { findActiveDepartmentId } from "./_shared/departmentLookup.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { asNormalizedNumberString, asTrimmedString } from "../../src/lib/requestValidation.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { escapeHtml, sendMail } from "./_shared/mailer.js";
@@ -29,7 +29,7 @@ import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SendVehicleRequestBody = {
   afdeling?: string | null;
-  /** sysadm-only (see NewVehiclePage.tsx's Kunde/Afdeling picker, isSysadm branch) — a regular admin has no need for this (their own profile's department_id is used instead, same as before this field existed) and it's IGNORED unless the caller's own role is genuinely "sysadm" (checked server-side below, never trusted from the body alone). When present, this — not afdeling's display name, nor the caller's own profile — is what actually determines the inserted row's costumer_id/department_id (departments.costumer_id is looked up from it). */
+  /** The department the vehicle is ordered for. sysadm: required (NewVehiclePage.tsx's Kunde/Afdeling picker) and resolved to its own costumer_id. Admin: the page's department (title-row dropdown), accepted only if it is one of the caller's own departments (home + grants); left out, the home department is used. Either way, this — not afdeling's display name — decides the inserted row's department_id (and the e-mail's department name). */
   departmentId?: string | null;
   /** Company-wide "Køretøj-ID" identifier — optional, see costumer_orders_add_vehicle_ident.sql. */
   vehicleIdent?: string | null;
@@ -124,9 +124,9 @@ function buildHtmlBody(fields: {
  * optional, not always known at request time (brand/model/model_year can be
  * filled in later on VehicleCreatePage.tsx, see
  * costumer_orders_brand_model_year_nullable.sql). Inserts a matching
- * costumer_orders row (costumer_id/department_id from the caller's own
- * profile, or from the resolved departmentId for a sysadm — see
- * below), then emails the request to MAIL_RECEIVER — via SMTP or Resend, see
+ * costumer_orders row (costumer_id from the caller's own profile, or from
+ * the resolved departmentId for a sysadm; department_id from departmentId —
+ * see below), then emails the request to MAIL_RECEIVER — via SMTP or Resend, see
  * sendMail.
  */
 const functionHandler = async (req: Request) => {
@@ -202,9 +202,9 @@ const functionHandler = async (req: Request) => {
 
   const { data: caller } = await admin
     .from("user_profiles")
-    .select("role, costumer_id, department_id, active_department_id")
+    .select("role, costumer_id, department_id")
     .eq("user_id", authResult.userId)
-    .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null; active_department_id: string | null }>();
+    .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null }>();
 
   // A sysadm isn't scoped to one costumer (platform-wide role — same
   // exception as create-user.mts's own isSysadm branch), so their own
@@ -235,16 +235,17 @@ const functionHandler = async (req: Request) => {
     afdeling = requestedDepartment.name;
   } else {
     costumerId = caller?.costumer_id ?? null;
-    // The department the admin currently has selected in the Data Filter
-    // (not necessarily their home department) — the same one the rest of
-    // the app treats as "their" department right now.
-    departmentId = caller
-      ? await findActiveDepartmentId(admin, {
-          userId: authResult.userId,
-          departmentId: caller.department_id,
-          activeDepartmentId: caller.active_department_id,
-        })
-      : null;
+    // The department the page was working in (NewVehiclePage's title-row
+    // choice, sent as departmentId), if it is one of the admin's own
+    // (home + grants — the same rule as RLS's can_access_department());
+    // otherwise, or when none was sent (an older client), their home
+    // department.
+    const requestedDepartmentId = asTrimmedString(body.departmentId);
+    const ownDepartmentIds = caller ? await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id }) : null;
+    if (requestedDepartmentId && !ownDepartmentIds?.has(requestedDepartmentId)) {
+      return json({ error: "Du kan kun bestille køretøjer til dine egne afdelinger." }, 403);
+    }
+    departmentId = requestedDepartmentId ?? caller?.department_id ?? null;
     // The e-mail shows this department's real name, not the afdeling text
     // the browser sent (which could disagree with departmentId — code review
     // 2026-09-26).

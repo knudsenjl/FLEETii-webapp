@@ -122,8 +122,6 @@ export function DepartmentDetailsPage() {
     costumerId: activeCostumerId,
     costumerName: activeCostumerName,
     afdelingId: activeAfdelingId,
-    afdelingScopedToAllGrants,
-    setAfdelingScopedToAllGrants,
   } = useAuth();
   const isSysadm = isSysadmRole(profile?.role);
   /** This page's own identity IS the global header's current Kunde — there's no separate router-state seed any more (see CostumerAdministrationPage.tsx's afdelingNavigate/kundeNavigate quick-jumps, and CostumerDetailsPage.tsx's own drill-down buttons, which both call switchDepartment before navigating here). */
@@ -305,30 +303,6 @@ export function DepartmentDetailsPage() {
     setSelectedDepartmentId(activeAfdelingId);
   }, [activeAfdelingId]);
 
-  /**
-   * This page's header hides the Afdeling <select>'s own "Alle" option
-   * entirely (hideAfdelingAlle below) — there's no "all departments at
-   * once" mode here, just one selectedDepartmentId at a time. For a
-   * regular admin, "Alle" is really just the local, non-persisted
-   * afdelingScopedToAllGrants override (see AuthContext/PageHeader) rather
-   * than a real department — force it back off while this page is mounted
-   * so the (now option-less) <select> never has to represent a "" value
-   * that no longer has a matching <option>, restoring whatever it was
-   * before on unmount, same non-persisting "force + restore" pattern
-   * AdminFrontpage.tsx uses for the opposite default. A sysadm's own "Alle"
-   * (afdelingId null) isn't touched here — unlike the local flag, that's
-   * real persisted state (switchDepartment), and silently changing it just
-   * because this page was visited would be a bigger, unrelated behavior
-   * change (see the deferred "Data Filter vs. navigation" question).
-   */
-  const previousAllGrantsRef = useRef(afdelingScopedToAllGrants);
-  useEffect(() => {
-    if (isSysadm) return;
-    const previous = previousAllGrantsRef.current;
-    setAfdelingScopedToAllGrants(false);
-    return () => setAfdelingScopedToAllGrants(previous);
-  }, [isSysadm, setAfdelingScopedToAllGrants]);
-
   // Keeps a real department selected whenever one exists — auto-selects the
   // first loaded department if nothing's selected yet (or the sessionStorage-
   // seeded selection above turns out stale, e.g. that department was since
@@ -481,7 +455,6 @@ export function DepartmentDetailsPage() {
       <PageShell>
         <PageHeader
           title={pageTitle("Afdelingsadministration", costumerName)}
-          hideAfdelingAlle
           koretoejNavigate={{ label: "Køretøjer", options: vehicleOptions, onSelect: (id) => navigate(`/vehicle-details/${id}`) }}
           brugerNavigate={{ label: "Brugere", options: userOptions, onSelect: (id) => navigate(`/user-details/${id}`) }}
           onSwitcherOpenChange={(open) => {

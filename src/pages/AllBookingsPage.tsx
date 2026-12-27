@@ -70,7 +70,7 @@ type Booking = {
 export function AllBookingsPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore this page's wide-screen padding/button row from before the mobile-first change. */
   const wide = useWideLayoutActive();
-  const { afdelingId, costumerId, availableDepartments, afdelingScopedToAllGrants, profile } = useAuth();
+  const { afdelingId, costumerId, availableDepartments, afdelingScopedToAllGrants, profile, withCurrentScope } = useAuth();
   /** A sysadm has no department of their own (platform-wide role) — for them alone, the Kunde/Afdeling filters below (not just the existing Bruger/Køretøj ones) actually narrow the list down, since departmentBookings otherwise shows every booking platform-wide. */
   const isSysadm = isSysadmRole(profile?.role);
   const navigate = useNavigate();
@@ -219,6 +219,7 @@ export function AllBookingsPage() {
     <PageShell minWidth0>
       <PageHeader
             title="Reservationer - Aktive"
+            departmentPicker={{ allowAll: true }}
             titleAside={
               // "?" help, moved up from the list's own heading row (user request 2026-12-23). tap-target-44: the 20 px button gets a 44 px tap area (UI rules).
               <div className="relative shrink-0">
@@ -379,7 +380,7 @@ export function AllBookingsPage() {
                 <Button
                   variant="secondary"
                   type="button"
-                  onClick={() => navigate("/reservation")}
+                  onClick={() => navigate("/reservation", { state: withCurrentScope() })}
                   className="w-full"
                 >
                   Opret reservation

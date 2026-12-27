@@ -28,7 +28,7 @@
 // one able to manage that department's users at all, since only an admin
 // can create another admin.
 import { getAdminClient } from "./_shared/adminClient.js";
-import { findActiveDepartmentId } from "./_shared/departmentLookup.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -67,9 +67,9 @@ const functionHandler = async (req: Request) => {
   const [{ data: caller }, { data: target }] = await Promise.all([
     admin
       .from("user_profiles")
-      .select("department_id, active_department_id, role")
+      .select("department_id, role")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ department_id: string | null; active_department_id: string | null; role: string }>(),
+      .maybeSingle<{ department_id: string | null; role: string }>(),
     admin
       .from("user_profiles")
       .select("department_id, role, deleted_at")
@@ -96,17 +96,14 @@ const functionHandler = async (req: Request) => {
   // A sysadm isn't scoped to one department — same platform-wide
   // exception as department_settings/user_departments' own RLS policies
   // (see supabase/applied/department_settings_allow_fleetii_admin.sql).
-  // The caller's ACTIVE department (Data Filter) against the target's HOME
-  // department — same rule as the user_profiles/user_settings RLS policies
-  // (current_department_id(), see user_profiles_add_active_department_id.sql).
-  const callerActiveDepartmentId = caller
-    ? await findActiveDepartmentId(admin, {
-        userId: authResult.userId,
-        departmentId: caller.department_id,
-        activeDepartmentId: caller.active_department_id,
-      })
-    : null;
-  if (!caller || (!callerIsSysadm && callerActiveDepartmentId !== target.department_id)) {
+  // The target's HOME department must be one of the caller's own
+  // departments (home + user_departments grants) — the same rule as the
+  // user_profiles/user_settings RLS policies (can_access_department(), see
+  // supabase/department_access_simple.sql). There is no "current" department
+  // any more: a page picks which of them it shows (lib/pageScope.ts).
+  const callerDepartmentIds =
+    caller && !callerIsSysadm ? await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id }) : null;
+  if (!caller || (!callerIsSysadm && !(target.department_id && callerDepartmentIds?.has(target.department_id)))) {
     return json({ error: "Du kan kun slette brugere i din egen afdeling." }, 403);
   }
   if (target.deleted_at) {

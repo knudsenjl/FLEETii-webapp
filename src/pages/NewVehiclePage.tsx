@@ -203,12 +203,12 @@ export function NewVehiclePage() {
           afdeling: isSysadm
             ? (departmentOptions.find((d) => d.department_id === selectedDepartmentId)?.name ?? null)
             : afdeling,
-          // Only meaningful (and only trusted server-side) for a FLEETii
-          // admin — see send-vehicle-request.mts's own resolution of this,
-          // which re-derives costumer_id/department_id from THIS id rather
-          // than trusting afdeling's display name for anything but the
-          // email text.
-          departmentId: isSysadm ? selectedDepartmentId : null,
+          // The sysadm's form pick, or the page's department (title-row
+          // dropdown) for an admin. send-vehicle-request.mts re-derives
+          // costumer_id/department name from THIS id (and checks an admin
+          // may use it) rather than trusting afdeling's display name for
+          // anything but the email text.
+          departmentId: isSysadm ? selectedDepartmentId : afdelingId,
           vehicleIdent: vehicleIdent.trim() || null,
           parking: parking.trim() || null,
           comment: comment.trim() || null,
@@ -248,6 +248,8 @@ export function NewVehiclePage() {
         {/* "* skal udfyldes" and the car icon in the title bar, like /edit-vehicle (user request 2026-12-23). */}
         <PageHeader
           title="Opret køretøj"
+          // A sysadm picks Kunde/Afdeling in the form instead.
+          departmentPicker={isSysadm ? undefined : {}}
           titleAside={
             <span className="flex shrink-0 items-center gap-2 text-brand-500">
               <span className="text-xs whitespace-nowrap italic">* skal udfyldes</span>

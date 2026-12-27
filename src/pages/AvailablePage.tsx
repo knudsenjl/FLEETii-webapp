@@ -58,7 +58,7 @@ function formatDanishTime(iso: string): string {
 export function AvailablePage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): the table instead of the phone card list. */
   const wide = useWideLayoutActive();
-  const { afdelingId, profile } = useAuth();
+  const { afdelingId, profile, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const state = location.state as
@@ -195,7 +195,7 @@ export function AvailablePage() {
                 // ConfirmPage doesn't lose the selection.
                 navigate(location.pathname, { replace: true, state: { ...state, selectedVehicleId } });
                 navigate("/confirm", {
-                  state: {
+                  state: withCurrentScope({
                     vehicle: selectedVehicle,
                     user: bruger,
                     userLabel: brugerLabel,
@@ -207,7 +207,7 @@ export function AvailablePage() {
                     departmentLabel: state?.departmentLabel,
                     dropInGuest: state?.dropInGuest,
                     editingIsGuest: state?.editingIsGuest,
-                  },
+                  }),
                 });
               }}
               className="w-full"

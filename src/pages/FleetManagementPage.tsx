@@ -255,6 +255,7 @@ export function FleetManagementPage() {
     <PageShell>
       <PageHeader
         title={pageTitle("Kort over køretøjer", targetCostumerName)}
+        departmentPicker={{ allowAll: true }}
         koretoejFilter={{
           label: "Køretøj",
           value: filterPlate,

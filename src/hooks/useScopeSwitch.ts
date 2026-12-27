@@ -1,32 +1,21 @@
-import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 
 /**
- * Wraps switchDepartment + navigate for a single drill-down button whose
- * destination page reads Kunde/Afdeling scope purely from the global header
- * (useAuth()) rather than router state. Call once per BUTTON, not once per
- * page, so a spinner/error on one button never leaks onto a sibling button
- * using the same pattern. Mirrors PageHeader.tsx's own handleSwitch/switchError.
+ * Opens another page already working in a given department/costumer, for a
+ * drill-down button (e.g. Kundeadministration → Afdelingsdetaljer). The scope
+ * travels in the new page's own history entry (scopeNavigationState, see
+ * lib/pageScope.ts); nothing is saved, so this can't fail or take time.
+ * isSwitching/error are kept (always false/null) so existing callers that
+ * show a spinner or an error read unchanged.
  */
 export function useScopeSwitch() {
-  const { switchDepartment } = useAuth();
+  const { scopeNavigationState } = useAuth();
   const navigate = useNavigate();
-  const [isSwitching, setIsSwitching] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const switchAndNavigate = async (departmentId: string | null, costumerId: string | null | undefined, to: string) => {
-    setIsSwitching(true);
-    setError(null);
-    const switchErr = await switchDepartment(departmentId, costumerId);
-    if (switchErr) {
-      setError(switchErr);
-      setIsSwitching(false);
-      return;
-    }
-    setIsSwitching(false);
-    navigate(to);
+    navigate(to, { state: scopeNavigationState(departmentId, costumerId) });
   };
 
-  return { isSwitching, error, switchAndNavigate };
+  return { isSwitching: false, error: null as string | null, switchAndNavigate };
 }

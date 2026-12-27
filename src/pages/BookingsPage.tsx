@@ -8,7 +8,6 @@ import { Button } from "../components/Button";
 import { ListCard, ListCardMessage, ListCardMeta, ListCardRow } from "../components/ListCard";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
-import { useScopeDisplayName } from "../hooks/useScopeDisplayName";
 import { supabase } from "../lib/supabase";
 import { PageShell } from "../components/PageShell";
 import { InfoCard } from "../components/InfoCard";
@@ -22,7 +21,6 @@ import {
   type BookingRow,
 } from "../lib/bookings";
 import { nowUtcIso, toUtcMs } from "../lib/time";
-import { pageTitle } from "../lib/pageTitle";
 
 /** A booking as rendered on this page (see MappedBooking in lib/bookings.ts, which this mirrors). startIso/endIso are kept (unlike the original table-only version of this type) to drive the "Aktiv nu" badge below (UTC instants, compared numerically — see lib/time.ts). */
 type Booking = {
@@ -55,7 +53,7 @@ type Booking = {
  * here, so this page no longer needs its own admin branch.
  */
 export function BookingsPage() {
-  const { session, profile, afdelingId, afdelingScopedToAllGrants, availableDepartments } = useAuth();
+  const { session, profile, afdelingId, availableDepartments } = useAuth();
   const navigate = useNavigate();
   const vehicles = use2hireVehicle();
   const user = session?.user.id ?? "";
@@ -63,10 +61,8 @@ export function BookingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  /** Header text below — "Reservationer i {name}" — see useScopeDisplayName's own doc comment. */
-  const scopeName = useScopeDisplayName();
-  /** activeBookings already spans every department the viewer has EVER had a booking under (the query itself has no department filter) — narrowed here to just the viewer's CURRENT department, or, while the header's own Afdeling "Alle" override is active, every department the viewer actually holds a grant for (availableDepartments) rather than every department they've merely ever had a stale booking under. Already sorted (the query orders by start ascending), so this filter alone keeps that order. */
-  const relevantDepartmentIds = afdelingScopedToAllGrants ? new Set(availableDepartments.map((d) => d.department_id)) : new Set([afdelingId]);
+  /** activeBookings already spans every department the viewer has EVER had a booking under (the query itself has no department filter) — narrowed here to every department the viewer may work in now (availableDepartments: home + grants; simple department selection 2026-12-27 — the user's own list shows ALL their own bookings, no department choice), not ones they've merely had a stale booking under. Falls back to the home department until the list has loaded. Already sorted (the query orders by start ascending), so this filter alone keeps that order. */
+  const relevantDepartmentIds = new Set(availableDepartments.length > 0 ? availableDepartments.map((d) => d.department_id) : [afdelingId]);
   const departmentBookings = activeBookings.filter((b) => b.departmentId !== null && relevantDepartmentIds.has(b.departmentId));
 
   /** Whether afdelingId's department shows Køretøj-ID (vs. plain Reg.nr/number_plate) in the new first column below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/FleetManagementPage.tsx. */
@@ -129,7 +125,7 @@ export function BookingsPage() {
   return (
     <PageShell allowWide={false}>
       {/* The department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
-      <PageHeader compact title={pageTitle("Alle dine reservationer", scopeName)} />
+      <PageHeader compact title="Alle dine reservationer" />
 
       {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with "Opret ny" (was "Opret reservation", user request 2026-12-23) pinned at the bottom (when the department allows it), and the reservations in the same card list as /allbookings — no card title (the page title says it); line 1 Køretøj (+ "Aktiv nu"), line 2 Model, the period at the right. */}
       <SheetPanel
@@ -144,8 +140,7 @@ export function BookingsPage() {
         {!loading && !error && departmentBookings.length === 0 ? (
           // The empty state is a short explanation, not a list: centered in the panel. Same texts as BookingPage.tsx's own empty state.
           <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
-            <InfoCard>Du har ingen aktuelle eller kommende reservationer i denne afdeling.</InfoCard>
-            <InfoCard>Hvis du har reservationer i en anden afdeling, så vælg denne afdeling i filteret øverst på denne side.</InfoCard>
+            <InfoCard>Du har ingen aktuelle eller kommende reservationer.</InfoCard>
             <InfoCard>
               {canShowNewBookingButton
                 ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"

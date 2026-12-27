@@ -11,7 +11,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 // Type-only: erased at build time, so this does not load AuthContext/Supabase.
 import type { DepartmentOption, Profile } from "../contexts/AuthContext";
 import { formatRoleLabel, homePathForRole, isDepartmentAdmin, isSysadm } from "../lib/roles";
-import { useTimedFlag } from "../hooks/useTimedFlag";
 import { FleetiiLogoView } from "./FleetiiLogoView";
 import { InlinePopup } from "./InlinePopup";
 import { ClickOutsideOverlay } from "./ClickOutsideOverlay";
@@ -20,8 +19,8 @@ import { ClickOutsideOverlay } from "./ClickOutsideOverlay";
 type SettingsMenuItem = { label: string; path: string };
 
 /**
- * One page-owned, non-persisted filter field surfaced inside the "Data
- * Filter" popup alongside Kunde/Afdeling — Bruger (AllBookingsPage.tsx/
+ * One page-owned, non-persisted filter field surfaced inside the title
+ * bar's filter popup alongside Kunde/Afdeling — Bruger (AllBookingsPage.tsx/
  * DepartmentPage.tsx) and Køretøj (VehiclesPage.tsx/FleetManagementPage.tsx/
  * AllBookingsPage.tsx). The page itself still owns the state/option list/
  * scoping logic entirely; this is purely "render my own filter's <select>
@@ -39,8 +38,8 @@ export interface PageHeaderFilterField {
 }
 
 /**
- * One page-owned "quick jump" field surfaced inside the "Data Filter"
- * popup — Køretøjer/Brugere on AdminFrontpage.tsx, which (unlike
+ * One page-owned "quick jump" field surfaced inside the title bar's
+ * filter popup — Køretøjer/Brugere on AdminFrontpage.tsx, which (unlike
  * VehiclesPage.tsx/DepartmentPage.tsx) shows no vehicle/user LIST of its
  * own to narrow with PageHeaderFilterField; picking one instead navigates
  * straight to that specific vehicle's/user's own detail page. Genuinely
@@ -85,7 +84,7 @@ export interface PageHeaderAfdelingNavigateField {
   onSelect: (department: DepartmentOption) => void;
   /** True while onSelect's own async work (e.g. a useScopeSwitch call) is in flight — disables the <select> so a second pick can't fire an overlapping request. */
   disabled?: boolean;
-  /** An error message from onSelect's own async work, shown via the same InlinePopup pattern as switchError just below. */
+  /** An error message from onSelect's own async work, shown via an InlinePopup under the field. */
   error?: string | null;
 }
 
@@ -128,17 +127,17 @@ export interface PageHeaderAuth {
   isFullyAuthenticated: boolean;
   /** The signed-in user; only role/user_id/full_name/email are read. */
   profile: Pick<Profile, "role" | "user_id" | "full_name" | "email"> | null;
-  /** Active department's name (null = "Alle" for a sysadm). */
+  /** The page's department name (null = "Alle" for a sysadm). */
   afdeling: string | null;
   afdelingId: string | null;
-  /** Active Kunde's name/id (null = "Alle" for a sysadm). */
+  /** The page's Kunde name/id (null = "Alle" for a sysadm). */
   costumerName: string | null;
   costumerId: string | null;
-  /** Departments offered in the Data Filter's Afdeling <select> (and, for a sysadm, the Kunder derived from them). */
+  /** Departments offered by the title bar's Afdeling choice (and, for a sysadm, the Kunder derived from them). */
   availableDepartments: DepartmentOption[];
-  /** Persists a Kunde/Afdeling scope switch; resolves to an error message, or null on success. */
+  /** Sets the page's Kunde/Afdeling (see AuthContext's switchDepartment). */
   switchDepartment: (departmentId: string | null, costumerId?: string | null) => Promise<string | null>;
-  /** Non-sysadm's local "Alle afdelinger" override (see AuthContext.tsx). */
+  /** Non-sysadm's "Alle mine afdelinger" for the current page (see AuthContext.tsx). */
   afdelingScopedToAllGrants: boolean;
   setAfdelingScopedToAllGrants: (value: boolean) => void;
   signOut: () => Promise<void>;
@@ -155,6 +154,8 @@ export interface PageHeaderProps {
   narrow?: boolean;
   /** The wide-format switch: a round icon button in the top row, after Genindlæs, shown on 768 px+ screens only (CSS md:). `wide` says which way it switches (WidenIcon, arrows out to the corners, to go wide; NarrowIcon, arrows in from the corners, to go back to the phone layout). PageHeader sets it unless the PageShell has allowWide={false} (see useWideLayout.ts). */
   layoutToggle?: { wide: boolean; onToggle: () => void };
+  /** Pages that work in one department at a time (lists, Opret reservation, Afdelingsindstillinger …) pass this to get the department choice in the title bar: an Afdeling dropdown for a user/admin with more than one department, and Kunde + Afdeling inside the title-bar filter popup for a sysadm. The choice is the page's own (AuthContext's switchDepartment, kept in the page's history entry — see lib/pageScope.ts). `allowAll` adds "Alle mine afdelinger" (sysadm: "Alle"); list pages use it. */
+  departmentPicker?: { allowAll?: boolean };
   rolleFilter?: PageHeaderFilterField;
   brugerFilter?: PageHeaderFilterField;
   navnFilter?: PageHeaderFilterField;
@@ -166,7 +167,7 @@ export interface PageHeaderProps {
   kundePage?: { costumerId: string; onAlle: () => void };
   kundeNavigate?: PageHeaderKundeNavigateField;
   afdelingNavigate?: PageHeaderAfdelingNavigateField;
-  /** Fires whenever the "Data Filter" popup opens/closes — optional, purely so a page whose koretoejNavigate/brugerNavigate options come from an otherwise-unconditional fetch (see useCostumerQuickJumpOptions) can defer that fetch until the popup is actually opened at least once, instead of firing it on every mount regardless of whether the admin ever opens Data Filter at all. */
+  /** Fires whenever the title-bar filter popup opens/closes — optional, purely so a page whose koretoejNavigate/brugerNavigate options come from an otherwise-unconditional fetch (see useCostumerQuickJumpOptions) can defer that fetch until the popup is actually opened at least once, instead of firing it on every mount regardless of whether the admin ever opens Data Filter at all. */
   onSwitcherOpenChange?: (open: boolean) => void;
 }
 
@@ -181,7 +182,20 @@ export interface PageHeaderViewProps extends PageHeaderProps {
 /** Option value for the "Alle" entry in the jump-to-Kunde menu (kundeNavigate) — a sentinel, since "" is that menu's own "Vælg…" placeholder and every other value is a real costumer id. */
 const KUNDE_NAVIGATE_ALL = "__alle__";
 
-/** Standard page header (props-only view; the app uses PageHeader.tsx, which wires auth/navigation in): logo, sign-out button (only when logged in), a back button (only when logged in — plain browser-history navigate(-1), sits between sign-out and reload), a reload button (always shown, logged in or not — a real window.location.reload(), since the app's fixed-position body means iOS's native pull-to-refresh doesn't work here), a "Data Filter" button (only when logged in — funnel icon, same as every page's own former "Filtrer" button; opens a popup with a Kunde+Afdeling <select> pair, or a 3s "no departments" InlinePopup in the edge case a non-sysadm has none at all; see AuthContext's switchDepartment), a settings button (only when logged in — role "user" navigates straight to their personal settings, the only one they have; "admin"/"sysadm" instead open a dropdown offering BOTH their personal settings and their department/FLEETii-wide one, since they have two — see settingsMenuItemsForRole), an "About" link, and the current user's role/department. For a sysadm, the popup's Afdeling <select> lists every department under the currently-picked Kunde (or every department platform-wide once the Kunde <select> is "Alle" — see AuthContext's loadAvailableDepartments), and picking "Alle" in the Afdeling <select> alone (Kunde left as-is) persists that Kunde's own "every department" scope rather than fully unscoping — see handleSwitch's own doc comment. A regular admin never sees the Kunde <select> at all — only Afdeling, listing their own grant list, always scoped to their own single costumer. Deliberately styled as labeled <select> fields (same classes as every page's own "Filtrer" funnel popup, e.g. VehiclesPage.tsx) rather than a custom menu — this is the single, persisted source of truth for the app-wide Kunde/Afdeling scope those per-page popups themselves read (see the filter-redesign work), so sharing their visual language keeps the two families of popup legible as the same kind of control. Used on every page — public pages (like AboutPage) get the logged-out variant automatically since isFullyAuthenticated is false there.
+/** Option value for "Alle mine afdelinger" in the title bar's Afdeling dropdown (every other value is a real department id). */
+const AFDELING_ALL_GRANTS = "__alle__";
+
+/** Standard page header (props-only view; the app uses PageHeader.tsx, which wires auth/navigation in): logo, then the top icon row — Log ud and Tilbage (logged in only), Genindlæs (always; the fixed-position body means iOS has no pull-to-refresh), the wide-format switch, Indstillinger (logged in only — role "user" goes straight to their personal settings; admin/sysadm get a small menu with both their personal and their department/FLEETii-wide settings, see settingsMenuItemsForRole) and "Om FLEETii" — then the role/user and "Afdeling:" line, and the page's title bar.
+ *
+ * Department choice (simple department selection, 2026-12-27 — replaced the
+ * persisted "Data Filter" funnel in the top row): it lives in the TITLE BAR
+ * and only on pages that ask for it (`departmentPicker`). A user/admin with
+ * more than one department gets a plain Afdeling dropdown there; a sysadm
+ * gets Kunde + Afdeling inside the title bar's filter popup. The choice is
+ * the page's own (kept in its history entry, see lib/pageScope.ts) and the
+ * "Afdeling:" line shows it. The same popup also holds a page's own extra
+ * filters/quick jumps (below); the funnel button appears only when the popup
+ * has something in it.
  *
  * `compact` (BookingPage.tsx/BookingsPage.tsx's mobile-first layout only —
  * every other page stays the full header): shrinks the logo and drops the
@@ -193,7 +207,7 @@ const KUNDE_NAVIGATE_ALL = "__alle__";
  *
  * `rolleFilter`/`brugerFilter`/`navnFilter`/`koretoejFilter` (optional,
  * page-supplied — see PageHeaderFilterField): when given, render as extra
- * labeled <select> fields in the "Data Filter" popup below Kunde/
+ * labeled <select> fields in the title bar's filter popup below Kunde/
  * Afdeling, in that fixed order (Rolle > Bruger/Navn hierarchy first, then
  * Køretøj, a separate axis) — letting that one popup double as the page's
  * whole "narrow what I'm looking at" control instead of a separate funnel
@@ -249,6 +263,7 @@ export function PageHeaderView({
   titleAside,
   narrow = false,
   layoutToggle,
+  departmentPicker,
   rolleFilter,
   brugerFilter,
   navnFilter,
@@ -279,25 +294,22 @@ export function PageHeaderView({
   } = auth;
   /** Same name as the useNavigate() result this body used before the split, so every call below reads unchanged. */
   const navigate = onNavigate;
-  const { activeKey: notImplementedKey, trigger: triggerNotImplemented } = useTimedFlag();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   useEffect(() => {
     onSwitcherOpenChange?.(switcherOpen);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switcherOpen]);
-  const [switchError, setSwitchError] = useState<string | null>(null);
-  /** True for the duration of any in-flight handleSwitch call — disables BOTH the Kunde and Afdeling <select>s (see their disabled props below) so a second pick can't fire while the first is still resolving. Without this, picking Kunde then immediately picking Afdeling "Alle" before the first switchDepartment call resolves would read a stale, pre-switch costumerId out of this render's closure (line ~496) and silently clobber the just-made Kunde pick once both requests land. */
-  const [isSwitchingScope, setIsSwitchingScope] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const settingsMenuItems = settingsMenuItemsForRole(profile?.role, profile?.user_id);
 
-  /** Whether the Kunde <select> and the Afdeling <select>'s own "Alle" option should be offered — only for a sysadm (afdelingId === null IS "Alle" — see AuthContext's switchDepartment/loadAvailableDepartments). Regular admins never see either: their afdelingId is always a real department within their own fixed costumer, and "Alle" isn't a valid state for them at all. */
+  /** Sysadm: Kunde/Afdeling are chosen inside the filter popup (with "Alle" = afdelingId null). Every other role has a fixed Kunde and gets a plain Afdeling dropdown in the title bar instead. */
   const canSwitchToAll = isSysadm(profile?.role);
+  const allowAll = Boolean(departmentPicker?.allowAll);
 
   /** Whether any page-local filter field (Rolle/Bruger/Navn/Køretøj) is currently narrowing the list — the same set "Nulstil filter" below resets. Drives the funnel button's own active-highlight (see its className below), same red/highlighted signal every per-page funnel-filter button gave before this control absorbed them. Deliberately does NOT include Kunde/Afdeling: those are now persisted, session-wide scope (switchDepartment) rather than an ephemeral filter, so a non-sysadm's everyday, always-on department scope would otherwise make this permanently "active" for them. */
   const hasActiveFilter = Boolean(rolleFilter?.value || brugerFilter?.value || navnFilter?.value || koretoejFilter?.value);
 
-  /** Sysadm-only: every distinct Kunde availableDepartments spans, for the Kunde <select> below — deduped by costumerId (the grouping key, not costumerName, which can collide across costumers), sorted by name. Memoized: this component re-renders often (e.g. every isSwitchingScope/notImplementedKey change, or callers passing fresh inline filter-field props), and for a sysadm availableDepartments can span every department platform-wide — no need to redo the dedupe-and-sort on renders where it hasn't actually changed. */
+  /** Sysadm-only: every distinct Kunde availableDepartments spans, for the Kunde <select> below — deduped by costumerId (the grouping key, not costumerName, which can collide across costumers), sorted by name. Memoized: this component re-renders often (e.g. every popup open/close, or callers passing fresh inline filter-field props), and for a sysadm availableDepartments can span every department platform-wide — no need to redo the dedupe-and-sort on renders where it hasn't actually changed. */
   const kundeOptions = useMemo(
     () =>
       canSwitchToAll
@@ -317,31 +329,22 @@ export function PageHeaderView({
     [canSwitchToAll, availableDepartments, costumerId],
   );
 
-  /**
-   * departmentId null means "Alle" (no costumerId) or "just this Kunde"
-   * (costumerId given) — see canSwitchToAll/AuthContext's switchDepartment.
-   * costumerId is only ever meaningful (and only ever passed) alongside a
-   * null departmentId.
-   *
-   * Deliberately does NOT close the popup (unlike a plain menu click would)
-   * — same "stays open until the outside-click overlay closes it" behavior
-   * as every page's own funnel-filter popup, and functionally required
-   * here: picking a Kunde must leave the Afdeling <select> reachable for a
-   * second pick, not close the popup out from under it. DOES disable both
-   * selects for the duration (isSwitchingScope) — see that state's own doc
-   * comment for why: a second pick fired before this one resolves would
-   * read a stale costumerId/afdelingId out of a closure captured before the
-   * first switch's result had propagated.
-   */
-  const handleSwitch = async (departmentId: string | null, costumerId?: string | null) => {
-    setIsSwitchingScope(true);
-    const error = await switchDepartment(departmentId, costumerId);
-    setIsSwitchingScope(false);
-    if (error) {
-      setSwitchError(error);
-      triggerNotImplemented("switch-department-error");
-    }
+  /** Sets the page's Kunde/Afdeling (instant, nothing is saved — see AuthContext's switchDepartment). departmentId null = "Alle" (sysadm; with costumerId = "just this Kunde"). The popup stays open so a Kunde pick can be followed by an Afdeling pick. */
+  const handleSwitch = (departmentId: string | null, costumerId?: string | null) => {
+    void switchDepartment(departmentId, costumerId);
   };
+
+  /** Non-sysadm: the title bar's own Afdeling dropdown (only worth showing with more than one department). */
+  const showAfdelingSelect = Boolean(departmentPicker) && !canSwitchToAll && afdelingOptions.length > 1;
+  /** Sysadm: Kunde (and Afdeling, unless hideAfdeling) inside the filter popup. */
+  const showKundeField = canSwitchToAll && (Boolean(departmentPicker) || Boolean(kundeNavigate) || Boolean(kundePage));
+  const showAfdelingField = Boolean(afdelingNavigate) || (canSwitchToAll && Boolean(departmentPicker) && !hideAfdeling);
+  /** The title bar's filter (funnel) button: only when its popup has something in it. */
+  const showFilterButton =
+    isFullyAuthenticated &&
+    (showKundeField ||
+      showAfdelingField ||
+      Boolean(rolleFilter || brugerFilter || navnFilter || koretoejFilter || koretoejNavigate || brugerNavigate));
 
   return (
     <div className="mb-2 flex flex-col gap-2">
@@ -350,7 +353,7 @@ export function PageHeaderView({
           className={compact ? "h-6 w-auto shrink-0" : "h-8 w-auto shrink-0"}
           onClick={() => navigate(homePathForRole(profile?.role))}
         />
-        {/* The top icon row (Log ud, Tilbage, Genindlæs, wide format, Data Filter, Indstillinger, Om FLEETii). UI rules: each round 36 px button gets an invisible 44 px tap area (tap-target-44 in index.css; gap-3 keeps neighbours' areas from overlapping), and no hover tooltips (no title attribute; aria-label names the button). */}
+        {/* The top icon row (Log ud, Tilbage, Genindlæs, wide format, Indstillinger, Om FLEETii). UI rules: each round 36 px button gets an invisible 44 px tap area (tap-target-44 in index.css; gap-3 keeps neighbours' areas from overlapping), and no hover tooltips (no title attribute; aria-label names the button). */}
         <div className="flex items-center justify-end gap-3">
           {isFullyAuthenticated && (
             <button
@@ -432,61 +435,134 @@ export function PageHeaderView({
             </button>
           )}
           {isFullyAuthenticated && (
-            // z-[1001] (not just the dropdown's own z-20 below) — Leaflet's
-            // own controls/panes reach z-index 1000 on map pages
-            // (FleetManagementPage.tsx/VehicleDetailsPage.tsx/
-            // BookingDetailsPage.tsx), and this div otherwise has no
-            // z-index of its own, so its dropdown would be compared
-            // directly against Leaflet's much higher values in the shared
-            // ambient stacking context and lose, rendering underneath the
-            // map — same fix FleetManagementPage.tsx's own funnel-filter
-            // button already needed for the same reason. Only became
-            // reachable once Kunde/Afdeling scoping moved into this
-            // "Data Filter" control (see the filter-redesign work) —
-            // before that, a sysadm on the map page used that page's own
-            // local Kunde/Afdeling filter instead, which already had this
-            // z-index.
+            // z-[1001]: above Leaflet's map controls (z-index 1000) on the map pages.
             <div className="relative z-[1001]">
               <button
                 type="button"
                 onClick={() =>
-                  availableDepartments.length === 0 &&
-                  !canSwitchToAll &&
-                  !rolleFilter &&
-                  !brugerFilter &&
-                  !navnFilter &&
-                  !koretoejFilter
-                    ? triggerNotImplemented("no-other-departments")
-                    : setSwitcherOpen((open) => !open)
+                  settingsMenuItems.length === 0
+                    ? navigate(`/user-details/${profile?.user_id}`)
+                    : setSettingsMenuOpen((open) => !open)
                 }
-                aria-label="Data Filter"
-                className={`tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
-                  hasActiveFilter
-                    ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
-                    : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"
-                }`}
+                aria-label="Indstillinger"
+                className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
               >
-                {/* Same funnel icon every page's own "Filtrer" popup uses (e.g. VehiclesPage.tsx) — this control is now that same family of filter, just app-wide/persisted for Kunde/Afdeling. */}
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
-                  <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
-                </svg>
+                <GearIcon className="h-4.5 w-4.5" />
               </button>
-              <InlinePopup visible={notImplementedKey === "no-other-departments"} message="Ingen afdelinger tilgængelige" align="right" />
-              <InlinePopup visible={notImplementedKey === "switch-department-error"} message={switchError ?? "Kunne ikke skifte afdeling."} align="right" />
-              {switcherOpen && <ClickOutsideOverlay onClick={() => setSwitcherOpen(false)} />}
-              {/* Same InlinePopup shell + labeled <select> fields every "Filtrer" funnel popup uses (VehiclesPage.tsx/FleetManagementPage.tsx/AllBookingsPage.tsx/DepartmentPage.tsx) — card/border/shadow/text size/fade-in AND the select's own bg-brand-50/60 box styling, for visual consistency now that this control and those popups are the same "narrow what I'm looking at" family, just persisted here instead of page-local. */}
+              {settingsMenuOpen && settingsMenuItems.length > 0 && (
+                <>
+                  <ClickOutsideOverlay onClick={() => setSettingsMenuOpen(false)} />
+                  <div className="absolute right-0 top-full z-20 mt-2 w-56 overflow-hidden rounded-lg border border-brand-200 bg-white py-1 text-sm shadow-lg">
+                    {settingsMenuItems.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          navigate(item.path);
+                        }}
+                        className="block w-full truncate px-3 py-2 text-left text-brand-700 transition hover:bg-brand-50"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate("/about")}
+            aria-label="Om FLEETii"
+            className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 font-serif text-base font-bold italic text-brand-700 transition hover:bg-brand-100"
+          >
+            i
+          </button>
+        </div>
+      </div>
+      {!compact && isFullyAuthenticated && (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-[0.7rem] font-medium text-brand-600">{formatRoleLabel(profile?.role)}: {profile?.full_name ?? "—"} ({profile?.email ?? "—"})</p>
+          <p className="shrink-0 truncate text-[0.7rem] font-medium text-brand-600">
+            {isSysadm(profile?.role) ? (
+              // Sysadm: always "Kunde/Afdeling", each "Alle" when unscoped —
+              // "Alle/Alle" right after login, "{Kunde}/Alle" once a Kunde is
+              // selected OR while viewing one Kunde's own page (kundePage —
+              // the global scope can still be "Alle" there, see that prop).
+              <>
+                Afdeling:{" "}
+                {kundePage
+                  ? (kundeOptions.find(([id]) => id === kundePage.costumerId)?.[1] ?? costumerName ?? "Alle")
+                  : (costumerName ?? "Alle")}
+                /{afdeling ?? "Alle"}
+              </>
+            ) : (
+              <>
+                Afdeling: {costumerName ? `${costumerName}/` : ""}
+                {/* Admin/user: afdeling is always a real department name (their active department — see AuthContext's afdelingId), so "—" only means missing data. Their own "Alle" is the client-only afdelingScopedToAllGrants, checked first since afdeling itself stays set while it's active. */}
+                {afdelingScopedToAllGrants ? "Alle afdelinger" : (afdeling ?? "—")}
+              </>
+            )}
+          </p>
+        </div>
+      )}
+      {title && (
+        <div className="flex h-10 min-w-0 items-center justify-between gap-3 border-y border-brand-100 bg-white px-5">
+          <h1 className={`min-w-0 truncate text-[15px] font-bold text-brand-800 ${narrow ? "" : "md:text-[18px]"}`}>{title}</h1>
+          {(titleAside || showAfdelingSelect || showFilterButton) && (
+            <div className="flex shrink-0 items-center gap-3">
+              {titleAside}
+              {/* The page's department (user/admin with more than one): a plain dropdown, per the simple department selection (2026-12-27). "" = the Hjemmeafdeling's own value never occurs; "__alle__" = Alle mine afdelinger. */}
+              {showAfdelingSelect && (
+                <select
+                  aria-label="Afdeling"
+                  value={afdelingScopedToAllGrants ? AFDELING_ALL_GRANTS : (afdelingId ?? "")}
+                  onChange={(e) => {
+                    if (e.target.value === AFDELING_ALL_GRANTS) setAfdelingScopedToAllGrants(true);
+                    else handleSwitch(e.target.value);
+                  }}
+                  className="tap-target-44 h-8 max-w-[9rem] truncate rounded-lg border border-brand-200 bg-brand-50/60 px-2 text-sm text-brand-800 outline-none focus:border-accent-500"
+                >
+                  {afdelingOptions.map((department) => (
+                    <option key={department.department_id} value={department.department_id}>
+                      {department.name}
+                    </option>
+                  ))}
+                  {allowAll && <option value={AFDELING_ALL_GRANTS}>Alle mine afdelinger</option>}
+                </select>
+              )}
+              {showFilterButton && (
+                // z-[1001]: Leaflet's own controls/panes reach z-index 1000 on
+                // the map pages, and the popup must open above the map.
+                <div className="relative z-[1001]">
+                  <button
+                    type="button"
+                    onClick={() => setSwitcherOpen((open) => !open)}
+                    aria-label="Filter"
+                    aria-expanded={switcherOpen}
+                    className={`tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
+                      hasActiveFilter
+                        ? "border-red-500 bg-red-50 text-red-600 hover:bg-red-100"
+                        : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"
+                    }`}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4.5 w-4.5">
+                      <polygon points="4 4 20 4 14 12.5 14 19 10 21 10 12.5 4 4" />
+                    </svg>
+                  </button>
+                  {switcherOpen && <ClickOutsideOverlay onClick={() => setSwitcherOpen(false)} />}
               <InlinePopup
                 visible={switcherOpen}
                 align="right"
                 message={
                   <>
-                    {canSwitchToAll && (
+                    {showKundeField && (
                       <label className="mb-2 block text-[0.7rem] font-semibold uppercase tracking-wide text-brand-800">
                         Kunde
                         {kundeNavigate ? (
                           <select
                             value=""
-                            disabled={isSwitchingScope}
                             onChange={(e) => {
                               // "Alle" resets the global scope in place (no
                               // navigation) — otherwise a sysadm who had
@@ -494,7 +570,7 @@ export function PageHeaderView({
                               // CostumerDetailsPage, which hides "Alle")
                               // had no way back to "Alle" from the pages
                               // that use this jump-to-Kunde menu.
-                              if (e.target.value === KUNDE_NAVIGATE_ALL) void handleSwitch(null, null);
+                              if (e.target.value === KUNDE_NAVIGATE_ALL) handleSwitch(null, null);
                               else if (e.target.value) kundeNavigate.onSelect(e.target.value);
                             }}
                             className="mt-1 w-full rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1.5 text-xs text-brand-800 outline-none focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60"
@@ -511,10 +587,9 @@ export function PageHeaderView({
                         ) : (
                           <select
                             value={kundePage?.costumerId ?? costumerId ?? ""}
-                            disabled={isSwitchingScope}
                             onChange={(e) => {
                               if (!e.target.value && kundePage) kundePage.onAlle();
-                              else void handleSwitch(null, e.target.value || null);
+                              else handleSwitch(null, e.target.value || null);
                             }}
                             className="mt-1 w-full rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1.5 text-xs text-brand-800 outline-none focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60"
                           >
@@ -529,7 +604,7 @@ export function PageHeaderView({
                         )}
                       </label>
                     )}
-                    {!hideAfdeling && (
+                    {showAfdelingField && (
                     <label className="relative mb-2 block text-[0.7rem] font-semibold uppercase tracking-wide text-brand-800">
                       Afdeling
                       {afdelingNavigate ? (
@@ -555,7 +630,6 @@ export function PageHeaderView({
                       ) : (
                         <select
                           value={!canSwitchToAll && afdelingScopedToAllGrants ? "" : (afdelingId ?? "")}
-                          disabled={isSwitchingScope}
                           onChange={(e) => {
                             const departmentId = e.target.value || null;
                             if (!canSwitchToAll) {
@@ -565,8 +639,8 @@ export function PageHeaderView({
                               // non-persisted override instead (see afdelingScopedToAllGrants'
                               // own doc comment in AuthContext.tsx). Picking a real department
                               // clears the override and persists as normal, same as before.
-                              setAfdelingScopedToAllGrants(!departmentId);
-                              if (departmentId) void handleSwitch(departmentId);
+                              if (departmentId) handleSwitch(departmentId);
+                              else setAfdelingScopedToAllGrants(true);
                               return;
                             }
                             // Picking a real department always wins outright
@@ -578,12 +652,12 @@ export function PageHeaderView({
                             // always fully unscoping — same "just this Kunde,
                             // every department" state the Kunde <select>'s own
                             // onChange sets, just reached from this field too.
-                            void handleSwitch(departmentId, departmentId ? undefined : costumerId);
+                            handleSwitch(departmentId, departmentId ? undefined : costumerId);
                           }}
                           className="mt-1 w-full rounded-lg border border-brand-200 bg-brand-50/60 px-2 py-1.5 text-xs text-brand-800 outline-none focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {/* Nothing meaningful to choose between with 0-1 real options — "Alle" and "that one department" (or no department at all) are the same thing, so hide the redundant choice. Shown for BOTH roles now — a non-sysadm's own "Alle" is just handled locally above (afdelingScopedToAllGrants) rather than persisted. Also hidden outright when hideAfdelingAlle is set (DepartmentDetailsPage.tsx — see its own doc comment), regardless of option count. */}
-                          {afdelingOptions.length > 1 && !hideAfdelingAlle && <option value="">Alle</option>}
+                          {afdelingOptions.length > 1 && allowAll && !hideAfdelingAlle && <option value="">Alle</option>}
                           {afdelingOptions.map((department) => (
                             <option key={department.department_id} value={department.department_id}>
                               {/* Kunde "Alle" (costumerId null): afdelingOptions spans every costumer platform-wide, so the same department name can recur under different Kunder — prefix with "Kunde/" to disambiguate, same "Kunde / Afdeling" convention as elsewhere (BookingDetailsPage.tsx/ReservationPage.tsx). Once a specific Kunde is picked, every option is already implicitly that one Kunde's own, so the plain name is enough. */}
@@ -673,85 +747,10 @@ export function PageHeaderView({
                   </>
                 }
               />
-            </div>
-          )}
-          {isFullyAuthenticated && (
-            // Same Leaflet-beating z-[1001] as the "Data Filter" wrapper above.
-            <div className="relative z-[1001]">
-              <button
-                type="button"
-                onClick={() =>
-                  settingsMenuItems.length === 0
-                    ? navigate(`/user-details/${profile?.user_id}`)
-                    : setSettingsMenuOpen((open) => !open)
-                }
-                aria-label="Indstillinger"
-                className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100"
-              >
-                <GearIcon className="h-4.5 w-4.5" />
-              </button>
-              {settingsMenuOpen && settingsMenuItems.length > 0 && (
-                <>
-                  <ClickOutsideOverlay onClick={() => setSettingsMenuOpen(false)} />
-                  <div className="absolute right-0 top-full z-20 mt-2 w-56 overflow-hidden rounded-lg border border-brand-200 bg-white py-1 text-sm shadow-lg">
-                    {settingsMenuItems.map((item) => (
-                      <button
-                        key={item.path}
-                        type="button"
-                        onClick={() => {
-                          setSettingsMenuOpen(false);
-                          navigate(item.path);
-                        }}
-                        className="block w-full truncate px-3 py-2 text-left text-brand-700 transition hover:bg-brand-50"
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
+                </div>
               )}
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => navigate("/about")}
-            aria-label="Om FLEETii"
-            className="tap-target-44 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 font-serif text-base font-bold italic text-brand-700 transition hover:bg-brand-100"
-          >
-            i
-          </button>
-        </div>
-      </div>
-      {!compact && isFullyAuthenticated && (
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <p className="min-w-0 truncate text-[0.7rem] font-medium text-brand-600">{formatRoleLabel(profile?.role)}: {profile?.full_name ?? "—"} ({profile?.email ?? "—"})</p>
-          <p className="shrink-0 truncate text-[0.7rem] font-medium text-brand-600">
-            {isSysadm(profile?.role) ? (
-              // Sysadm: always "Kunde/Afdeling", each "Alle" when unscoped —
-              // "Alle/Alle" right after login, "{Kunde}/Alle" once a Kunde is
-              // selected OR while viewing one Kunde's own page (kundePage —
-              // the global scope can still be "Alle" there, see that prop).
-              <>
-                Afdeling:{" "}
-                {kundePage
-                  ? (kundeOptions.find(([id]) => id === kundePage.costumerId)?.[1] ?? costumerName ?? "Alle")
-                  : (costumerName ?? "Alle")}
-                /{afdeling ?? "Alle"}
-              </>
-            ) : (
-              <>
-                Afdeling: {costumerName ? `${costumerName}/` : ""}
-                {/* Admin/user: afdeling is always a real department name (their active department — see AuthContext's afdelingId), so "—" only means missing data. Their own "Alle" is the client-only afdelingScopedToAllGrants, checked first since afdeling itself stays set while it's active. */}
-                {afdelingScopedToAllGrants ? "Alle afdelinger" : (afdeling ?? "—")}
-              </>
-            )}
-          </p>
-        </div>
-      )}
-      {title && (
-        <div className="flex h-10 min-w-0 items-center justify-between gap-3 border-y border-brand-100 bg-white px-5">
-          <h1 className={`min-w-0 truncate text-[15px] font-bold text-brand-800 ${narrow ? "" : "md:text-[18px]"}`}>{title}</h1>
-          {titleAside}
         </div>
       )}
     </div>

@@ -45,7 +45,7 @@ const EMPTY_GUEST: DropInGuest = { name: "", email: "", phone: "", address: "", 
 export function DropInGuestPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { profile } = useAuth();
+  const { profile, withCurrentScope } = useAuth();
   const [guest, setGuest] = useState<DropInGuest>(() => readDropInGuest(location.state) ?? EMPTY_GUEST);
 
   const update = (key: keyof DropInGuest, value: string | boolean) => setGuest((g) => ({ ...g, [key]: value }));
@@ -61,13 +61,14 @@ export function DropInGuestPage() {
     };
     // Keep what was typed on this page's own history entry, so a browser
     // back-navigation from ReservationPage finds it again.
-    navigate(location.pathname, { replace: true, state: { dropInGuest: trimmed } });
-    navigate("/reservation", { state: { dropInGuest: trimmed } });
+    navigate(location.pathname, { replace: true, state: { ...(location.state as Record<string, unknown> | null), dropInGuest: trimmed } });
+    // The department picked on this page carries on to Opret reservation.
+    navigate("/reservation", { state: withCurrentScope({ dropInGuest: trimmed }) });
   };
 
   return (
     <PageShell>
-      <PageHeader title="Drop-in reservation - registrering" />
+      <PageHeader title="Drop-in reservation - registrering" departmentPicker={{}} />
 
       {/* Reservationsdetaljer look without the map (2026-12-23): SheetPanel = the white panel with a pinned Fortryd · Fortsæt footer. */}
       <SheetPanel

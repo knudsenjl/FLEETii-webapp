@@ -12,8 +12,6 @@ import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { BlockedBadge } from "../components/BlockedBadge";
 import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
-import { InlinePopup } from "../components/InlinePopup";
-import { useAuth } from "../contexts/AuthContext";
 import { useScopeSwitch } from "../hooks/useScopeSwitch";
 import { supabase } from "../lib/supabase";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
@@ -42,38 +40,12 @@ export function CostumerAdministrationPage() {
   /** Wide format chosen on a wide screen (useWideLayout.ts): restore the card's wide-screen padding from before the mobile-first change. */
   const wide = useWideLayoutActive();
   const navigate = useNavigate();
-  const { costumerId, switchDepartment } = useAuth();
-  /** The Afdeling quick-jump below sets the header's scope to the picked department BEFORE navigating (DepartmentDetailsPage now reads Kunde/Afdeling purely from context, not router state). */
+  /** The Afdeling quick-jump below opens DepartmentDetailsPage already working in the picked department (its scope travels in the new page's history entry, see lib/pageScope.ts). A sysadm opening this page starts on "Alle", so the Afdeling quick-jump lists every department. */
   const afdelingSwitch = useScopeSwitch();
 
   const [costumers, setCostumers] = useState<Costumer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** Surfaces a failure from the mount-only scope-reset effect below — every other switchDepartment call site added by this rework (PageHeader's own handleSwitch, useScopeSwitch's switchAndNavigate) shows its error the same way; a silently-swallowed failure here would leave a stale Kunde scope narrowing the Afdeling quick-jump's option list with nothing hinting why. */
-  const [resetScopeError, setResetScopeError] = useState<string | null>(null);
-
-  /**
-   * This page's own list lists every costumer platform-wide (no
-   * costumer_id filter — see loadCostumers below), and both header fields
-   * are now pure quick-jumps rather than scope switches (kundeNavigate/
-   * afdelingNavigate below) — so a leftover Kunde scope from elsewhere in
-   * the app would otherwise silently narrow the Afdeling <select>'s own
-   * option list (afdelingOptions in PageHeader.tsx is filtered by the
-   * global costumerId) down to just that one Kunde's departments, instead
-   * of spanning every department the way this flat list implies. Mount-only
-   * nudge (no cleanup/restore) back to "Alle", same reasoning/pattern as
-   * AdminFrontpage.tsx's own former default (since removed there once its
-   * own Kunde field became navigate-only too — but here Afdeling's OPTION
-   * LIST genuinely still depends on it, so it isn't moot).
-   */
-  useEffect(() => {
-    if (costumerId === null) return;
-    void switchDepartment(null, null).then((err) => {
-      if (err) setResetScopeError(err);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(() => {
     async function loadCostumers() {
       setLoading(true);
@@ -116,7 +88,6 @@ export function CostumerAdministrationPage() {
 
           <section className={`relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-2xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-900/5 ${wide ? "sm:p-6" : ""}`}>
             {/* No second heading: the page title in the top bar says it (user request 2026-12-23). */}
-            <InlinePopup visible={Boolean(resetScopeError)} message={resetScopeError ?? ""} align="right" />
 
             {/* Kunder card (user request 2026-12-23: the list layout from /admin's Kunder card), taking the page's remaining height, with no heading of its own (the page title says it). The "+" for Opret kunde sits at the right end of the top title bar (titleAside, user decision 2026-12-23; was a full-width button under the table). A row opens Kundedetaljer with the row's data in router state, as before. */}
             <ListCard visibleRows="fill">

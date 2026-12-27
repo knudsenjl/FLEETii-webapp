@@ -66,7 +66,7 @@ type Vehicle = DisplayVehicle;
  * already-scoped list by plate).
  */
 export function VehiclesPage() {
-  const { costumerId, costumerName, afdeling, profile } = useAuth();
+  const { costumerId, costumerName, afdeling, profile, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const twoHireVehicles = use2hireVehicle();
   const gpsPositions = use2hireGPS();
@@ -177,6 +177,7 @@ export function VehiclesPage() {
     <PageShell minWidth0>
       <PageHeader
             title={pageTitle("Køretøjer", targetCostumerName, targetDepartmentName)}
+            departmentPicker={{ allowAll: true }}
             koretoejFilter={{
               label: "Køretøj",
               value: filterPlate,
@@ -283,12 +284,12 @@ export function VehiclesPage() {
                   variant="secondary"
                   type="button"
                   disabled={!targetCostumerId}
-                  onClick={() => navigate("/new-vehicle")}
+                  onClick={() => navigate("/new-vehicle", { state: withCurrentScope() })}
                   className="flex-1 disabled:hover:bg-brand-50"
                 >
                   Opret køretøj
                 </Button>
-                <Button variant="secondary" type="button" onClick={() => navigate("/import-vehicles")} className="flex-1">
+                <Button variant="secondary" type="button" onClick={() => navigate("/import-vehicles", { state: withCurrentScope() })} className="flex-1">
                   Opret køretøjer fra fil
                 </Button>
               </div>

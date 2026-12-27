@@ -63,6 +63,7 @@ export function SettingsAdminPage() {
       {/* "* skal udfyldes" sits in the title bar (user request 2026-12-23, as on UserDetailsPage). */}
       <PageHeader
         title="Afdelingens indstillinger"
+        departmentPicker={{}}
         titleAside={<span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span>}
       />
       <SheetPanel footer={<div ref={setFooterElement} />}>
