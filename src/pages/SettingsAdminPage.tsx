@@ -6,9 +6,11 @@
 // below, no role branching in this file itself, and every department_
 // settings/departments write here already allowed sysadm via
 // is_fleetii_admin()/"any costumer" RLS bypasses predating this change).
-// PageHeader's own gear-menu item ("Afdelingsindstillinger") stays admin-only
-// though — sysadm's gear menu still points at "/settings-superadmin"
-// (settingsMenuItemsForRole in PageHeader.tsx, deliberately untouched); see
+// The header's gear menu has "Afdelingsindstillinger" for both roles
+// (sysadm since 2026-12-28, settingsMenuItemsForRole in
+// PageHeaderTopIconRow.tsx). A sysadm has no department of their own, so
+// until they pick Kunde and Afdeling in the title-bar filter the page asks
+// for that instead of showing a form with nothing to save into. See
 // SettingsSuperadminPage.tsx for that sysadm-only platform-wide variant, and
 // UserDetailsPage.tsx's own personal-settings section — reached via the
 // same button, self-view of "/user-details/:ownUserId" — for the personal
@@ -70,7 +72,12 @@ export function SettingsAdminPage() {
       />
       <SheetPanel footer={<div ref={setFooterElement} />}>
         {/* key: a new department gets a fresh panel, so no draft or in-flight load from the previous department can be shown or saved into this one (code review M16). */}
-        <DepartmentSettingsPanel key={afdelingId ?? ""} departmentId={afdelingId} actionsContainer={footerElement} onDirtyChange={setUnsavedChanges} />
+        {afdelingId ? (
+          <DepartmentSettingsPanel key={afdelingId} departmentId={afdelingId} actionsContainer={footerElement} onDirtyChange={setUnsavedChanges} />
+        ) : (
+          // Only a sysadm gets here: everyone else always has a department (their Hjemmeafdeling).
+          <p className="text-sm text-brand-500">Vælg kunde og afdeling i filteret øverst for at se afdelingens indstillinger.</p>
+        )}
       </SheetPanel>
     </PageShell>
   );

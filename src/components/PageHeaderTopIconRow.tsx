@@ -18,9 +18,10 @@ type SettingsMenuItem = { label: string; path: string };
  * matching formatRoleLabel's convention) has only one settings page
  * (personal — self-view of "/user-details/:ownUserId", see
  * UserDetailsPage.tsx), so the settings button navigates straight there —
- * no menu. "admin"/"sysadm" have TWO: their own personal settings (same
- * self-view route) alongside their department/FLEETii-wide settings page —
- * hence a small menu instead of a single destination. `ownUserId` is the
+ * no menu. "admin" has TWO: their own personal settings (same self-view
+ * route) and Afdelingsindstillinger; "sysadm" has THREE: personal settings,
+ * Afdelingsindstillinger (any customer's department, picked on the page) and
+ * FLEETii-indstillinger — hence a small menu instead of a single destination. `ownUserId` is the
  * viewing user's own user_id (profile.user_id) — needed here since the
  * personal-settings destination is no longer a fixed path.
  */
@@ -29,6 +30,10 @@ function settingsMenuItemsForRole(role: string | null | undefined, ownUserId: st
   if (isSysadm(role)) {
     return [
       { label: "Brugerindstillinger", path: personalSettingsPath },
+      // Added 2026-12-28 (user request): sysadm had no direct way to a
+      // department's settings. The page asks for Kunde and Afdeling in its
+      // title-bar filter first (SettingsAdminPage.tsx).
+      { label: "Afdelingsindstillinger", path: "/department-settings" },
       { label: "FLEETii-indstillinger", path: "/settings-superadmin" },
     ];
   }
