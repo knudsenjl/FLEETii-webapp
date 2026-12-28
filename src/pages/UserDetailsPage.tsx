@@ -240,7 +240,9 @@ export function UserDetailsPage() {
   const [role, setRole] = useState(user?.role ?? (creatingSysadm ? "sysadm" : "user"));
 
   const [emailExists, setEmailExists] = useState<boolean | null>(null);
-  const [pendingAction, setPendingAction] = useState<"create" | "update" | "close" | "delete" | "reactivate" | null>(
+  /** "purge": the first Slet confirmation; "purge-with-bookings": the second one, asked only when the server reports the user still has reservations (purgeBookingCount). */
+  const [purgeBookingCount, setPurgeBookingCount] = useState(0);
+  const [pendingAction, setPendingAction] = useState<"create" | "update" | "close" | "delete" | "reactivate" | "purge" | "purge-with-bookings" | null>(
     null,
   );
   /** Self-view only: the embedded Anvendelser list's own exposed save()/revert() (see AnvendelseSettings.tsx's forwardRef) — wired into StandardSettings' onExtraCommit/onExtraRevert below so ONE "Opdater"/"Fortryd" governs both the Standard settings table and the Anvendelser list together, rather than Anvendelser saving each edit immediately regardless. */
@@ -649,6 +651,43 @@ export function UserDetailsPage() {
     returnToUserList();
   };
 
+  /**
+   * "Slet" (only for a blocked user, 2026-12-28): deletes the user
+   * permanently via purge-user.mts. Without deleteBookings the server
+   * refuses a user who still has reservations and says how many; the dialog
+   * then asks a second time whether to delete those too, and only that
+   * second Bekræft deletes them together with the user.
+   */
+  const handlePurge = async (deleteBookings: boolean) => {
+    if (!user) return;
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const response = await callFunction("purge-user", { body: { userId: user.user_id, deleteBookings } });
+      const result = response.data as { error?: string; hasBookings?: number };
+      if (!response.ok) {
+        setIsSubmitting(false);
+        if (response.status === 409 && typeof result.hasBookings === "number" && !deleteBookings) {
+          setPurgeBookingCount(result.hasBookings);
+          setPendingAction("purge-with-bookings");
+          return;
+        }
+        setSubmitError(result.error ?? "Kunne ikke slette brugeren.");
+        return;
+      }
+    } catch {
+      setSubmitError("Kunne ikke kontakte serveren. Prøv igen senere.");
+      setIsSubmitting(false);
+      return;
+    }
+
+    setIsSubmitting(false);
+    setPendingAction(null);
+    returnToUserList();
+  };
+
   /** Reverses handleDelete via unblock-user.mts — lifts the Auth ban and clears deleted_at, then returns to DepartmentPage. No "last admin" pre-check needed here, unlike handleDelete: restoring access only ever adds admin coverage back, never removes it. */
   const handleUnblock = async () => {
     if (!user) return;
@@ -818,6 +857,11 @@ export function UserDetailsPage() {
 
     if (pendingAction === "reactivate") {
       await handleUnblock();
+      return;
+    }
+
+    if (pendingAction === "purge" || pendingAction === "purge-with-bookings") {
+      await handlePurge(pendingAction === "purge-with-bookings");
       return;
     }
 
@@ -1003,7 +1047,7 @@ export function UserDetailsPage() {
       ? "edit"
       : "none";
 
-  /** The pinned footer's main buttons: Opdater bruger · Bloker/Genetabler adgang when an admin edits someone else, Fortryd · Opret when creating; none for self-view (its two sections keep their own Fortryd/Opdater pairs). */
+  /** The pinned footer's main buttons: Bloker adgang · Opdater when an admin edits someone else (Genetabler adgang · Slet once the user is blocked), Fortryd · Opret when creating; none for self-view (its two sections keep their own Fortryd/Opdater pairs). */
   const footer =
     user && !isSelf ? (
       <div className="grid grid-cols-2 gap-[10px]">
@@ -1043,18 +1087,33 @@ export function UserDetailsPage() {
             />
           </div>
         )}
-        <Button
-          pill
-          variant="primary"
-          type="button"
-          onClick={() => {
-            setSubmitError(null);
-            setPendingAction("update");
-          }}
-          disabled={!canSubmit}
-        >
-          Opdater
-        </Button>
+        {/* A blocked user can't be edited, only restored or deleted: Slet takes Opdater's place (user request 2026-12-28; the flow is Bloker adgang first, then Slet). */}
+        {user.deleted_at ? (
+          <Button
+            pill
+            variant="danger"
+            type="button"
+            onClick={() => {
+              setSubmitError(null);
+              setPendingAction("purge");
+            }}
+          >
+            Slet
+          </Button>
+        ) : (
+          <Button
+            pill
+            variant="primary"
+            type="button"
+            onClick={() => {
+              setSubmitError(null);
+              setPendingAction("update");
+            }}
+            disabled={!canSubmit}
+          >
+            Opdater
+          </Button>
+        )}
       </div>
     ) : !user ? (
       <div className="grid grid-cols-2 gap-[10px]">
@@ -1310,14 +1369,24 @@ export function UserDetailsPage() {
                   ? "Er du sikker på, at du vil blokere denne bruger adgang? Brugeren kan ikke længere logge ind, men brugerens historik (fx bookinger) bevares."
                   : pendingAction === "reactivate"
                     ? "Er du sikker på, at du vil genetablere denne brugers adgang?"
-                    : "Er du sikker på, at du vil lukke uden at gemme?"
+                    : pendingAction === "purge"
+                      ? "Er du sikker på, at du vil slette denne bruger permanent? Login, afdelinger og indstillinger slettes, og det kan ikke fortrydes."
+                      : pendingAction === "purge-with-bookings"
+                        ? `Brugeren har ${purgeBookingCount} ${purgeBookingCount === 1 ? "reservation" : "reservationer"}. Vil du slette ${purgeBookingCount === 1 ? "den" : "dem"} sammen med brugeren? Reservationerne slettes permanent, og det kan ikke fortrydes.`
+                        : "Er du sikker på, at du vil lukke uden at gemme?"
           }
           error={submitError}
           onCancel={() => setPendingAction(null)}
           onConfirm={() => void handleConfirm()}
           isPending={isSubmitting}
           confirmPendingLabel={
-            pendingAction === "delete" ? "Blokerer…" : pendingAction === "reactivate" ? "Genetablerer…" : "Vent…"
+            pendingAction === "delete"
+              ? "Blokerer…"
+              : pendingAction === "reactivate"
+                ? "Genetablerer…"
+                : pendingAction === "purge" || pendingAction === "purge-with-bookings"
+                  ? "Sletter…"
+                  : "Vent…"
           }
         />
       )}
