@@ -101,7 +101,7 @@ export function AdminFrontpage() {
   /** Row counts for the Organisation card's Brugere and the Køretøjer card's Køretøjer button — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). Counted in the admin's Hjemmeafdeling (afdelingId on this page), which is where those pages open (simple department selection, 2026-12-27). null until loaded (no badge yet); admins only. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
-  /** Active reservations (not yet ended, or open-ended) in the admin's Hjemmeafdeling: the count on the Reservationer card's "Liste", which opens /allbookings on that department. Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
+  /** Active reservations (not yet ended, or open-ended) in the admin's Hjemmeafdeling: the count on the Reservationer card's "Vis alle", which opens /allbookings on that department. Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
   const [bookingsCount, setBookingsCount] = useState<number | null>(null);
   /** Whether afdelingId's (this admin's own CURRENT department's) department_settings shows Køretøj-ID/Bruger-ID — used only for the title-bar filter's quick-jump labels below, same fail-closed-to-plain-plate/email approximation DepartmentPage.tsx's own UNLOCKED mode uses when listing across more than one department at once (there's no single department's setting to apply costumer-wide here either). */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(afdelingId);
@@ -277,16 +277,16 @@ export function AdminFrontpage() {
           {/* One white box holding every card (user request 2026-12-23), like Reservationsdetaljer's single white panel with bordered tiles inside: the cards stack 10 px apart and the box scrolls when they don't fit. [&>*]:shrink-0 keeps a card from being squeezed (ListCard's inner list would otherwise give way). */}
           <PageSection className="gap-[10px] overflow-y-auto [&>*]:shrink-0">
             <>
-              {/* Reservationer card (user request 2026-12-23, first step of an /admin redesign in the Reservationsdetaljer look): Drop-in = a booking for a walk-in visitor with no FLEETii account (DropInGuestPage.tsx), Normal = an ordinary booking (/reservation), Liste = all the department's reservations (/allbookings). */}
+              {/* Reservationer card (user request 2026-12-23, first step of an /admin redesign in the Reservationsdetaljer look): Drop-in = a booking for a walk-in visitor with no FLEETii account (DropInGuestPage.tsx), Opret = an ordinary booking (/reservation; was "Normal" until 2026-12-28), Vis alle = all the department's reservations (/allbookings; was "Liste" until 2026-12-28). */}
               <ActionCard title="Reservationer" icon={<CalendarIcon />}>
                 <Button pill type="button" onClick={() => navigate("/drop-in")}>
                   Drop-in
                 </Button>
                 <Button pill type="button" onClick={() => navigate("/reservation")}>
-                  Normal
+                  Opret
                 </Button>
                 <Button pill type="button" onClick={() => navigate("/allbookings")} className="flex items-center justify-center gap-1.5">
-                  Liste
+                  Vis alle
                   <CountBadge inline count={bookingsCount} />
                 </Button>
               </ActionCard>
