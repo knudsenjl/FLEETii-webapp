@@ -413,6 +413,14 @@ export function getSignalHistoryUrl(credentials?: TwoHireCredentials): string {
 }
 
 /**
+ * Time allowed for 2hire's signal-history endpoint. It is much slower than the
+ * other 2hire calls (5 s for a small range, over 8 s for more, seen
+ * 2026-12-28), so the shared 8 s limit cut it off. 20 s stays below Netlify's
+ * synchronous function limit.
+ */
+const SIGNAL_HISTORY_TIMEOUT_MS = 20_000;
+
+/**
  * Reads past values of generic/specific signals — 2hire's "Retrieve signals
  * history" endpoint, POST /api/v1/signals (developer.2hire.io/reference/
  * historicsignals-2, read 2026-12-22): JSON body with `ids`, `signals`
@@ -428,6 +436,7 @@ export async function fetchSignalHistory(
   const token = await getTwoHireAccessToken(credentials);
   const response = await fetchWithTimeout(getSignalHistoryUrl(credentials), {
     label: "2hire",
+    timeoutMs: SIGNAL_HISTORY_TIMEOUT_MS,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
