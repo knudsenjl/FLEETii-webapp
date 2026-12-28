@@ -50,9 +50,9 @@ describe("checkConnectionTarget", () => {
 });
 
 describe("parseSignalDays", () => {
-  it("defaults to 30", () => {
-    expect(parseSignalDays(undefined)).toBe(30);
-    expect(parseSignalDays("  ")).toBe(30);
+  it("is null when empty (staging's own setting applies)", () => {
+    expect(parseSignalDays(undefined)).toBeNull();
+    expect(parseSignalDays("  ")).toBeNull();
   });
 
   it("reads a whole number in range", () => {

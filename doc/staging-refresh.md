@@ -34,20 +34,33 @@ webhook), and are stored right after it commits:
    every login the last refresh created.
 2. **Reads production** in one read-only snapshot: customers, departments,
    settings, users and their logins, vehicles, bookings, drop-in guests,
-   orders, current signals, and the last 30 days of signal history (the
-   history table is too large to copy whole).
+   orders, current signals, and the last N days of signal history (the
+   history table is too large to copy whole). N is the workflow's
+   **signal_days** field, or, left blank, staging's own setting (see
+   "How much signal history staging keeps" below; 7 days since 2026-12-28).
 3. **Leaves out and cleans up** before inserting:
    - A production customer that already exists on staging (FLEETii is in
-     both) is copied as a customer of its own, "FLEETii (kopi fra
-     produktion)", under a new id (the same on every refresh) and without
-     its CVR. Staging's demo FLEETii stays as it is. This is how
-     production's real test cars (FLEETii's) appear on staging: view-only
-     and live, like every copied car.
+     both) isn't copied; staging's demo version stays as it is.
+   - **Mirror customers** (live demo customer, 2026-12-28): a demo customer
+     whose `mirror_of_costumer_id` names a production customer gets that
+     customer's cars, with the same vehicle ids and production's 2hire
+     credentials. The production customer itself isn't copied. The demo
+     customer keeps its own departments, users, bookings and settings:
+     a car already there keeps its department, a new car goes into the
+     customer's first department (by name), and a car that has left
+     production is removed together with its staging bookings. Car details
+     (plate, model …) always come from production, so change them there.
+     Commands and reads for these cars go to 2hire's **production** host;
+     registering/removing them in 2hire, board profiles, webhook
+     subscriptions and drop-in guest links are refused on staging
+     (`_shared/twoHireCredentials.ts`). This replaced the view-only
+     "FLEETii (kopi fra produktion)" copy of 2026-12-22.
    - A production login with the same email as a staging login (the
      sysadms) isn't copied. Bookings etc. that point at it point at the
      staging login instead.
-   - Copied customers: `demo = false` and no 2hire credentials, so staging
-     can never send a command to a real customer's car.
+   - Copied customers: `demo = false`, no mirror and no 2hire credentials,
+     so staging can never send a command to a real customer's car (the
+     mirror customers' sales cars are the one deliberate exception).
    - Copied logins: no password and banned, so nobody can sign in as a real
      user on staging, not even with "Skift adgangskode". You sign in with
      the demo users and the sysadm accounts.
@@ -108,7 +121,8 @@ signals through
 a scheduled function on staging. Added 2026-12-22.
 
 - **Every minute** it reads production's last 30 minutes of signal history
-  and current state for the copied cars (vehicles of non-demo customers),
+  and current state for the cars that come from production (vehicles of
+  non-demo customers and of mirror customers),
   adds what staging is missing, and applies newer current state through
   `upsert_vehicle_signal_if_newer`, so staging ends up with what production
   applied. Positions and trips also go to the live map, as on production.
@@ -136,6 +150,40 @@ a scheduled function on staging. Added 2026-12-22.
 3. Redeploy staging. The first run after a password change fails once (the
    pooler still holds the old password); the next runs work.
 
+## Live forward for the mirror customers' cars
+
+The per-minute pull lags up to a minute. For the mirror customers' cars,
+production's 2hire webhook also passes each reading on the moment it is
+stored (`_shared/signalForward.ts`), to
+`staging-signal-forward` on staging, which stores it and moves the map at
+once. The pull stays as the safety net.
+
+- On the **production** site: `STAGING_FORWARD_COSTUMER_IDS` (production
+  FLEETii's costumer id), `STAGING_FORWARD_URL`
+  (`https://dev.fleetii.dk/.netlify/functions/staging-signal-forward`) and
+  `STAGING_FORWARD_SECRET` (at least 32 characters).
+- On the **staging** site: `STAGING_FORWARD_SECRET`, the same value.
+- Unset on production = nothing is forwarded. A staging outage never
+  changes production's answer to 2hire; it is only logged.
+- Staging accepts only signed requests at most 5 minutes old, and only for
+  cars of a mirror customer.
+
+## How much signal history staging keeps
+
+Since 2026-12-28 staging keeps only the last **7 days** of signal history
+for the cars that come from production (copied and mirrored cars). The
+demo customers' own history (2hire's test system) is never removed.
+
+- The number lives in the staging-only table `staging_settings`, row
+  `signal_days` ([supabase/staging_signal_retention.sql](../supabase/staging_signal_retention.sql)).
+  Change it in the staging project's SQL Editor:
+  `update public.staging_settings set value_int = 14, updated_at = now() where name = 'signal_days';`
+- The live sync removes older rows after each run, up to 5,000 a minute
+  (`prune_staging_signal_history`), so the table stays at about N days.
+- A refresh copies N days unless its **signal_days** field says otherwise.
+  Raising N brings back older days only at the next refresh.
+- About 50,000 rows a day for all copied cars; 7 days is about 340,000 rows.
+
 ## Later steps (not built yet)
 
-A demo customer with real 2hire test cars, and virtual vehicles.
+Virtual vehicles (parked).

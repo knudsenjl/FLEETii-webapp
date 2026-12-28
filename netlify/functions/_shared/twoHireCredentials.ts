@@ -38,8 +38,16 @@
 // customer's credential were somehow present. Refused like a missing
 // configuration (TwoHireNotConfiguredError -> 409), so it isn't reported to
 // support.
+//
+// Mirror customers (staging only, live demo customer, 2026-12-28): a demo
+// customer with costumers.mirror_of_costumer_id shows production's own cars
+// (copied by the staging refresh, with production's 2hire credentials), so
+// its credentials belong to 2hire's PRODUCTION host. They are handed out only
+// to callers that opt in with `allowMirror` (commands and reads); anything
+// that would manage the cars in 2hire (register, deregister, board profiles,
+// webhook subscriptions) and the drop-in guest links stay refused by default.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TwoHireCredentials } from "./twoHireClient.js";
+import { TWOHIRE_PRODUCTION_BASE_URL, type TwoHireCredentials } from "./twoHireClient.js";
 import { isStagingEnvironment } from "./environment.js";
 
 /**
@@ -55,26 +63,42 @@ import { isStagingEnvironment } from "./environment.js";
  * twohire_client_id is separately readable, see
  * costumers_expose_twohire_client_id.sql, but this always goes through a
  * service-role query regardless so both columns come back in one round trip).
+ * `allowMirror`: see the file comment; false (the default) refuses a mirror
+ * customer with TwoHireNotConfiguredError (409, not reported to support).
  */
 export async function resolveTwoHireCredentials(
   admin: SupabaseClient,
-  opts: { costumerId: string | null },
+  opts: { costumerId: string | null; allowMirror?: boolean },
 ): Promise<TwoHireCredentials> {
   if (opts.costumerId) {
+    const staging = isStagingEnvironment();
+    // mirror_of_costumer_id is only read on staging, the only place it's ever set.
     const { data, error } = await admin
       .from("costumers")
-      .select("name, demo, twohire_client_id, twohire_client_secret")
+      .select(staging ? "name, demo, mirror_of_costumer_id, twohire_client_id, twohire_client_secret" : "name, demo, twohire_client_id, twohire_client_secret")
       .eq("costumer_id", opts.costumerId)
-      .maybeSingle<{ name: string | null; demo: boolean | null; twohire_client_id: string | null; twohire_client_secret: string | null }>();
+      .maybeSingle<{
+        name: string | null;
+        demo: boolean | null;
+        mirror_of_costumer_id?: string | null;
+        twohire_client_id: string | null;
+        twohire_client_secret: string | null;
+      }>();
 
     if (error) {
       throw new Error(`Kunne ikke hente 2hire-adgang for kunden: ${error.message}`);
     }
-    if (isStagingEnvironment() && data?.demo !== true) {
+    if (staging && data?.demo !== true) {
       throw new TwoHireNotConfiguredError(`På staging bruges 2hire kun til demo-kunder — ${data?.name ?? "denne kunde"} er ikke en demo-kunde.`);
     }
+    const mirror = staging && Boolean(data?.mirror_of_costumer_id);
+    if (mirror && !opts.allowMirror) {
+      throw new TwoHireNotConfiguredError("Køretøjet spejles fra produktion og administreres dér.");
+    }
     if (data?.twohire_client_id && data?.twohire_client_secret) {
-      return { clientId: data.twohire_client_id, clientSecret: data.twohire_client_secret };
+      return mirror
+        ? { clientId: data.twohire_client_id, clientSecret: data.twohire_client_secret, baseUrl: TWOHIRE_PRODUCTION_BASE_URL }
+        : { clientId: data.twohire_client_id, clientSecret: data.twohire_client_secret };
     }
     throw new TwoHireNotConfiguredError(`${data?.name ?? "Denne kunde"} har ikke fået konfigureret 2hire-adgang endnu — kontakt FLEETii.`);
   }

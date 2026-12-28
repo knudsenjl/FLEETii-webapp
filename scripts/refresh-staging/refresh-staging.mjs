@@ -8,7 +8,9 @@
 //   PROD_DATABASE_URL     production, as the read-only role staging_refresh_reader
 //                         (supabase/staging_refresh_reader.sql)
 //   STAGING_DATABASE_URL  staging, as postgres
-//   SIGNAL_DAYS           days of vehicle_signal_history to copy (default 30)
+//   SIGNAL_DAYS           days of vehicle_signal_history to copy; blank = staging's
+//                         own setting (staging_settings 'signal_days', default 7 —
+//                         supabase/staging_signal_retention.sql)
 //   DRY_RUN               anything but "false" = do everything, then roll back
 //
 // Safety, in short:
@@ -21,6 +23,11 @@
 //   staging is exactly as it was.
 // - Copied production users can't log in, copied customers get demo=false and
 //   no 2hire credentials, copied drop-in links stop working.
+// - Mirror customers (live demo customer, 2026-12-28): a staging demo
+//   customer with costumers.mirror_of_costumer_id gets that production
+//   customer's cars (same vehicle ids) and 2hire credentials, while keeping
+//   its own departments, users, bookings and settings. The production
+//   customer itself is not copied. See mirrorSteps().
 // Nothing personal is printed: only counts and table names.
 import pg from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
@@ -214,6 +221,17 @@ export function previousCopySteps() {
     ["(signal writes paused)", "lock table public.vehicle_signal_history, public.vehicle_signals_latest in exclusive mode"],
     ["(old customers)", "create temp table old_costumers on commit drop as select costumer_id as id from public.costumers where not demo"],
     [
+      "(mirror customers' cars)",
+      `create temp table old_mirror_vehicles on commit drop as
+         select v.vehicle_id as id from public.vehicle_profiles v
+           join public.costumers c on c.costumer_id = v.costumer_id
+          where c.demo and c.mirror_of_costumer_id is not null`,
+    ],
+    // The mirrored cars stay (staging bookings point at them), but their
+    // signals are copied from production again, like the copied cars'.
+    ["mirrored cars' signal history", `delete from public.vehicle_signal_history where vehicle_id in ${inList("old_mirror_vehicles")}`],
+    ["mirrored cars' current signals", `delete from public.vehicle_signals_latest where vehicle_id in ${inList("old_mirror_vehicles")}`],
+    [
       "(old departments)",
       `create temp table old_departments on commit drop as
          select department_id as id from public.departments where costumer_id in ${inList("old_costumers")}`,
@@ -345,20 +363,49 @@ export function prepareSteps() {
     `(${exists("src_public_user_profiles", "user_id", value)} or ${exists("public.user_profiles", "user_id", value)})`;
   return [
     [
-      "customers already on staging (copied under a new id)",
-      `create temp table costumer_map on commit drop as
-         select s.costumer_id as prod_id, md5('fleetii-staging-copy:' || s.costumer_id::text)::uuid as staging_id
-           from src_public_costumers s where ${exists("public.costumers", "costumer_id", "s.costumer_id")}`,
+      "mirror customers",
+      `create temp table mirror_map on commit drop as
+         select c.costumer_id as staging_id, c.mirror_of_costumer_id as prod_id,
+                (select d.department_id from public.departments d
+                  where d.costumer_id = c.costumer_id order by d.name, d.department_id limit 1) as first_department_id
+           from public.costumers c
+          where c.demo and c.mirror_of_costumer_id is not null`,
     ],
-    ["(their departments)", "update src_public_departments d set costumer_id = m.staging_id from costumer_map m where d.costumer_id = m.prod_id"],
-    ["(their vehicles)", "update src_public_vehicle_profiles v set costumer_id = m.staging_id from costumer_map m where v.costumer_id = m.prod_id"],
-    ["(their users)", "update src_public_user_profiles p set costumer_id = m.staging_id from costumer_map m where p.costumer_id = m.prod_id"],
-    ["(their orders)", "update src_public_costumer_orders o set costumer_id = m.staging_id from costumer_map m where o.costumer_id = m.prod_id"],
     [
-      "(the customers themselves)",
-      `update src_public_costumers s
-          set costumer_id = m.staging_id, name = s.name || ' (kopi fra produktion)', cvr = null
-         from costumer_map m where s.costumer_id = m.prod_id`,
+      "mirror customers: production's 2hire credentials",
+      `update public.costumers c
+          set twohire_client_id = s.twohire_client_id, twohire_client_secret = s.twohire_client_secret
+         from mirror_map m join src_public_costumers s on s.costumer_id = m.prod_id
+        where c.costumer_id = m.staging_id`,
+    ],
+    [
+      "mirrored cars",
+      `create temp table src_mirror_vehicles on commit drop as
+         select v.*, m.staging_id as mirror_costumer_id
+           from src_public_vehicle_profiles v join mirror_map m on m.prod_id = v.costumer_id`,
+    ],
+    [
+      // A car already in the demo customer keeps its staging department; a
+      // new one goes into the customer's first department (by name).
+      "(mirrored cars: placed in the demo customer)",
+      `update src_mirror_vehicles s
+          set costumer_id = s.mirror_costumer_id,
+              department_id = coalesce(
+                (select p.department_id from public.vehicle_profiles p
+                  where p.vehicle_id = s.vehicle_id and p.costumer_id = s.mirror_costumer_id),
+                (select m.first_department_id from mirror_map m where m.staging_id = s.mirror_costumer_id))`,
+    ],
+    ["(mirrored cars: out of the plain copy)", "delete from src_public_vehicle_profiles where vehicle_id in (select vehicle_id from src_mirror_vehicles)"],
+    [
+      // FLEETii exists in both databases (staging's is a demo customer), and a
+      // mirrored customer's cars go to its mirror: neither is copied as a
+      // customer of its own. Their departments, users, bookings and orders
+      // fall away in the steps below. Replaces the view-only
+      // "FLEETii (kopi fra produktion)" copy of 2026-12-22 (step 5).
+      "production customers not copied (already on staging, or mirrored)",
+      `delete from src_public_costumers s
+        where ${exists("public.costumers", "costumer_id", "s.costumer_id")}
+           or s.costumer_id in (select prod_id from mirror_map)`,
     ],
     [
       "sysadm scope pointers cleared",
@@ -452,11 +499,13 @@ export function prepareSteps() {
     ],
     [
       "current signals left out",
-      `delete from src_public_vehicle_signals_latest s where not ${exists("src_public_vehicle_profiles", "vehicle_id", "s.vehicle_id")}`,
+      `delete from src_public_vehicle_signals_latest s
+        where not ${exists("src_public_vehicle_profiles", "vehicle_id", "s.vehicle_id")}
+          and not ${exists("src_mirror_vehicles", "vehicle_id", "s.vehicle_id")}`,
     ],
     [
-      "customers scrubbed (demo=false, no 2hire credentials)",
-      "update src_public_costumers set demo = false, twohire_client_id = null, twohire_client_secret = null",
+      "customers scrubbed (demo=false, no mirror, no 2hire credentials)",
+      "update src_public_costumers set demo = false, mirror_of_costumer_id = null, twohire_client_id = null, twohire_client_secret = null",
     ],
     [
       "users locked out (no password, banned)",
@@ -473,9 +522,42 @@ export function prepareSteps() {
   ];
 }
 
+/**
+ * Removes the cars that have left a mirrored production customer from its
+ * staging mirror, with their staging bookings (and drop-in rows) and
+ * department grants; their signals are already gone (previousCopySteps).
+ * Runs after prepareSteps, with foreign keys on.
+ */
+export function mirrorRemovalSteps() {
+  const gone = `(select v.vehicle_id from public.vehicle_profiles v
+                  join mirror_map m on m.staging_id = v.costumer_id
+                 where not exists (select 1 from src_mirror_vehicles s where s.vehicle_id = v.vehicle_id))`;
+  return [
+    ["(mirrored cars gone from production)", `create temp table mirror_gone on commit drop as select vehicle_id as id from ${gone} x`],
+    ["(their guest log)", "delete from public.guest_access_log where booking_id in (select booking_id from public.bookings where vehicle_id in (select id from mirror_gone))"],
+    ["(their drop-in guests)", "delete from public.booking_guests where booking_id in (select booking_id from public.bookings where vehicle_id in (select id from mirror_gone))"],
+    ["(their bookings)", "delete from public.bookings where vehicle_id in (select id from mirror_gone)"],
+    ["(their department grants)", "delete from public.vehicle_departments where vehicle_id in (select id from mirror_gone)"],
+    ["mirrored cars removed (gone from production)", "delete from public.vehicle_profiles where vehicle_id in (select id from mirror_gone)"],
+  ];
+}
+
+/** Inserts or updates the mirrored cars in their demo customers (see prepareSteps); production's car details win, the staging placement was set there. Triggers are off at this point (see main). */
+async function upsertMirroredVehicles(staging, columns) {
+  const names = columns["public.vehicle_profiles"];
+  const columnList = names.map(quoteIdent).join(", ");
+  const updates = names.filter((n) => n !== "vehicle_id").map((n) => `${quoteIdent(n)} = excluded.${quoteIdent(n)}`).join(", ");
+  const result = await staging.query(
+    `insert into public.vehicle_profiles (${columnList}) select ${columnList} from src_mirror_vehicles
+     on conflict (vehicle_id) do update set ${updates}`,
+  );
+  log(`mirrored cars upserted: ${result.rowCount ?? 0}`);
+  return result.rowCount ?? 0;
+}
+
 /** Runs prepareSteps() on staging (see there) and prints what each step did. */
 async function prepareSourceRows(staging) {
-  const counts = await runSteps(staging, prepareSteps());
+  const counts = { ...(await runSteps(staging, prepareSteps())), ...(await runSteps(staging, mirrorRemovalSteps())) };
   for (const [label, count] of Object.entries(counts)) {
     if (!label.startsWith("(")) log(`  ${label}: ${count}`);
   }
@@ -535,9 +617,11 @@ async function insertSourceRows(staging, columns) {
   return counts;
 }
 
-/** Streams the last `days` days of signal history for the copied vehicles straight into staging. */
+/** Streams the last `days` days of signal history for the copied and mirrored vehicles straight into staging. */
 async function copyHistory(prod, staging, columns, days) {
-  const { rows } = await staging.query("select vehicle_id from src_public_vehicle_profiles");
+  const { rows } = await staging.query(
+    "select vehicle_id from src_public_vehicle_profiles union select vehicle_id from src_mirror_vehicles",
+  );
   const vehicleIds = rows.map((r) => r.vehicle_id);
   if (vehicleIds.length === 0) return 0;
   const key = HISTORY_TABLE.join(".");
@@ -617,13 +701,20 @@ function writeSummary({ dryRun, signalDays, deleted, read, inserted }) {
   appendFileSync(file, `${lines.join("\n")}\n`);
 }
 
+/** Staging's own number of history days (staging_signal_days(), supabase/staging_signal_retention.sql); 7 if that function isn't there yet. */
+async function stagingSignalDays(staging) {
+  const { rows } = await staging.query("select to_regprocedure('public.staging_signal_days()') is not null as has_setting");
+  if (!rows[0].has_setting) return 7;
+  return (await staging.query("select public.staging_signal_days() as days")).rows[0].days;
+}
+
 /** The whole refresh; see the file comment. */
 async function main() {
   const prodUrl = checkConnectionTarget(process.env.PROD_DATABASE_URL, PRODUCTION_REF, STAGING_REF, "PROD_DATABASE_URL");
   const stagingUrl = checkConnectionTarget(process.env.STAGING_DATABASE_URL, STAGING_REF, PRODUCTION_REF, "STAGING_DATABASE_URL");
-  const signalDays = parseSignalDays(process.env.SIGNAL_DAYS);
+  const requestedDays = parseSignalDays(process.env.SIGNAL_DAYS);
   const dryRun = parseDryRun(process.env.DRY_RUN);
-  log(`staging refresh: ${dryRun ? "DRY RUN (rolled back at the end)" : "REAL RUN"}, signal history ${signalDays} days`);
+  log(`staging refresh: ${dryRun ? "DRY RUN (rolled back at the end)" : "REAL RUN"}`);
 
   const prod = await connect(prodUrl, "production");
   const staging = await connect(stagingUrl, "staging");
@@ -631,6 +722,8 @@ async function main() {
   try {
     await prod.query("begin isolation level repeatable read read only");
     await checkDatabases(prod, staging);
+    const signalDays = requestedDays ?? (await stagingSignalDays(staging));
+    log(`signal history: ${signalDays} days${requestedDays ? " (set for this run)" : " (staging's signal_days setting)"}`);
     const columns = await checkSchemas(prod, staging);
 
     await staging.query("begin");
@@ -646,6 +739,7 @@ async function main() {
     // Supabase via SET (LOCAL: ends with the transaction).
     await staging.query("set local session_replication_role = replica");
     const inserted = await insertSourceRows(staging, columns);
+    inserted["mirrored cars"] = await upsertMirroredVehicles(staging, columns);
     inserted[HISTORY_TABLE.join(".")] = await copyHistory(prod, staging, columns, signalDays);
     await staging.query("set local session_replication_role = origin");
     await analyzeCopiedTables(staging);

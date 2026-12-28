@@ -6,7 +6,9 @@
 // Added 2026-12-22 (staging rework, step 4).
 //
 // Each run:
-// 1. Finds the copied cars: vehicles of non-demo customers.
+// 1. Finds the cars that come from production: vehicles of non-demo
+//    customers (the copy) and of mirror customers (live demo customer,
+//    costumers.mirror_of_costumer_id, 2026-12-28).
 // 2. Reads production's last WINDOW_MINUTES of signal history and
 //    current state for them, through the read-only login
 //    staging_signal_reader (supabase/staging_signal_reader.sql, connection
@@ -17,6 +19,8 @@
 //    upsert_vehicle_signal_if_newer, exactly the rows production's webhook
 //    applied there, and sends the same live-map messages it sends
 //    (_shared/fleetBroadcast.ts).
+// 5. Prunes those cars' history older than staging's 'signal_days' setting
+//    (default 7; supabase/staging_signal_retention.sql), a batch per run.
 // The overlapping window makes each run idempotent and covers a missed run
 // or a late delivery. Production is only ever read, and production never
 // depends on staging.
@@ -40,6 +44,9 @@ import {
 
 /** How far back each run looks. Runs every minute, so this mostly re-reads rows it already has; the overlap is what makes a missed run or a late 2hire delivery harmless. */
 const WINDOW_MINUTES = 30;
+
+/** History rows deleted per run at most (prune_staging_signal_history): a day of all copied cars is about 50k rows, so this keeps up easily without long deletes. */
+const PRUNE_BATCH = 5000;
 
 /** Rows per history insert request. */
 const INSERT_BATCH = 500;
@@ -103,11 +110,19 @@ const functionHandler = async () => {
   if (!adminClientResult.ok) return json({ error: adminClientResult.error }, 500);
   const { admin } = adminClientResult;
 
-  // 1. The copied cars: every vehicle of a non-demo customer.
+  // 1. The cars that come from production: every vehicle of a non-demo
+  // customer, or of a mirror customer.
+  const { data: sourceCostumers, error: costumersError } = await admin
+    .from("costumers")
+    .select("costumer_id")
+    .or("demo.eq.false,mirror_of_costumer_id.not.is.null");
+  if (costumersError) return json({ error: `costumers: ${costumersError.message}` }, 500);
+  const sourceCostumerIds = (sourceCostumers ?? []).map((c) => c.costumer_id as string);
+  if (sourceCostumerIds.length === 0) return new Response(null, { status: 204 });
   const { data: vehicles, error: vehiclesError } = await admin
     .from("vehicle_profiles")
-    .select("vehicle_id, costumers!inner(demo)")
-    .eq("costumers.demo", false);
+    .select("vehicle_id")
+    .in("costumer_id", sourceCostumerIds);
   if (vehiclesError) return json({ error: `vehicle_profiles: ${vehiclesError.message}` }, 500);
   const vehicleIds = (vehicles ?? []).map((v) => v.vehicle_id as string);
   if (vehicleIds.length === 0) return new Response(null, { status: 204 });
@@ -159,8 +174,15 @@ const functionHandler = async () => {
     }
   }
 
+  // 5. Keep the history at staging's signal_days. Best effort: a failed
+  // prune is retried on the next run and never fails the sync.
+  let pruned = 0;
+  const { data: prunedRows, error: pruneError } = await admin.rpc("prune_staging_signal_history", { p_limit: PRUNE_BATCH });
+  if (pruneError) console.error("[staging-signal-sync] prune failed:", pruneError.message);
+  else pruned = typeof prunedRows === "number" ? prunedRows : 0;
+
   console.log(
-    `[staging-signal-sync] ${vehicleIds.length} copied cars: ${production.history.length} history rows read, ` +
+    `[staging-signal-sync] ${vehicleIds.length} production cars, ${pruned} old history rows pruned: ${production.history.length} history rows read, ` +
       `${applied} current-state updates applied`,
   );
   return new Response(null, { status: 200 });
