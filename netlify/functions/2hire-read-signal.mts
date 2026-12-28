@@ -73,10 +73,12 @@ const functionHandler = async (req: Request) => {
   // any error so the page can show what was actually asked (the plate is
   // already resolved to 2hire's own vehicle_id here). No credentials in it —
   // the bearer token travels in a header.
-  const request = `GET ${getVehicleSignalUrl(vehicle.vehicle_id, kind, signal)}`;
+  let request = `GET ${getVehicleSignalUrl(vehicle.vehicle_id, kind, signal)}`;
 
   try {
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id });
+    // allowMirror: a read only, so a staging mirror customer's cars may be read on production's 2hire.
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, allowMirror: true });
+    request = `GET ${getVehicleSignalUrl(vehicle.vehicle_id, kind, signal, credentials)}`;
     const reading =
       kind === "generic"
         ? await fetchGenericVehicleSignal(vehicle.vehicle_id, signal, credentials)

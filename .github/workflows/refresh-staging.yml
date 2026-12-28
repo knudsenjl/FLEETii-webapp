@@ -15,9 +15,9 @@ on:
         type: boolean
         default: true
       signal_days:
-        description: "Days of signal history to copy (1-365)"
+        description: "Days of signal history to copy (1-365). Blank = staging's own signal_days setting (default 7)"
         type: string
-        default: "30"
+        default: ""
 
 # Never two refreshes at once; a second press waits for the first.
 concurrency:

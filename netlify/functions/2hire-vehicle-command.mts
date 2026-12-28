@@ -131,8 +131,10 @@ const functionHandler = async (req: Request) => {
       }
     }
 
+    // allowMirror: commands reach a staging mirror customer's real cars (live demo customer, 2026-12-28).
     const credentials = await resolveTwoHireCredentials(admin, {
       costumerId: vehicle.costumer_id,
+      allowMirror: true,
     });
 
     try {

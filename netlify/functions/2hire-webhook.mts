@@ -40,6 +40,15 @@
 // topic; sending to both here is just picking the right addressees, not the
 // security boundary itself.
 //
+// Forward to staging (2026-12-28): after a reading is stored, readings of
+// the customers in STAGING_FORWARD_COSTUMER_IDS are passed on to staging's
+// mirror customer (_shared/signalForward.ts), after the answer to 2hire,
+// through context.waitUntil. Off unless its env vars are set (production
+// site only); a failure there is only logged and never changes the answer.
+//
+// The two writes go through recordSignalReading (_shared/persistVehicleSignal.ts),
+// shared with staging-signal-forward.mts.
+//
 // Docs: https://developer.2hire.io/docs/receiving-signals
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isWebhookSignatureValid } from "./_shared/webhookSignature.js";
@@ -47,6 +56,8 @@ import { TRACKED_SPECIFIC_SIGNALS } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 import { broadcastToFleetTopics } from "./_shared/fleetBroadcast.js";
+import { recordSignalReading } from "./_shared/persistVehicleSignal.js";
+import { forwardConfig, forwardReadingToStaging } from "./_shared/signalForward.js";
 
 const TOPIC_PATTERN = /^vehicle:([^:]+):(generic|specific):([a-z_]+)$/;
 
@@ -56,7 +67,10 @@ const SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE = new Set<string>(TRACKED_SPECIF
 type SignalPayload = { timestamp: number; data: Record<string, unknown> };
 type WebhookBody = { topic: string; payload: SignalPayload };
 
-const functionHandler = async (req: Request) => {
+/** The part of Netlify's Function context used here (no @netlify/functions dependency). */
+type FunctionContext = { waitUntil?: (promise: Promise<unknown>) => void };
+
+const functionHandler = async (req: Request, context?: FunctionContext) => {
   const url = new URL(req.url);
 
   // WebSub-style subscription confirmation: 2hire GETs the callback once
@@ -167,87 +181,54 @@ const functionHandler = async (req: Request) => {
 
   // Every signal delivery gets a history row — generic or specific, known
   // or not, see this file's own header comment and
-  // vehicle_signal_history_table.sql. Upsert (ignoring a conflicting row)
-  // rather than a plain insert: 2hire sends every real signal reading
-  // TWICE, seconds apart, with the exact same signal_timestamp both times
-  // (confirmed 2026-09-10/11 — its own send-twice-for-reliability dispatch
-  // design, unrelated to the now-fixed duplicate-subscription bug). The
-  // vehicle_signal_history_delivery_unique.sql migration's uniqueness
-  // constraint on (vehicle_id, signal_type, signal_timestamp) is what makes
-  // this actually dedupe rather than just suppress a real error — without
-  // that constraint this upsert behaves identically to insert.
-  const { error: historyError } = await admin.from("vehicle_signal_history").upsert(
-    {
-      vehicle_id: vehicleId,
-      signal_type: signal,
-      signal_value: body.payload.data,
-      signal_timestamp: new Date(body.payload.timestamp).toISOString(),
-    },
-    { onConflict: "vehicle_id,signal_type,signal_timestamp", ignoreDuplicates: true },
-  );
-  if (historyError) {
-    // Postgres FK-violation code — 2hire is reporting a signal for a
-    // vehicle_id vehicle_profiles has never heard of. Confirmed 2026-09-10
-    // this is a real, expected case (not just a hypothetical): the webhook
-    // subscription is a wildcard covering every vehicle 2hire's account
-    // knows about, which can include a device already registered on 2hire's
-    // side but not yet (or never) onboarded into FLEETii through "Opret
-    // køretøj" — a deleted-without-unsubscribing vehicle would look
-    // identical here too. Retrying can never fix either case — the vehicle
-    // won't suddenly appear in vehicle_profiles — so acknowledge with 200
-    // rather than 500, which would otherwise make 2hire retry the same
-    // undeliverable signal forever. Still logged clearly (unlike every
-    // other silent-drop path this file already guards against) so an
-    // unrecognized vehicle_id stays visible for investigation rather than
-    // quietly vanishing.
-    if (historyError.code === "23503") {
+  // vehicle_signal_history_table.sql (duplicates ignored: 2hire sends every
+  // reading twice with the same signal_timestamp, see recordSignalReading).
+  //
+  // GENERIC signals, plus the small explicit allowlist of "specific"
+  // signals in SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE above, also update
+  // vehicle_signals "current state" — every OTHER "specific" signal's name
+  // varies by vehicle profile and could coincidentally collide with a
+  // generic one (e.g. some OEM's own "online"), so those get the history
+  // row only. upsert_vehicle_signal_if_newer() guards against a stale,
+  // out-of-order delivery overwriting a fresher one; `signalApplied`
+  // (false for a stale or history-only reading) gates the live broadcasts
+  // below, so a discarded stale delivery can't flash the map to a wrong
+  // position.
+  const timestampIso = new Date(body.payload.timestamp).toISOString();
+  const applyCurrent = topicKind === "generic" || SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE.has(signal);
+  const recorded = await recordSignalReading(admin, { vehicleId, signal, timestampIso, data: body.payload.data, applyCurrent });
+  if (!recorded.ok) {
+    // Foreign-key violation on the history row — 2hire is reporting a
+    // signal for a vehicle_id vehicle_profiles has never heard of. A real,
+    // expected case (confirmed 2026-09-10): the subscription is a wildcard
+    // covering every vehicle 2hire's account knows, which can include a
+    // device registered there but not (yet) onboarded into FLEETii, or one
+    // deleted here without being unsubscribed there. Retrying can never fix
+    // it, so acknowledge with 200 rather than 500 (which would make 2hire
+    // retry forever), but log it so it stays visible.
+    if (recorded.unknownVehicle) {
       console.warn(
         `[2hire-webhook] ignoring ${topicKind}/${signal} for unknown vehicle_id ${vehicleId} (not in vehicle_profiles — registered with 2hire but not yet onboarded into FLEETii, or deleted here without being unsubscribed there).`,
       );
       return json({ ok: true }, 200);
     }
-    console.error("[2hire-webhook] failed to record signal history:", historyError);
-    return json({ error: historyError.message }, 500);
+    console.error("[2hire-webhook] failed to record signal:", recorded.message);
+    return json({ error: recorded.message }, 500);
+  }
+  const signalApplied = recorded.applied;
+  if (applyCurrent && !signalApplied) {
+    console.log(`[2hire-webhook] ${signal} for vehicle ${vehicleId} was NOT applied to current state (stale/out-of-order delivery, per upsert_vehicle_signal_if_newer).`);
   }
 
-  // GENERIC signals, plus the small explicit allowlist of "specific"
-  // signals in SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE above, update
-  // vehicle_signals "current state" — every OTHER "specific" signal's name
-  // varies by vehicle profile and could coincidentally collide with a
-  // generic one (e.g. some OEM's own "online"), so those are never passed
-  // here at all. Already preserved in the history insert above either way,
-  // so there's nothing lost by leaving an unlisted specific signal out of
-  // "current state".
-  //
-  // upsert_vehicle_signal_if_newer() (see
-  // vehicle_signals_upsert_if_newer_function.sql) is both the column
-  // mapping for every currently-recognized generic signal AND a guard
-  // against a stale, out-of-order delivery clobbering a fresher one already
-  // stored — a plain `.upsert()` here had neither check, so two concurrent
-  // deliveries for the same vehicle+signal could let whichever one
-  // committed LAST silently win regardless of which payload was actually
-  // newer. An unrecognized generic signal is still passed through — the
-  // function's own ELSE branch just does nothing for it, same as before.
-  // `signalApplied` (false for a rejected-as-stale or unrecognized signal)
-  // also gates the live position broadcast below, so a discarded stale
-  // delivery can't flash the map to a wrong position on its way to being
-  // correctly ignored here.
-  let signalApplied = false;
-  if (topicKind === "generic" || SPECIFIC_SIGNALS_APPLIED_TO_CURRENT_STATE.has(signal)) {
-    const { data, error } = await admin.rpc("upsert_vehicle_signal_if_newer", {
-      p_vehicle_id: vehicleId,
-      p_signal: signal,
-      p_timestamp: new Date(body.payload.timestamp).toISOString(),
-      p_data: body.payload.data,
-    });
-    if (error) {
-      console.error("[2hire-webhook] failed to persist signal:", error);
-      return json({ error: error.message }, 500);
-    }
-    signalApplied = Boolean(data);
-    if (!signalApplied) {
-      console.log(`[2hire-webhook] ${signal} for vehicle ${vehicleId} was NOT applied to current state (stale/out-of-order delivery, per upsert_vehicle_signal_if_newer).`);
-    }
+  // Stored: pass it on to staging's mirror customer if this car is one of
+  // the forwarded customers' (see the header comment). After the answer to
+  // 2hire when the platform offers waitUntil; otherwise awaited (it never
+  // throws and gives up after 3 s).
+  const forward = forwardConfig();
+  if (forward) {
+    const sending = forwardReadingToStaging(admin, { vehicleId, signal, timestampIso, data: body.payload.data, applyCurrent }, forward);
+    if (context?.waitUntil) context.waitUntil(sending);
+    else await sending;
   }
 
   // Pushes the new position straight to any connected browser (see
@@ -289,7 +270,7 @@ const functionHandler = async (req: Request) => {
       await broadcastToFleetTopics(admin, vehicleId, "trip_detected", {
         vehicleId,
         tripDetected: Boolean(body.payload.data.value),
-        updatedAtIso: new Date(body.payload.timestamp).toISOString(),
+        updatedAtIso: timestampIso,
       });
     } catch (broadcastError) {
       console.error("[2hire-webhook] failed to broadcast trip_detected:", broadcastError);

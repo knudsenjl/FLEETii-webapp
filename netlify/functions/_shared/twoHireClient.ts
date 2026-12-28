@@ -40,8 +40,19 @@ export function getTwoHireBaseUrl(): string {
   );
 }
 
-/** One 2hire sub-account's (or the global FLEETii account's) client_id/client_secret — see resolveTwoHireCredentials() in _shared/twoHireCredentials.ts for how the right one gets picked for a given operation. */
-export type TwoHireCredentials = { clientId: string; clientSecret: string };
+/**
+ * One 2hire sub-account's (or the global FLEETii account's) client_id/client_secret — see resolveTwoHireCredentials() in _shared/twoHireCredentials.ts for how the right one gets picked for a given operation.
+ * `baseUrl` (live demo customer, 2026-12-28): the 2hire host these credentials belong to, when it isn't this site's own (getTwoHireBaseUrl). Only set on staging for a customer that mirrors production's cars, whose credentials are production's; everything else leaves it out.
+ */
+export type TwoHireCredentials = { clientId: string; clientSecret: string; baseUrl?: string };
+
+/** 2hire's production host, for credentials that belong there whatever this site's own host is (see TwoHireCredentials.baseUrl). */
+export const TWOHIRE_PRODUCTION_BASE_URL = "https://adapter.2hire.io";
+
+/** The 2hire host to call with `credentials`: their own baseUrl when set, else this site's (getTwoHireBaseUrl). */
+export function twoHireHostFor(credentials?: TwoHireCredentials): string {
+  return credentials?.baseUrl ?? getTwoHireBaseUrl();
+}
 
 /** The single global/sysadm credential, read from TWOHIRE_CLIENT_ID/SECRET — used only by explicitly cross-costumer sysadm tooling (2hire-raw-command.mts, 2hire-subscribe.mts); every vehicle/order operation authenticates as its costumer instead (see resolveTwoHireCredentials). This is the ONLY place in the codebase that reads these two env vars. */
 export function getGlobalCredentials(): TwoHireCredentials {
@@ -59,7 +70,7 @@ type CachedToken = {
   expiresAt: number; // ms since epoch
 };
 
-/** One cached token per credential set, keyed by clientId — a single bare variable would either leak one costumer's token into another costumer's calls, or thrash on every request once more than one credential set is in play. */
+/** One cached token per credential set, keyed by host + clientId (the same client id could in principle exist on both 2hire hosts) — a single bare variable would either leak one costumer's token into another costumer's calls, or thrash on every request once more than one credential set is in play. */
 const tokenCache = new Map<string, CachedToken>();
 
 function isExpired(token: CachedToken): boolean {
@@ -68,7 +79,7 @@ function isExpired(token: CachedToken): boolean {
 }
 
 async function requestNewToken(credentials: TwoHireCredentials): Promise<CachedToken> {
-  const response = await fetchWithTimeout(`${getTwoHireBaseUrl()}/api/v1/auth`, {
+  const response = await fetchWithTimeout(`${twoHireHostFor(credentials)}/api/v1/auth`, {
     label: "2hire",
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -89,10 +100,11 @@ async function requestNewToken(credentials: TwoHireCredentials): Promise<CachedT
 
 /** Returns a cached 2hire access token for the given credential set, fetching a new one if missing or expired. */
 export async function getTwoHireAccessToken(credentials: TwoHireCredentials): Promise<CachedToken> {
-  const cached = tokenCache.get(credentials.clientId);
+  const cacheKey = `${twoHireHostFor(credentials)}|${credentials.clientId}`;
+  const cached = tokenCache.get(cacheKey);
   if (!cached || isExpired(cached)) {
     const fresh = await requestNewToken(credentials);
-    tokenCache.set(credentials.clientId, fresh);
+    tokenCache.set(cacheKey, fresh);
     return fresh;
   }
   return cached;
@@ -129,7 +141,7 @@ async function setWebhookSubscription(
   }
 
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(`${getTwoHireBaseUrl()}/api/v1/webhook`, {
+  const response = await fetchWithTimeout(`${twoHireHostFor(credentials)}/api/v1/webhook`, {
     label: "2hire",
     method: "POST",
     headers: {
@@ -212,7 +224,7 @@ export type TwoHireBoardProfile = Record<string, unknown>;
 /** Lists the 2hire-board vehicle-configuration profiles available to pick a `profileId` from for registerVehicle(). The confirmed real response shape wraps the array as {profiles: [...]} (see TwoHireBoardProfile's own doc comment) — a bare array is also accepted defensively, though not known to actually occur. */
 export async function getTwoHireBoardProfiles(credentials: TwoHireCredentials): Promise<TwoHireBoardProfile[]> {
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(`${getTwoHireBaseUrl()}/api/v1/connectivity-provider/2hire-board/profile`, {
+  const response = await fetchWithTimeout(`${twoHireHostFor(credentials)}/api/v1/connectivity-provider/2hire-board/profile`, {
     label: "2hire",
     headers: { Authorization: `${token.tokenType} ${token.value}` },
   });
@@ -255,7 +267,7 @@ export async function registerVehicle(
   credentials: TwoHireCredentials,
 ): Promise<{ vehicleId: string }> {
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(`${getTwoHireBaseUrl()}/api/v1/vehicle/register`, {
+  const response = await fetchWithTimeout(`${twoHireHostFor(credentials)}/api/v1/vehicle/register`, {
     label: "2hire",
     method: "PUT",
     headers: {
@@ -288,7 +300,7 @@ export async function registerVehicle(
  */
 export async function deregisterVehicle(vehicleId: string, credentials: TwoHireCredentials): Promise<void> {
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(`${getTwoHireBaseUrl()}/api/v1/vehicle/deregister`, {
+  const response = await fetchWithTimeout(`${twoHireHostFor(credentials)}/api/v1/vehicle/deregister`, {
     label: "2hire",
     method: "PUT",
     headers: {
@@ -307,8 +319,8 @@ export async function deregisterVehicle(vehicleId: string, credentials: TwoHireC
 export type TwoHireSignalReading = { data: Record<string, unknown>; timestampMs: number };
 
 /** The URL fetchVehicleSignal GETs for one vehicle+signal. Exported so 2hire-read-signal.mts can show the exact request it sent (TestCenterPage.tsx's "Signalværdi" section) without rebuilding the path by hand. */
-export function getVehicleSignalUrl(vehicleId: string, kind: "generic" | "specific", signal: string): string {
-  return `${getTwoHireBaseUrl()}/api/v1/vehicle/${encodeURIComponent(vehicleId)}/signal/${kind}/${encodeURIComponent(signal)}`;
+export function getVehicleSignalUrl(vehicleId: string, kind: "generic" | "specific", signal: string, credentials?: TwoHireCredentials): string {
+  return `${twoHireHostFor(credentials)}/api/v1/vehicle/${encodeURIComponent(vehicleId)}/signal/${kind}/${encodeURIComponent(signal)}`;
 }
 
 /**
@@ -329,7 +341,7 @@ async function fetchVehicleSignal(
   credentials: TwoHireCredentials,
 ): Promise<TwoHireSignalReading | null> {
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(getVehicleSignalUrl(vehicleId, kind, signal), {
+  const response = await fetchWithTimeout(getVehicleSignalUrl(vehicleId, kind, signal, credentials), {
     label: "2hire",
     headers: { Authorization: `${token.tokenType} ${token.value}` },
   });
@@ -396,8 +408,8 @@ export type TwoHireSignalHistoryPage = {
 };
 
 /** The URL fetchSignalHistory POSTs to. Exported so 2hire-signal-history.mts can show the exact request it sent (TestCenterPage.tsx's "Signalhistorik"). */
-export function getSignalHistoryUrl(): string {
-  return `${getTwoHireBaseUrl()}/api/v1/signals`;
+export function getSignalHistoryUrl(credentials?: TwoHireCredentials): string {
+  return `${twoHireHostFor(credentials)}/api/v1/signals`;
 }
 
 /**
@@ -414,7 +426,7 @@ export async function fetchSignalHistory(
   credentials: TwoHireCredentials,
 ): Promise<TwoHireSignalHistoryPage> {
   const token = await getTwoHireAccessToken(credentials);
-  const response = await fetchWithTimeout(getSignalHistoryUrl(), {
+  const response = await fetchWithTimeout(getSignalHistoryUrl(credentials), {
     label: "2hire",
     method: "POST",
     headers: {
@@ -464,7 +476,7 @@ export async function sendGenericCommand(
 ): Promise<void> {
   const token = await getTwoHireAccessToken(credentials);
   const response = await fetchWithTimeout(
-    `${getTwoHireBaseUrl()}/api/v1/vehicle/${encodeURIComponent(vehicleId)}/command/generic/${command}`,
+    `${twoHireHostFor(credentials)}/api/v1/vehicle/${encodeURIComponent(vehicleId)}/command/generic/${command}`,
     {
       label: "2hire",
       method: "POST",
