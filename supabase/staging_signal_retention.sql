@@ -83,7 +83,33 @@ begin
 end
 $$;
 
+-- True while another session holds the refresh's EXCLUSIVE lock on the
+-- signal history (scripts/refresh-staging/refresh-staging.mjs, "signal
+-- writes paused"). staging-signal-sync asks this first and skips the minute
+-- quietly instead of waiting into a statement timeout and an error alert
+-- (added 2026-12-28). pg_locks is readable without extra rights; security
+-- definer only keeps the answer independent of the caller.
+create or replace function public.staging_signal_writes_paused()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from pg_catalog.pg_locks l
+     where l.locktype = 'relation'
+       and l.relation = 'public.vehicle_signal_history'::regclass
+       and l.mode = 'ExclusiveLock'
+       and l.granted
+       and l.pid <> pg_catalog.pg_backend_pid()
+  )
+$$;
+
 revoke execute on function public.staging_signal_days() from public, anon, authenticated;
 revoke execute on function public.prune_staging_signal_history(integer) from public, anon, authenticated;
 grant execute on function public.staging_signal_days() to service_role;
 grant execute on function public.prune_staging_signal_history(integer) to service_role;
+revoke execute on function public.staging_signal_writes_paused() from public, anon, authenticated;
+grant execute on function public.staging_signal_writes_paused() to service_role;
