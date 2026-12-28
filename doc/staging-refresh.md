@@ -150,6 +150,11 @@ a scheduled function on staging. Added 2026-12-22.
 3. Redeploy staging. The first run after a password change fails once (the
    pooler still holds the old password); the next runs work.
 
+While a refresh runs, it locks the signal tables. The sync then skips each
+minute quietly (`staging_signal_writes_paused()`) and catches up on the
+first run after the refresh, so a refresh no longer sends error alerts
+from staging-signal-sync (since 2026-12-28).
+
 ## Live forward for the mirror customers' cars
 
 The per-minute pull lags up to a minute. For the mirror customers' cars,

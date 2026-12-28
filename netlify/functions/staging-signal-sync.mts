@@ -21,6 +21,12 @@
 //    (_shared/fleetBroadcast.ts).
 // 5. Prunes those cars' history older than staging's 'signal_days' setting
 //    (default 7; supabase/staging_signal_retention.sql), a batch per run.
+// While a staging refresh runs, it locks the signal tables ("signal writes
+// paused", scripts/refresh-staging/refresh-staging.mjs). The run then skips
+// quietly (staging_signal_writes_paused(), supabase/staging_signal_retention.sql)
+// instead of waiting into a statement timeout and an error alert; the next
+// run after the refresh catches up through the overlapping window.
+//
 // The overlapping window makes each run idempotent and covers a missed run
 // or a late delivery. Production is only ever read, and production never
 // depends on staging.
@@ -29,6 +35,7 @@
 // returns at once: it only acts when it talks to the staging database
 // (_shared/environment.ts).
 import pg from "pg";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isStagingEnvironment } from "./_shared/environment.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -50,6 +57,30 @@ const PRUNE_BATCH = 5000;
 
 /** Rows per history insert request. */
 const INSERT_BATCH = 500;
+
+/** Postgres "query_canceled", which a statement timeout raises. */
+const STATEMENT_TIMEOUT = "57014";
+
+/** True while a staging refresh holds the signal tables. If the check itself fails, false: the run goes on and any real error is reported as before. */
+async function writesPaused(admin: SupabaseClient): Promise<boolean> {
+  const { data, error } = await admin.rpc("staging_signal_writes_paused");
+  if (error) {
+    console.warn("[staging-signal-sync] staging_signal_writes_paused failed:", error.message);
+    return false;
+  }
+  return data === true;
+}
+
+/**
+ * A quiet 204 if `error` is a statement timeout caused by a refresh that
+ * took the lock after this run's first check; otherwise null, and the caller
+ * reports the error as usual.
+ */
+async function skippedForRefresh(admin: SupabaseClient, error: { code?: string }): Promise<Response | null> {
+  if (error.code !== STATEMENT_TIMEOUT || !(await writesPaused(admin))) return null;
+  console.log("[staging-signal-sync] a staging refresh started during this run — skipped.");
+  return new Response(null, { status: 204 });
+}
 
 /** One vehicle_signal_history row as read from production. */
 type HistoryRow = {
@@ -110,6 +141,12 @@ const functionHandler = async () => {
   if (!adminClientResult.ok) return json({ error: adminClientResult.error }, 500);
   const { admin } = adminClientResult;
 
+  // A refresh holds the signal tables: skip this minute (see the top of this file).
+  if (await writesPaused(admin)) {
+    console.log("[staging-signal-sync] a staging refresh is running — skipped this minute.");
+    return new Response(null, { status: 204 });
+  }
+
   // 1. The cars that come from production: every vehicle of a non-demo
   // customer, or of a mirror customer.
   const { data: sourceCostumers, error: costumersError } = await admin
@@ -142,7 +179,7 @@ const functionHandler = async () => {
       })),
       { onConflict: "vehicle_id,signal_type,signal_timestamp", ignoreDuplicates: true },
     );
-    if (error) return json({ error: `vehicle_signal_history: ${error.message}` }, 500);
+    if (error) return (await skippedForRefresh(admin, error)) ?? json({ error: `vehicle_signal_history: ${error.message}` }, 500);
   }
 
   // 4. Newer current state, then the live-map messages for what was applied.
@@ -160,7 +197,7 @@ const functionHandler = async () => {
       p_timestamp: row.signal_timestamp,
       p_data: row.signal_value,
     });
-    if (error) return json({ error: `upsert_vehicle_signal_if_newer: ${error.message}` }, 500);
+    if (error) return (await skippedForRefresh(admin, error)) ?? json({ error: `upsert_vehicle_signal_if_newer: ${error.message}` }, 500);
     if (!data) continue;
     applied++;
     const update = liveUpdateFor(row);
