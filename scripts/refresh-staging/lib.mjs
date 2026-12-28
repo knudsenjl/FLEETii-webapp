@@ -43,9 +43,9 @@ export function checkConnectionTarget(rawUrl, expectedRef, otherRef, label) {
   return url.toString();
 }
 
-/** Days of vehicle_signal_history to copy: a whole number 1–365, 30 when empty. */
+/** Days of vehicle_signal_history to copy: a whole number 1–365, or null when empty (then staging's own signal_days setting applies, see refresh-staging.mjs). */
 export function parseSignalDays(value) {
-  if (value === undefined || value === null || String(value).trim() === "") return 30;
+  if (value === undefined || value === null || String(value).trim() === "") return null;
   const text = String(value).trim();
   if (!/^\d+$/.test(text)) throw new Error(`SIGNAL_DAYS must be a whole number, got "${text}"`);
   const days = Number(text);

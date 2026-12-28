@@ -182,6 +182,8 @@ const functionHandler = async (req: Request) => {
     locked,
     actor: { user_id: authResult.userId },
     logTag: "set-vehicle-lock",
+    // Logged-in users may lock/unlock a staging mirror customer's real cars (live demo customer); guest links may not.
+    allowMirror: true,
   });
   if (!result.ok) {
     return json({ error: result.error }, result.status);

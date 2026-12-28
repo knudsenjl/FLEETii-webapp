@@ -97,10 +97,12 @@ const functionHandler = async (req: Request) => {
   const historyRequest: TwoHireSignalHistoryRequest = page
     ? { page }
     : { ids: [vehicle.vehicle_id], signals: { [kind]: [signal] }, from: fromMs, to: toMs };
-  const request = `POST ${getSignalHistoryUrl()} ${JSON.stringify(historyRequest)}`;
+  let request = `POST ${getSignalHistoryUrl()} ${JSON.stringify(historyRequest)}`;
 
   try {
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id });
+    // allowMirror: a read only (see twoHireCredentials.ts).
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, allowMirror: true });
+    request = `POST ${getSignalHistoryUrl(credentials)} ${JSON.stringify(historyRequest)}`;
     const result = await fetchSignalHistory(historyRequest, credentials);
     const readings = (result.data[vehicle.vehicle_id]?.[kind]?.[signal] ?? [])
       .filter((reading) => typeof reading?.timestamp === "number")

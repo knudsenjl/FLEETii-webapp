@@ -78,3 +78,33 @@ describe("resolveTwoHireCredentials on staging (costumers.demo)", () => {
     });
   });
 });
+
+describe("resolveTwoHireCredentials for a mirror customer (staging, live demo customer)", () => {
+  const mirrorRow = { name: "Demo Fleet A/S", demo: true, mirror_of_costumer_id: "prod-fleetii", twohire_client_id: "id", twohire_client_secret: "secret" };
+
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_URL", "https://owbbihnbocuczbdogzxv.supabase.co");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses by default (-> 409), so managing calls never reach production's 2hire", async () => {
+    const error = await resolveTwoHireCredentials(fakeAdmin(mirrorRow), { costumerId: "demo" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TwoHireNotConfiguredError);
+    expect(twoHireErrorStatus(error)).toBe(409);
+  });
+
+  it("gives opted-in callers the credentials on 2hire's production host", async () => {
+    await expect(resolveTwoHireCredentials(fakeAdmin(mirrorRow), { costumerId: "demo", allowMirror: true })).resolves.toEqual({
+      clientId: "id",
+      clientSecret: "secret",
+      baseUrl: "https://adapter.2hire.io",
+    });
+  });
+
+  it("leaves a normal demo customer on the site's own host (no baseUrl)", async () => {
+    const result = await resolveTwoHireCredentials(fakeAdmin({ ...mirrorRow, mirror_of_costumer_id: null }), { costumerId: "demo", allowMirror: true });
+    expect(result.baseUrl).toBeUndefined();
+  });
+});

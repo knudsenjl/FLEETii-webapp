@@ -111,7 +111,7 @@ const functionHandler = async (req: Request) => {
     const key = costumerId ?? "";
     let cached = credentialsByCostumer.get(key);
     if (!cached) {
-      cached = resolveTwoHireCredentials(admin, { costumerId });
+      cached = resolveTwoHireCredentials(admin, { costumerId, allowMirror: true }); // reads only
       credentialsByCostumer.set(key, cached);
       cached.catch(() => {
         if (credentialsByCostumer.get(key) === cached) credentialsByCostumer.delete(key);
