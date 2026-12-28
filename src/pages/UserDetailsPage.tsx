@@ -161,7 +161,7 @@ export function UserDetailsPage() {
   const profileReadOnly = isSelf && !canEditOwnProfile;
   /** Afdeling(er)/Hjemmeafdeling are read-only whenever the profile fields are, and additionally for a sysadm editing their own row (see isSysadmSelf). */
   const departmentReadOnly = profileReadOnly || isSysadmSelf;
-  const navState = location.state as { user?: ProfileRow; createSysadm?: boolean } | null;
+  const navState = location.state as { user?: ProfileRow; createSysadm?: boolean; presetDepartmentId?: string | null } | null;
   const stateUser = navState?.user ?? null;
   /**
    * "Opret systemadministrator" mode: the create form (no :userId), opened
@@ -440,6 +440,16 @@ export function UserDetailsPage() {
       setDepartment(onlyDepartment.name);
     }
   }, [userDepartmentIds, departmentOptions, department]);
+
+  /** Create form opened from a department (DepartmentDetailsPage's Brugere "+", 2026-12-28): that department starts as the new user's Hjemmeafdeling, once the department list has loaded. Only while nothing is chosen yet, so it never overrides the admin's own pick; setting `department` ticks it too (the self-heal effect below). */
+  const presetDepartmentId = !userId ? (navState?.presetDepartmentId ?? null) : null;
+  useEffect(() => {
+    if (!presetDepartmentId || department) return;
+    const preset = departmentOptions.find((d) => d.department_id === presetDepartmentId);
+    if (preset) setDepartment(preset.name);
+    // Only when the options arrive; `department` is read, not watched, so clearing it later isn't undone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetDepartmentId, departmentOptions]);
 
   /** Self-heals the current home department into userDepartmentIds whenever either resolves/changes — a user's home department must always be one of their own grants. Runs for a brand-new user too (not just when editing), so create-user.mts's insert below always has at least the chosen home department to seed. */
   useEffect(() => {

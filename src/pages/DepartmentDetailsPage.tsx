@@ -120,6 +120,7 @@ export function DepartmentDetailsPage() {
     costumerId: activeCostumerId,
     costumerName: activeCostumerName,
     afdelingId: activeAfdelingId,
+    scopeNavigationState,
   } = useAuth();
   const isSysadm = isSysadmRole(profile?.role);
   /** This page's own identity IS the page's current Kunde — there's no separate router-state seed any more (see CostumerAdministrationPage.tsx's afdelingNavigate quick-jump and CostumerDetailsPage.tsx's own drill-down buttons, which both open this page already scoped — lib/pageScope.ts). */
@@ -462,6 +463,9 @@ export function DepartmentDetailsPage() {
   const openVehicle = (vehicleId: string) => openInScope(selectedDepartmentId, costumerId, `/vehicle-details/${vehicleId}`);
   /** A tap on a user in the Brugere list: switch the header to the selected department, then open the user. */
   const openUser = (userId: string) => openInScope(selectedDepartmentId, costumerId, `/user-details/${userId}`);
+  /** Opens the create-user form in this department's scope, with the department preset as the new user's Hjemmeafdeling (UserDetailsPage's presetDepartmentId; user request 2026-12-28). */
+  const createUser = () =>
+    navigate("/user-details", { state: { ...scopeNavigationState(selectedDepartmentId, costumerId), presetDepartmentId: selectedDepartmentId } });
 
   return (
     <>
@@ -527,7 +531,8 @@ export function DepartmentDetailsPage() {
           )}
           {selectedDepartment && topView === "users" && (
             <div className="relative flex min-h-56 flex-1 flex-col">
-              <ListCard twoLine visibleRows="fill">
+              {/* "+" opens Opret bruger with this department preset (user request 2026-12-28: the list had no way to create a user). */}
+              <ListCard title="Brugere" twoLine visibleRows="fill" headerAction={<ListCardAddButton label="Opret bruger" onClick={createUser} />}>
                 {departmentUsersError && <ListCardMessage error>{departmentUsersError}</ListCardMessage>}
                 {!departmentUsersError && departmentUsers === null && <ListCardMessage>Indlæser…</ListCardMessage>}
                 {departmentUsers?.length === 0 && <ListCardMessage>Ingen brugere i afdelingen.</ListCardMessage>}
