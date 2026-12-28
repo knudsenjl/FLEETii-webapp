@@ -62,8 +62,8 @@ import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
 /** The GENERIC signals read back right after a successful registration — see the post-registration signal-seeding step at the bottom of this function. "locked" replaced with "online" (2026-09-08: "locked" doesn't actually resolve against 2hire's real API, confirmed via the /2hire-command console). */
-// "immobilizer" (Startspærre) added 2026-12-28, see 2hire-backfill-vehicle-signals.mts's GENERIC_SIGNALS.
-const GENERIC_SIGNALS_TO_SEED = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online", "immobilizer"] as const;
+// "immobilizer" (Startspærre) can't be read back either (INVALID_SIGNAL_NAME), see 2hire-backfill-vehicle-signals.mts's GENERIC_SIGNALS.
+const GENERIC_SIGNALS_TO_SEED = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online"] as const;
 /** The SPECIFIC (not generic) signals this app tracks — see TRACKED_SPECIFIC_SIGNALS and fetchSpecificVehicleSignal. */
 const SPECIFIC_SIGNALS_TO_SEED = TRACKED_SPECIFIC_SIGNALS;
 

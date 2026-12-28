@@ -36,8 +36,8 @@ import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
-/** The generic signals fetched. "immobilizer" (Startspærre) added 2026-12-28: 2hire only sends it when it changes, so many cars have no value until it is fetched once; whether 2hire's read API answers for it ("locked" does not) shows in the dry run. Kept in step with 2hire-register-vehicle.mts's GENERIC_SIGNALS_TO_SEED. */
-const GENERIC_SIGNALS = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online", "immobilizer"] as const;
+/** The generic signals fetched. Kept in step with 2hire-register-vehicle.mts's GENERIC_SIGNALS_TO_SEED. "immobilizer" (Startspærre) is deliberately absent: 2hire's read API rejects it with INVALID_SIGNAL_NAME (confirmed 2026-12-28 on every car), so it only ever arrives by webhook when it changes, like "locked". */
+const GENERIC_SIGNALS = ["distance_covered", "autonomy_percentage", "autonomy_meters", "position", "online"] as const;
 /** The specific signals this app tracks (trip_detected, external_voltage) — see TRACKED_SPECIFIC_SIGNALS. */
 const SPECIFIC_SIGNALS = TRACKED_SPECIFIC_SIGNALS;
 
