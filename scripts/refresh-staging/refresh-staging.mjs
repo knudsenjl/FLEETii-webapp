@@ -542,7 +542,16 @@ export function mirrorRemovalSteps() {
   ];
 }
 
-/** Inserts or updates the mirrored cars in their demo customers (see prepareSteps); production's car details win, the staging placement was set there. Triggers are off at this point (see main). */
+/**
+ * Inserts or updates the mirrored cars in their demo customers (see
+ * prepareSteps); production's car details win, the staging placement was set
+ * there. Then makes sure each car is linked to that department in
+ * vehicle_departments: production's links point at the production
+ * customer's departments and are left out, and the app's vehicle lists
+ * (VehicleContext) read the links, not vehicle_profiles.department_id, so
+ * without this the cars were counted but never listed (2026-12-28). Links
+ * staging already has are kept. Triggers are off at this point (see main).
+ */
 async function upsertMirroredVehicles(staging, columns) {
   const names = columns["public.vehicle_profiles"];
   const columnList = names.map(quoteIdent).join(", ");
@@ -552,6 +561,12 @@ async function upsertMirroredVehicles(staging, columns) {
      on conflict (vehicle_id) do update set ${updates}`,
   );
   log(`mirrored cars upserted: ${result.rowCount ?? 0}`);
+  const links = await staging.query(
+    `insert into public.vehicle_departments (vehicle_id, department_id)
+     select vehicle_id, department_id from src_mirror_vehicles where department_id is not null
+     on conflict (vehicle_id, department_id) do nothing`,
+  );
+  log(`mirrored cars linked to their department: ${links.rowCount ?? 0} new`);
   return result.rowCount ?? 0;
 }
 
