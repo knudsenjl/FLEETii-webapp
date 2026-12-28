@@ -368,7 +368,6 @@ export function TestCenterPage() {
     <PageShell>
       <PageHeader
         title="Testcenter"
-        hideAfdeling
         kundeNavigate={{
           onSelect: (costumerId) => navigate(`/costumer-details/${costumerId}`),
         }}

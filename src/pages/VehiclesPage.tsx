@@ -18,20 +18,21 @@ import { toDisplayVehicle, type DisplayVehicle } from "../lib/bookings";
 import { fetchDepartmentOptions, type DepartmentOption } from "../lib/departments";
 import { getVehicleHealthIssues } from "../lib/vehicleHealth";
 import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
-import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
+import { useEffectiveAfdelingId, useOwnDepartmentIds } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { pageTitle } from "../lib/pageTitle";
+import { ClickableTableRow } from "../components/ClickableTableRow";
 
 type Vehicle = DisplayVehicle;
 
 /**
  * Admin "Administration af køretøjer" page ("/fleet-table", reached via
  * FleetManagementPage.tsx's "Liste af køretøjer" button, among others):
- * scoped to a target costumer (the global header's own costumerId — see
- * "Data Filter", PageHeader.tsx) and, optionally, one specific department
- * within it (the header's own afdelingId, membership-checked below — e.g.
- * DepartmentDetailsPage's own KØRETØJER button switches the header to a
- * specific department before navigating here; absent means "every vehicle
+ * scoped to a target costumer (the page's own costumerId) and, optionally,
+ * one specific department within it (the page's afdelingId — the title-bar
+ * Afdeling dropdown, starting on the Hjemmeafdeling, or the department the
+ * page was opened with, e.g. DepartmentDetailsPage's own KØRETØJER button;
+ * see lib/pageScope.ts — membership-checked below; absent means "every vehicle
  * across the whole target costumer", matching AdminFrontpage's/
  * CostumerDetailsPage's own KØRETØJER button and its count badge —
  * CostumerDetailsPage's own KØRETØJER used to fall back to
@@ -59,18 +60,16 @@ type Vehicle = DisplayVehicle;
  * Clicking a row navigates straight to VehicleDetailsPage (editing/deleting
  * a vehicle both live there too), or create a new one via NewVehiclePage.
  *
- * This page's vehicle list always follows the global header ("Data Filter")
- * live, for BOTH Kunde and Afdeling, regardless of how the page was
- * reached — there's no router-state seed or "stays frozen for this visit"
- * mode any more. Only the Køretøj filter stays page-local (narrows the
- * already-scoped list by plate).
+ * The vehicle list follows that choice live, for BOTH Kunde and Afdeling.
+ * The Køretøj filter (title-bar filter popup) narrows the already-scoped
+ * list by plate.
  */
 export function VehiclesPage() {
   const { costumerId, costumerName, afdeling, profile, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const twoHireVehicles = use2hireVehicle();
   const gpsPositions = use2hireGPS();
-  /** A sysadm has no costumerId of their own (platform-wide role) — for them, targetCostumerId below just follows the global header directly, and can genuinely stay unset (ALL-COSTUMERS mode, see this component's own doc comment) rather than always falling back to something. */
+  /** A sysadm has no costumerId of their own (platform-wide role) — for them, targetCostumerId below just follows the page's own Kunde choice directly, and can genuinely stay unset (ALL-COSTUMERS mode, see this component's own doc comment) rather than always falling back to something. */
   const isSysadm = isSysadmRole(profile?.role);
 
   const targetCostumerId = costumerId;
@@ -81,6 +80,8 @@ export function VehiclesPage() {
   const effectiveAfdelingId = useEffectiveAfdelingId(targetCostumerId);
   const targetDepartmentId = effectiveAfdelingId;
   const targetDepartmentName = targetDepartmentId ? afdeling : null;
+  /** A non-sysadm's own departments (home + grants) — what "Alle mine afdelinger" covers (code review M14); null for a sysadm. */
+  const ownDepartmentIds = useOwnDepartmentIds();
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   /** UNLOCKED/ALL-COSTUMERS modes only (see this component's own doc comment) — the target costumer's own departments (or, in ALL-COSTUMERS mode, every department platform-wide), both for the Afdeling filter's options and (via their department_ids) which vehicles are in scope. Stays empty, unused, in LOCKED mode. */
@@ -88,7 +89,7 @@ export function VehiclesPage() {
   /** Which of the listed vehicles are administratively blocked (vehicle_profiles.blocked_at, see VehicleDetailsPage.tsx's "Bloker køretøj") — keyed by vehicleId, for the "Blokeret" badge next to the Køretøj cell below. */
   const [blockedByVehicleId, setBlockedByVehicleId] = useState<Record<string, boolean>>({});
 
-  /** Page-local, transient (not persisted) — surfaced inside PageHeader's "Data Filter" popup as a Køretøj <select> rather than a separate funnel popup of this page's own; see PageHeaderFilterField's own doc comment. */
+  /** Page-local, transient (not persisted) — surfaced inside PageHeader's title-bar filter popup as a Køretøj <select> rather than a separate funnel popup of this page's own; see PageHeaderFilterField's own doc comment. */
   const [filterPlate, setFilterPlate] = useState("");
   /** Resets back to "Alle" whenever the Kunde/Afdeling scope itself changes — a previously-picked vehicle almost certainly doesn't belong to the NEW scope (it may not even be in `vehicles` at all any more), so leaving it selected would either silently show nothing or, worse, keep matching a vehicle that's no longer actually in view. Same reasoning/mechanism as DepartmentPage.tsx's/FleetManagementPage.tsx's/AllBookingsPage.tsx's own identical resets, now shared — see useResetOnScopeChange's own doc comment. */
   useResetOnScopeChange([targetCostumerId, targetDepartmentId], () => setFilterPlate(""));
@@ -107,9 +108,10 @@ export function VehiclesPage() {
   /** Wide format: the table; phone layout: the card list (user request 2026-12-23). */
   const wide = useWideLayoutActive();
 
-  /** UNLOCKED/ALL-COSTUMERS modes only — loads the target costumer's own departments (or, with no targetCostumerId at all, every department platform-wide — only reachable by a sysadm, see fetchDepartmentOptions' own doc comment), for computing which vehicles are in scope below (via their department_ids). Skipped entirely when targetDepartmentId is set (whether LOCKED via router state or soft-narrowed via the global header), which doesn't need any department list at all, and for a regular admin with no targetCostumerId (can't happen — they always have their own). */
+  /** UNLOCKED/ALL-COSTUMERS modes only — loads the target costumer's own departments (or, with no targetCostumerId at all, every department platform-wide — only reachable by a sysadm, see fetchDepartmentOptions' own doc comment), for computing which vehicles are in scope below (via their department_ids). Skipped entirely when targetDepartmentId is set (the page's department choice), which doesn't need any department list at all, and for a regular admin with no targetCostumerId (can't happen — they always have their own). */
   useEffect(() => {
-    if (targetDepartmentId || (!targetCostumerId && !isSysadm)) {
+    // A non-sysadm's whole-list scope is their own departments (ownDepartmentIds), not the costumer's.
+    if (targetDepartmentId || !isSysadm) {
       setDepartmentOptions([]);
       return;
     }
@@ -124,7 +126,7 @@ export function VehiclesPage() {
     };
   }, [targetCostumerId, targetDepartmentId, isSysadm]);
 
-  /** targetDepartmentId set (LOCKED via router state, or soft-narrowed via the global header): scopes vehicles straight to its own membership (vehicle_departments, via departmentIds — see liveVehicleDataSource.ts). Otherwise (UNLOCKED/ALL-COSTUMERS): every vehicle whose departmentIds intersects ANY of the target costumer's own departments (departmentOptions above) — the whole-costumer set the KØRETØJER button's own count badge already promised. */
+  /** targetDepartmentId set (the page's department choice, see lib/pageScope.ts): scopes vehicles straight to its own membership (vehicle_departments, via departmentIds — see liveVehicleDataSource.ts). Otherwise (UNLOCKED/ALL-COSTUMERS): every vehicle whose departmentIds intersects ANY of the target costumer's own departments (departmentOptions above) — the whole-costumer set the KØRETØJER button's own count badge already promised. */
   useEffect(() => {
     if (targetDepartmentId) {
       setVehicles(
@@ -136,14 +138,14 @@ export function VehiclesPage() {
       return;
     }
 
-    const costumerDepartmentIds = new Set(departmentOptions.map((d) => d.department_id));
+    const scopeDepartmentIds = ownDepartmentIds ?? new Set(departmentOptions.map((d) => d.department_id));
     setVehicles(
       twoHireVehicles
-        .filter((v) => v.departmentIds.some((id) => costumerDepartmentIds.has(id)))
+        .filter((v) => v.departmentIds.some((id) => scopeDepartmentIds.has(id)))
         .map(toDisplayVehicle)
         .sort((a, b) => a.plate.localeCompare(b.plate)),
     );
-  }, [twoHireVehicles, targetDepartmentId, departmentOptions]);
+  }, [twoHireVehicles, targetDepartmentId, departmentOptions, ownDepartmentIds]);
 
   /** Bulk-loads the "Blokeret" badge state for every listed vehicle in one query. */
   useEffect(() => {
@@ -210,27 +212,10 @@ export function VehiclesPage() {
                         </TableMessageRow>
                       )}
                       {filteredVehicles.map((vehicle, index) => {
-                        const isAlternate = index % 2 === 1;
                         const goToVehicle = () => navigate(`/vehicle-details/${vehicle.vehicleId}`, { state: { vehicle } });
                         const healthIssues = healthEntries[index].issues;
                         return (
-                          <tr
-                            key={vehicle.vehicleId}
-                            role="button"
-                            tabIndex={0}
-                            onClick={goToVehicle}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                goToVehicle();
-                              }
-                            }}
-                            className={`cursor-pointer transition ${
-                              isAlternate
-                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                : "bg-white text-brand-700 hover:bg-brand-50"
-                            }`}
-                          >
+                          <ClickableTableRow key={vehicle.vehicleId} index={index} onActivate={goToVehicle}>
                             {/* Køretøj is at most 8 characters wide (user request 2026-12-23): a longer ID is cut with "…" (max-w-[8ch] + truncate on the text, not the cell, so the Blokeret badge stays visible after it). */}
                             <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
                               <div className="flex items-center">
@@ -248,7 +233,7 @@ export function VehiclesPage() {
                                 <VehicleStatusIcons vehicle={vehicle} healthIssues={healthIssues} />
                               </div>
                             </td>
-                          </tr>
+                          </ClickableTableRow>
                         );
                       })}
                     </tbody>

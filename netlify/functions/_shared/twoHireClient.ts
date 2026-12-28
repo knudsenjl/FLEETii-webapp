@@ -18,11 +18,26 @@
 // (2hire-raw-command.mts, 2hire-subscribe.mts) uses getGlobalCredentials().
 
 import { fetchWithTimeout } from "./fetchWithTimeout.js";
-/** Picks the 2hire host based on VITE_DATA_SOURCE: "2hire-production-adaptor" -> the real fleet; anything else (e.g. "2hire-test-adaptor") -> the test/simulated environment, the safe default. */
+import { dataSourceModeError, parseDataSourceMode } from "../../../src/lib/dataSourceMode.js";
+
+/**
+ * Picks the 2hire host from VITE_DATA_SOURCE: "2hire-production-adaptor" ->
+ * the real fleet, "2hire-test-adaptor" -> 2hire's test system. Anything else
+ * (missing, a typo, or "mockup-data") throws: there is no safe default. It used
+ * to fall back to the test host, so a production site that lost the variable
+ * sent real lock commands to the test system and reported success (code
+ * review 2026-12-27, M29). The throw reaches withErrorReporting as a 500, so
+ * support gets an alert.
+ */
 export function getTwoHireBaseUrl(): string {
-  return process.env.VITE_DATA_SOURCE === "2hire-production-adaptor"
-    ? "https://adapter.2hire.io"
-    : "https://test.adapter.2hire.io";
+  const mode = parseDataSourceMode(process.env.VITE_DATA_SOURCE);
+  if (mode === "2hire-production-adaptor") return "https://adapter.2hire.io";
+  if (mode === "2hire-test-adaptor") return "https://test.adapter.2hire.io";
+  throw new Error(
+    mode === "mockup-data"
+      ? 'VITE_DATA_SOURCE er "mockup-data": 2hire er ikke slået til i dette miljø.'
+      : dataSourceModeError(process.env.VITE_DATA_SOURCE),
+  );
 }
 
 /** One 2hire sub-account's (or the global FLEETii account's) client_id/client_secret — see resolveTwoHireCredentials() in _shared/twoHireCredentials.ts for how the right one gets picked for a given operation. */

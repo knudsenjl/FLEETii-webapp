@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
 
-/** The settings-table row's own grid template (14rem label column) —
- * exported so RequiredFieldRow call sites that need to match a settings
- * table's row shape (UserDetailsPage, SettingsAdminPage) can reference the
- * same string instead of re-typing it. */
-export const SETTINGS_ROW_CLASSNAME = "grid grid-cols-[14rem_1fr] items-center gap-2 px-2 py-0.5";
-
 interface FieldRowProps {
   label: ReactNode;
   children: ReactNode;

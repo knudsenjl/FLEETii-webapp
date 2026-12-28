@@ -25,6 +25,7 @@ import { deregisterVehicle } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 type DeleteVehicleBody = { vehicleId?: string; orderId?: string };
 
@@ -63,7 +64,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const vehicleId = body.vehicleId?.trim();
+  const vehicleId = asUuid(body.vehicleId);
   const orderId = body.orderId?.trim();
   if (!vehicleId || !orderId) {
     return json({ error: "vehicleId og orderId er påkrævet." }, 400);

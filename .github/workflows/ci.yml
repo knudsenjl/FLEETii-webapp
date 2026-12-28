@@ -1,15 +1,21 @@
 # Runs on every PR into main (feature work, before it reaches staging) and
 # into production (the main -> production promotion path — see CLAUDE.md's
-# "Environments" section). It used to run only on the latter, so feature PRs
-# merged to main with no lint/build/test check at all (code review
-# 2026-09-26). Node version matches Netlify's actual
-# Functions runtime (nodejs22.x), not just whatever's installed locally, so a
-# green run here means the same thing a real deploy would.
+# "Environments" section), AND on every push to main (code review
+# 2026-12-27, M27): most work is pushed straight to main, which Netlify
+# deploys to dev.fleetii.dk with only its own build — before this, tests and
+# lint never ran on those pushes. A push run doesn't block the deploy; a
+# failure shows on the commit in GitHub within minutes.
+#
+# Node version matches Netlify's actual Functions runtime (nodejs22.x), and
+# the NODE_VERSION pinned for Netlify's build in netlify.toml, so a green
+# run here means the same thing a real deploy would.
 name: CI
 
 on:
   pull_request:
     branches: [main, production]
+  push:
+    branches: [main]
 
 jobs:
   build-and-test:
@@ -23,4 +29,21 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+        # vite.config.ts refuses to build without it (code review M29); CI has no 2hire, so mock data.
+        env:
+          VITE_DATA_SOURCE: mockup-data
       - run: npm run test
+
+  # Known vulnerabilities in the dependencies (high or critical). A job of
+  # its own, so a new advisory shows up as its own red check without hiding
+  # whether the build and tests passed. Weekly update PRs come from
+  # .github/dependabot.yml.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm audit --audit-level=high

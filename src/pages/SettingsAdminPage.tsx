@@ -55,6 +55,8 @@ type IdentRow = { name: string; value_bool: boolean | null };
 /** Settings page ("/department-settings"): the header's current department (afdelingId) in a SheetPanel, with the shared Fortryd · Opdater pair pinned in the footer. The content itself is DepartmentSettingsPanel below, which DepartmentDetailsPage.tsx also shows in place (user request 2026-12-23). */
 export function SettingsAdminPage() {
   const { afdelingId } = useAuth();
+  /** Whether the panel has edits not yet saved by Opdater — the title-bar department switch then asks first (code review M16). */
+  const [unsavedChanges, setUnsavedChanges] = useState(false);
   /** The SheetPanel footer element: StandardSettings portals the shared Fortryd · Opdater pair into it, so the pair stays visible however far the page is scrolled (it saves every card on the page). State, not a ref, so StandardSettings re-renders once the element exists. */
   const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
 
@@ -63,11 +65,12 @@ export function SettingsAdminPage() {
       {/* "* skal udfyldes" sits in the title bar (user request 2026-12-23, as on UserDetailsPage). */}
       <PageHeader
         title="Afdelingens indstillinger"
-        departmentPicker={{}}
+        departmentPicker={{ unsavedChanges }}
         titleAside={<span className="shrink-0 text-xs whitespace-nowrap text-brand-500 italic">* skal udfyldes</span>}
       />
       <SheetPanel footer={<div ref={setFooterElement} />}>
-        <DepartmentSettingsPanel departmentId={afdelingId} actionsContainer={footerElement} />
+        {/* key: a new department gets a fresh panel, so no draft or in-flight load from the previous department can be shown or saved into this one (code review M16). */}
+        <DepartmentSettingsPanel key={afdelingId ?? ""} departmentId={afdelingId} actionsContainer={footerElement} onDirtyChange={setUnsavedChanges} />
       </SheetPanel>
     </PageShell>
   );
@@ -80,6 +83,8 @@ interface DepartmentSettingsPanelProps {
   actionsContainer: HTMLElement | null;
   /** Called after a successful Opdater, e.g. so a page listing the department can reload its name/address. */
   onSaved?: () => void;
+  /** Told whenever the panel's "anything unsaved" state changes (all three cards together); see StandardSettings' onDirtyChange. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /**
@@ -91,7 +96,7 @@ interface DepartmentSettingsPanelProps {
  * Fortryd · Opdater pair (rendered by StandardSettings into actionsContainer).
  * Used by SettingsAdminPage and in place on DepartmentDetailsPage.tsx.
  */
-export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsContainer, onSaved }: DepartmentSettingsPanelProps) {
+export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsContainer, onSaved, onDirtyChange }: DepartmentSettingsPanelProps) {
   /** RettighederSettings' own exposed save()/revert() (see RettighederSettings.tsx's forwardRef) — wired into StandardSettings' onExtraCommit/onExtraRevert below so ONE "Opdater"/"Fortryd" governs every table together, rather than Tilladelser saving each toggle immediately regardless. */
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Mirrors RettighederSettings' own dirty/clean state (via its onDirtyChange prop) so StandardSettings' Opdater/Fortryd pair knows to stay enabled even when its OWN rows (Standard varighed/interval/Login timeout/Anvendelser) have nothing pending but Tilladelser (or Afdelingsoplysninger, below) does. */
@@ -336,6 +341,7 @@ export function DepartmentSettingsPanel({ departmentId: afdelingId, actionsConta
             settings={indstillingerSettings}
             deferSave
             extraDirty={rettighederDirty || afdelingsoplysningerDirty}
+            onDirtyChange={onDirtyChange}
             onExtraCommit={async () => {
               const deptResult = await commitAfdelingsoplysninger();
               if (deptResult.error) return deptResult;

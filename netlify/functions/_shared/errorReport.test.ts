@@ -6,7 +6,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sendMailUnreported = vi.fn(async () => ({ ok: true as const }));
-const rpc = vi.fn(async () => ({ data: [{ send: true, suppressed: 0 }], error: null }));
+const rpc = vi.fn(async (name: string, _args?: unknown): Promise<{ data: unknown; error: null }> =>
+  name === "claim_error_budget" ? { data: true, error: null } : { data: [{ send: true, suppressed: 0 }], error: null },
+);
 
 vi.mock("./mailer.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./mailer.js")>()),
@@ -29,6 +31,13 @@ describe("fingerprintFor", () => {
     expect(fingerprintFor("x", "user 0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(
       fingerprintFor("x", "user 7c9e6679-7425-40de-944b-e07fc1f90ae7"),
     );
+  });
+
+  it("treats messages that differ only in a quoted value as one error type", () => {
+    expect(fingerprintFor("x", 'invalid input syntax for type uuid: "abc"')).toBe(
+      fingerprintFor("x", 'invalid input syntax for type uuid: "something else"'),
+    );
+    expect(fingerprintFor("x", "column 'a' missing")).toBe(fingerprintFor("x", "column 'b' missing"));
   });
 
   it("keeps different sources and messages apart", () => {
@@ -64,6 +73,14 @@ describe("reportError", () => {
   it("stays quiet when the throttle says no", async () => {
     rpc.mockResolvedValueOnce({ data: [{ send: false, suppressed: 0 }], error: null });
     await reportError({ source: "mail", message: "535 auth failed" });
+    expect(sendMailUnreported).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the global hourly cap is used up", async () => {
+    rpc.mockResolvedValueOnce({ data: [{ send: true, suppressed: 0 }], error: null });
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    await reportError({ source: "mail", message: "535 auth failed" });
+    expect(rpc.mock.calls[1]).toMatchObject(["claim_error_budget", { p_key: "server|global" }]);
     expect(sendMailUnreported).not.toHaveBeenCalled();
   });
 
@@ -108,7 +125,7 @@ describe("withErrorReporting", () => {
       await reportError({ source: "mail", message: "535" });
       return Response.json({ error: "mail fejlede" }, { status: 500 });
     })(req());
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls.filter(([name]) => name === "claim_error_alert")).toHaveLength(1);
   });
 });
 

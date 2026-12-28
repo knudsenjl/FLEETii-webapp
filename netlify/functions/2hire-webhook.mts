@@ -75,6 +75,15 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Method not allowed" }, 405);
   }
 
+  // An unsigned POST can't be a 2hire delivery: refuse it quietly (401, no
+  // support alert) before looking at the configuration, so an anonymous POST
+  // on a site without the secret no longer triggers a 500 + alert (code
+  // review 2026-12-27, L11). A SIGNED delivery without a configured secret is
+  // still a real fault, reported below.
+  if (!req.headers.get("x-hub-signature")) {
+    return json({ error: "Ugyldig signatur." }, 401);
+  }
+
   const secret = process.env.TWOHIRE_WEBHOOK_SECRET;
   if (!secret) {
     console.error("[2hire-webhook] TWOHIRE_WEBHOOK_SECRET is not set — cannot validate any delivery.");

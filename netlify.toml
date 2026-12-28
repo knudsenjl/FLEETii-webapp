@@ -2,6 +2,12 @@
   command = "npm run build"
   publish = "dist"
 
+# Node for Netlify's build, pinned (code review 2026-12-27, M27) so it
+# can't silently change with Netlify's default. Matches the Functions
+# runtime (nodejs22.x) and the CI (.github/workflows/ci.yml).
+[build.environment]
+  NODE_VERSION = "22"
+
 # Pin the framework dev-server port `netlify dev` proxies to. Without this,
 # netlify dev auto-detects by polling Vite's default port (5173) — if a
 # sibling project's Vite server already happens to be listening there, it
@@ -40,6 +46,10 @@
     Content-Security-Policy = "frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    # Browser features the app may use (code review 2026-12-27, L19): only
+    # the camera, for the QR scanner (QrScanButton.tsx), on this site itself;
+    # everything else that the app never uses is switched off.
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=()"
 
 # The bulk-import CSV templates (public/templates/bulk-import/*.csv, linked
 # from ImportUsersPage.tsx) would otherwise be served as text/csv, which

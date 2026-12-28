@@ -12,7 +12,7 @@
 //     "Send email igen" must never quietly undo a "Tilbagekald adgang".
 //   - "revoke": sets revoked_at; the link stops working immediately. There's
 //     no un-revoke — make a new drop-in instead.
-import { asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
 import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
@@ -45,7 +45,7 @@ const functionHandler = async (req: Request) => {
   } catch {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
-  const bookingId = asTrimmedString(body.bookingId);
+  const bookingId = asUuid(body.bookingId);
   const action = body.action;
   if (!bookingId) return json({ error: "bookingId er påkrævet." }, 400);
   if (action !== "resend" && action !== "revoke") return json({ error: "action skal være resend eller revoke." }, 400);
@@ -74,7 +74,10 @@ const functionHandler = async (req: Request) => {
   const vehicleCostumerId = guest?.bookings?.vehicle_profiles?.costumer_id ?? null;
   const sameCostumer = Boolean(caller.costumer_id) && caller.costumer_id === vehicleCostumerId;
   let inScope = isSysadmRole(caller.role) || sameCostumer;
-  if (isReceptionist && inScope && guest?.bookings) {
+  // Receptionist AND regular admin: only drop-ins in their own departments
+  // (Hjemmeafdeling + grants), the same rule as RLS's can_access_department
+  // (code review 2026-12-27, M1). A sysadm is unrestricted.
+  if (!isSysadmRole(caller.role) && inScope && guest?.bookings) {
     const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
     inScope = ownDepartments.has(guest.bookings.department_id);
   }

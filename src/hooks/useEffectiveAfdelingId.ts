@@ -42,3 +42,21 @@ export function useEffectiveAfdelingId(targetCostumerId: string | null): string 
     return null;
   }, [isSysadm, afdelingScopedToAllGrants, afdelingId, availableDepartments, targetCostumerId]);
 }
+
+/**
+ * The department ids a non-sysadm's "Alle mine afdelinger" covers: their
+ * Hjemmeafdeling plus their user_departments grants (availableDepartments),
+ * the same set RLS's can_access_department() allows. null for a sysadm,
+ * whose "Alle" is the page's Kunde (or everything) instead.
+ *
+ * Code review M14: VehiclesPage/FleetManagementPage used to read "Alle mine
+ * afdelinger" as every department of the costumer, AllBookingsPage/
+ * DepartmentPage/ReceptionPage as home + grants. Every list page now uses
+ * this one set. Memoized on the sorted ids, so it is a stable value.
+ */
+export function useOwnDepartmentIds(): Set<string> | null {
+  const { profile, availableDepartments } = useAuth();
+  const isSysadm = isSysadmRole(profile?.role);
+  const key = isSysadm ? null : availableDepartments.map((d) => d.department_id).sort().join(",");
+  return useMemo(() => (key === null ? null : new Set(key.split(",").filter(Boolean))), [key]);
+}

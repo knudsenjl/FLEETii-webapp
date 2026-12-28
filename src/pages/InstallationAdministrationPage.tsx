@@ -15,6 +15,7 @@ import { ListCard, ListCardMessage, ListCardRow } from "../components/ListCard";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
 import { supabase } from "../lib/supabase";
+import { ClickableTableRow } from "../components/ClickableTableRow";
 
 /**
  * A costumer_orders row — either order_type "Opret" ("please create this
@@ -167,29 +168,12 @@ export function InstallationAdministrationPage() {
                     {!ordersLoading &&
                       !ordersError &&
                       costumerOrders.map((order, index) => {
-                        const isAlternate = index % 2 === 1;
                         const goToOrder = () =>
                           order.order_type === "Nedlæg"
                             ? navigate(`/vehicle-delete/${order.order_id}`, { state: { request: order } })
                             : navigate(`/vehicle-create/${order.order_id}`, { state: { order } });
                         return (
-                          <tr
-                            key={order.order_id}
-                            role="button"
-                            tabIndex={0}
-                            onClick={goToOrder}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                goToOrder();
-                              }
-                            }}
-                            className={`cursor-pointer transition ${
-                              isAlternate
-                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                : "bg-white text-brand-700 hover:bg-brand-50"
-                            }`}
-                          >
+                          <ClickableTableRow key={order.order_id} index={index} onActivate={goToOrder}>
                             <td className="whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
                               {order.order_type}
                             </td>
@@ -200,7 +184,7 @@ export function InstallationAdministrationPage() {
                               {order.departmentName ?? "—"}
                             </td>
                             <td className="whitespace-nowrap px-2 py-0.5">{order.number_plate}</td>
-                          </tr>
+                          </ClickableTableRow>
                         );
                       })}
                   </tbody>

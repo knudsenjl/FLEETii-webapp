@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { isSysadm as isSysadmRole } from "../lib/roles";
@@ -10,7 +10,6 @@ import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Modal } from "../components/Modal";
 import { CountBadge } from "../components/CountBadge";
-import { InlinePopup } from "../components/InlinePopup";
 import { BriefcaseIcon, GearIcon } from "../components/LineIcons";
 import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
 import { STACKED_INPUT_CLASS } from "../lib/formStyles";
@@ -24,9 +23,10 @@ import { BlockedBadge } from "../components/BlockedBadge";
 import { VehicleStatusIcons } from "../components/VehicleStatusIcons";
 import { getVehicleHealthIssues } from "../lib/vehicleHealth";
 import { useStaleSignalRefresh } from "../hooks/useStaleSignalRefresh";
-import { useScopeSwitchGroup } from "../hooks/useScopeSwitchGroup";
+import { useOpenInScope } from "../hooks/useOpenInScope";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
+import { useOwnDepartmentIds } from "../hooks/useEffectiveAfdelingId";
 import { supabase } from "../lib/supabase";
 import { pageTitle } from "../lib/pageTitle";
 import { ScrollArea } from "../components/ScrollArea";
@@ -58,14 +58,14 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  * button, or CostumerAdministrationPage's own department quick-jump. This
  * page has no direct-URL fallback, since there's no meaningful way to reach
  * it without a Kunde in scope — its own costumerId/costumerName are a
- * direct alias of the global header's own current values (useAuth()), not
- * router state; missing costumerId (a sysadm's fully-unscoped "Alle")
- * redirects back to "/costumers". Every caller that needs a SPECIFIC
- * department pre-selected here (rather than falling back to
- * sessionStorage/auto-selecting the first one — see selectedDepartmentId's
- * own doc comment) calls switchDepartment to set the header's own Afdeling
- * before navigating, same mechanism this page's own KØRETØJER/BRUGERE/
- * Flådestyring buttons below use. It fetches its own department list here
+ * direct alias of the page's own Kunde/Afdeling (useAuth(), set by the
+ * caller in this page's history entry — see lib/pageScope.ts);
+ * missing costumerId (a sysadm's fully-unscoped "Alle") redirects back to
+ * "/costumers". Every caller that needs a SPECIFIC department pre-selected
+ * here (rather than falling back to sessionStorage/auto-selecting the first
+ * one — see selectedDepartmentId's own doc comment) opens this page with
+ * that department (useOpenInScope), the same mechanism this page's own
+ * KØRETØJER/BRUGERE/Flådestyring buttons below use. It fetches its own department list here
  * rather than needing it pre-fetched and passed along, unlike the old
  * EditDepartmentsPage.tsx this absorbed (see below).
  *
@@ -82,14 +82,12 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  * "Indstillinger" button below (previously admin-only; opened to sysadm too
  * the same day, see App.tsx's route). Each row here is now plain
  * view/select only: clicking one (anywhere on the row, not just a name)
- * sets selectedDepartmentId (page-local UI state — deliberately NOT itself a
- * switchDepartment call, so browsing rows here stays instant/free of
- * network cost) — besides gating "Slet afdeling" below, this also drives
- * the KØRETØJER/BRUGERE/Flådestyring/Indstillinger buttons below: each
- * switches the header to match selectedDepartmentId (see useScopeSwitch)
- * right before navigating, since VehiclesPage/DepartmentPage/
- * FleetManagementPage/SettingsAdminPage now read Kunde/Afdeling scope purely
- * from the header, not router state. Auto-selects the first loaded
+ * sets selectedDepartmentId (page-local UI state) — besides gating "Slet
+ * afdeling" below, this also drives the KØRETØJER/BRUGERE/Flådestyring/
+ * Indstillinger buttons below: each opens its page already working in
+ * selectedDepartmentId (see useOpenInScope), since VehiclesPage/
+ * DepartmentPage/FleetManagementPage/SettingsAdminPage read Kunde/Afdeling
+ * from the page's own scope (lib/pageScope.ts). Auto-selects the first loaded
  * department (and re-selects the first REMAINING one after a delete) rather
  * than leaving nothing selected, so the quick-nav always has a real target
  * once there's at least one department to point at. Create/delete stays
@@ -97,7 +95,7 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  * regular admin still needs the same route to browse/select their own
  * costumer's departments).
  *
- * The header's own Data Filter also gets "Køretøjer"/"Brugere" quick-jump
+ * The title-bar filter popup also gets "Køretøjer"/"Brugere" quick-jump
  * fields (koretoejNavigate/brugerNavigate below) — same
  * AdminFrontpage.tsx/useCostumerQuickJumpOptions pattern, for either role,
  * since this page shows department rows to click, not vehicle/user rows.
@@ -124,17 +122,33 @@ export function DepartmentDetailsPage() {
     afdelingId: activeAfdelingId,
   } = useAuth();
   const isSysadm = isSysadmRole(profile?.role);
-  /** This page's own identity IS the global header's current Kunde — there's no separate router-state seed any more (see CostumerAdministrationPage.tsx's afdelingNavigate/kundeNavigate quick-jumps, and CostumerDetailsPage.tsx's own drill-down buttons, which both call switchDepartment before navigating here). */
+  /** This page's own identity IS the page's current Kunde — there's no separate router-state seed any more (see CostumerAdministrationPage.tsx's afdelingNavigate quick-jump and CostumerDetailsPage.tsx's own drill-down buttons, which both open this page already scoped — lib/pageScope.ts). */
   const costumerId = activeCostumerId;
   const costumerName = activeCostumerName;
 
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [departmentsLoading, setDepartmentsLoading] = useState(true);
+  /** Every department of the costumer, as loaded — see `departments` below for what the page actually shows. */
+  const [costumerDepartments, setDepartments] = useState<Department[]>([]);
+  const [departmentsFetching, setDepartmentsLoading] = useState(true);
+  /** A non-sysadm's own departments (home + grants); null for a sysadm. */
+  const ownDepartmentIds = useOwnDepartmentIds();
+  /**
+   * The departments this page lists: all of the costumer's for a sysadm,
+   * only the user's own (Hjemmeafdeling + grants, as RLS's
+   * can_access_department) for everyone else. Code review M15: an admin used
+   * to be able to open a non-granted department here, where Indstillinger
+   * showed defaults and Opdater failed with a raw RLS error.
+   */
+  const departments = useMemo(
+    () => (ownDepartmentIds ? costumerDepartments.filter((d) => ownDepartmentIds.has(d.department_id)) : costumerDepartments),
+    [costumerDepartments, ownDepartmentIds],
+  );
+  /** Still loading while a non-sysadm's own departments haven't arrived yet (they always have at least their Hjemmeafdeling), so the list never flashes "Ingen afdelinger fundet." */
+  const departmentsLoading = departmentsFetching || (ownDepartmentIds !== null && ownDepartmentIds.size === 0);
   const [departmentsError, setDepartmentsError] = useState<string | null>(null);
   // Which row is highlighted — set on any row click.
-  // activeAfdelingId (the header's own Afdeling scope at mount — e.g. a
-  // sysadm arriving via CostumerAdministrationPage's department quick-jump,
-  // which calls switchDepartment before navigating here) wins first;
+  // activeAfdelingId (the department this page was opened with — e.g. a
+  // sysadm arriving via CostumerAdministrationPage's department quick-jump)
+  // wins first;
   // otherwise seeded from sessionStorage (see the persistence effect below)
   // rather than always starting null: this page fully remounts on
   // browser-back from KØRETØJER/BRUGERE (a different route), which would
@@ -163,9 +177,9 @@ export function DepartmentDetailsPage() {
   /** Row counts for the KØRETØJER/BRUGERE quick-nav below — see CostumerDetailsPage.tsx's own version of the same badge. Scoped to the selected department (matching those buttons' own department_id-filtered navigation below), not the whole costumer — re-fetched whenever selectedDepartmentId changes. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
-  /** Whether afdelingId's (selectedDepartmentId's) department_settings shows Køretøj-ID/Bruger-ID — used only for the Data Filter's own Køretøjer/Brugere quick-jump labels below, exactly like AdminFrontpage.tsx's own copy of this pattern, but keyed off a real per-row selection here rather than that page's whole-costumer approximation. */
+  /** Whether afdelingId's (selectedDepartmentId's) department_settings shows Køretøj-ID/Bruger-ID — used only for the title-bar filter's own Køretøjer/Brugere quick-jump labels below, exactly like AdminFrontpage.tsx's own copy of this pattern, but keyed off a real per-row selection here rather than that page's whole-costumer approximation. */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(selectedDepartmentId);
-  /** True once the Data Filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment, and AdminFrontpage.tsx's identical copy of this gate. */
+  /** True once the title-bar filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment, and AdminFrontpage.tsx's identical copy of this gate. */
   const [quickJumpEnabled, setQuickJumpEnabled] = useState(false);
   const { vehicleOptions, userOptions } = useCostumerQuickJumpOptions(
     costumerId,
@@ -246,8 +260,8 @@ export function DepartmentDetailsPage() {
     (identByVehicleId[vehicleId]?.blocked ? " (Blokeret)" : "");
   const [primaryPosition, ...otherPositions] = mapPositions;
 
-  /** Flådestyring/KØRETØJER/BRUGERE below target selectedDepartmentId (guaranteed non-null whenever these render — see the auto-select-first effect above), which can legitimately differ from the header's own live afdelingId while just browsing rows here — so each button switches the header to match before navigating, since the destination pages (FleetManagementPage/VehiclesPage/DepartmentPage) now read scope purely from context. One shared useScopeSwitchGroup rather than 3 independent useScopeSwitch instances — see its own doc comment: each button still shows its OWN "Vent…"/error, but a second click while the first is still resolving is ignored rather than racing two switchDepartment calls against each other. */
-  const scopeSwitch = useScopeSwitchGroup();
+  /** Opens a vehicle/user page working in selectedDepartmentId (which can differ from the page's own department while just browsing rows here) — the scope travels in the new page's history entry (hooks/useOpenInScope.ts). */
+  const openInScope = useOpenInScope();
 
   const loadDepartments = async (forCostumerId: string) => {
     setDepartmentsLoading(true);
@@ -283,15 +297,14 @@ export function DepartmentDetailsPage() {
   }, [costumerId]);
 
   /**
-   * Follows the global header's own Afdeling scope ("Data Filter",
-   * PageHeader.tsx) while this page stays mounted — costumerId/costumerName
-   * above are now a direct alias of the header's own values, so there's no
-   * separate "Kunde changed" case left to handle here (it can never differ
-   * from this page's own costumerId by construction); only a same-costumer
-   * Afdeling pick needs reflecting into the row selection. Reacts to CHANGE
+   * Follows the page's own Afdeling scope (lib/pageScope.ts) while this
+   * page stays mounted — costumerId/costumerName above are a direct alias of
+   * the page's own values, so there's no separate "Kunde changed" case left
+   * to handle here; only a same-costumer Afdeling change needs reflecting
+   * into the row selection. Reacts to CHANGE
    * only (the prevRef below), not to activeAfdelingId simply differing from
    * this page's own selection on mount — this page is routinely reached
-   * with a specific department already active in the header (see
+   * with a specific department already chosen (see
    * selectedDepartmentId's own doc comment), and that normal arrival must
    * not immediately re-trigger this effect.
    */
@@ -446,9 +459,9 @@ export function DepartmentDetailsPage() {
 
 
   /** A map marker tap: switch the header to the selected department, then open the vehicle (same switch-then-navigate as the buttons). */
-  const openVehicle = (vehicleId: string) => void scopeSwitch.switchAndNavigate("map", selectedDepartmentId, costumerId, `/vehicle-details/${vehicleId}`);
+  const openVehicle = (vehicleId: string) => openInScope(selectedDepartmentId, costumerId, `/vehicle-details/${vehicleId}`);
   /** A tap on a user in the Brugere list: switch the header to the selected department, then open the user. */
-  const openUser = (userId: string) => void scopeSwitch.switchAndNavigate("map", selectedDepartmentId, costumerId, `/user-details/${userId}`);
+  const openUser = (userId: string) => openInScope(selectedDepartmentId, costumerId, `/user-details/${userId}`);
 
   return (
     <>
@@ -493,7 +506,6 @@ export function DepartmentDetailsPage() {
           {/* The selected department's vehicles on a map, at the top (user request 2026-12-23); it fills all the height the cards below leave free (flex-1), at least 224 px. Fits all markers when it opens (key remounts it per department); a marker tap opens the vehicle, switching the header's Afdeling first like the buttons below. */}
           {selectedDepartment && showVehicleList && (
             <div className="relative flex min-h-56 flex-1 flex-col">
-              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
               <ListCard twoLine visibleRows="fill">
                 {departmentVehicles.length === 0 && <ListCardMessage>Ingen køretøjer i afdelingen.</ListCardMessage>}
                 {departmentVehicles.map((vehicle, index) => (
@@ -515,7 +527,6 @@ export function DepartmentDetailsPage() {
           )}
           {selectedDepartment && topView === "users" && (
             <div className="relative flex min-h-56 flex-1 flex-col">
-              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
               <ListCard twoLine visibleRows="fill">
                 {departmentUsersError && <ListCardMessage error>{departmentUsersError}</ListCardMessage>}
                 {!departmentUsersError && departmentUsers === null && <ListCardMessage>Indlæser…</ListCardMessage>}
@@ -571,7 +582,6 @@ export function DepartmentDetailsPage() {
                 className="absolute inset-0"
               />
               {!primaryPosition && <MapOverlayMessage>Ingen køretøjer med GPS-position i afdelingen</MapOverlayMessage>}
-              <InlinePopup visible={scopeSwitch.activeKey === "map" && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
             </div>
           )}
 
@@ -660,7 +670,7 @@ export function DepartmentDetailsPage() {
 
       {/* Opret afdeling (sysadm): Navn * and Adresse, Fortryd · Opret. Not destructive, so no extra ConfirmDialog (UI rules). */}
       {isAddingDepartment && (
-        <Modal>
+        <Modal onDismiss={isSubmitting ? undefined : () => setIsAddingDepartment(false)}>
           <div className="flex flex-col gap-3">
             <h2 className="text-base font-semibold text-brand-900">Opret afdeling</h2>
             <StackedField label="Navn *">

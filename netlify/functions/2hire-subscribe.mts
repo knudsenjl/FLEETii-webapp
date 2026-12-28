@@ -57,6 +57,7 @@ import {
 import { json } from "./_shared/http.js";
 import { isStagingEnvironment } from "./_shared/environment.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { mapWithConcurrency } from "./_shared/concurrency.js";
 
 type SubscribeBody = { costumerId?: string };
 
@@ -70,6 +71,9 @@ async function parseBody(req: Request): Promise<SubscribeBody> {
     return {};
   }
 }
+
+/** (subscription, topic) pairs registered with 2hire at the same time. */
+const SUBSCRIBE_CONCURRENCY = 4;
 
 const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
@@ -167,40 +171,44 @@ const functionHandler = async (req: Request) => {
     })),
   ];
 
-  const failures: { label: string; error: string }[] = [];
-  for (const subscription of subscriptions) {
-    for (const topic of topics) {
-      // Unsubscribe FIRST, best-effort — collapses any registration(s) left
-      // over from a previous subscribe call (this app has called subscribe
-      // more than once over its life, and 2026-09-10's investigation found
-      // live evidence of duplicate deliveries consistent with an old
-      // registration never having been cleared, see setWebhookSubscription's
-      // own doc comment). "Nothing to unsubscribe" is an expected, common
-      // outcome (e.g. the very first time this ever runs for a costumer),
-      // so a failure here is logged but never added to `failures` — only a
-      // failed SUBSCRIBE (the step that actually matters) counts as one.
-      try {
-        await topic.unsubscribe(callbackUrl, subscription.credentials);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Ukendt fejl.";
-        console.warn(
-          `[2hire-subscribe] unsubscribe (${topic.label}) failed for ${subscription.label} (continuing to subscribe anyway):`,
-          message,
-        );
-      }
-
-      try {
-        await topic.subscribe(callbackUrl, subscription.credentials);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Ukendt fejl.";
-        console.warn(
-          `[2hire-subscribe] subscribe (${topic.label}) failed for ${subscription.label}:`,
-          message,
-        );
-        failures.push({ label: `${subscription.label} (${topic.label})`, error: message });
-      }
+  // Every (subscription, topic) pair, a few at a time (code review
+  // 2026-12-27, L22): one after the other, all costumers x all topics could
+  // run past Netlify's Function time limit. Each pair still unsubscribes
+  // before it subscribes; results keep their order.
+  const pairs = subscriptions.flatMap((subscription) => topics.map((topic) => ({ subscription, topic })));
+  const pairFailures = await mapWithConcurrency(pairs, SUBSCRIBE_CONCURRENCY, async ({ subscription, topic }) => {
+    // Unsubscribe FIRST, best-effort — collapses any registration(s) left
+    // over from a previous subscribe call (this app has called subscribe
+    // more than once over its life, and 2026-09-10's investigation found
+    // live evidence of duplicate deliveries consistent with an old
+    // registration never having been cleared, see setWebhookSubscription's
+    // own doc comment). "Nothing to unsubscribe" is an expected, common
+    // outcome (e.g. the very first time this ever runs for a costumer),
+    // so a failure here is logged but never counted as a failure — only a
+    // failed SUBSCRIBE (the step that actually matters) counts as one.
+    try {
+      await topic.unsubscribe(callbackUrl, subscription.credentials);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Ukendt fejl.";
+      console.warn(
+        `[2hire-subscribe] unsubscribe (${topic.label}) failed for ${subscription.label} (continuing to subscribe anyway):`,
+        message,
+      );
     }
-  }
+
+    try {
+      await topic.subscribe(callbackUrl, subscription.credentials);
+      return null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Ukendt fejl.";
+      console.warn(
+        `[2hire-subscribe] subscribe (${topic.label}) failed for ${subscription.label}:`,
+        message,
+      );
+      return { label: `${subscription.label} (${topic.label})`, error: message };
+    }
+  });
+  const failures = pairFailures.filter((failure): failure is { label: string; error: string } => failure !== null);
 
   return new Response(
     JSON.stringify({ ok: failures.length === 0, callbackUrl, subscribed: subscriptions.length, failures }),

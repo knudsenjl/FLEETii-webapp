@@ -13,10 +13,11 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { supabase } from "../lib/supabase";
 import { STICKY_THEAD_CLASSNAME, TABLE_CLASSNAME } from "../lib/tableStyles";
-import { BOOKINGS_SELECT_COLUMNS, bookingPeriodLines, formatBookingPeriod, formatVehicleIdentLabel, mapBookingRow, type BookingRow } from "../lib/bookings";
+import { BOOKINGS_SELECT_COLUMNS, bookingPeriodLines, formatBookingPeriod, formatVehicleIdentLabel, mapBookingRow, type BookingRow, type MappedBooking } from "../lib/bookings";
 import { danishLocalToUtcIso, toUtcMs, utcMsToDanishParts } from "../lib/time";
+import { ClickableTableRow } from "../components/ClickableTableRow";
 
-type DropInBooking = ReturnType<typeof mapBookingRow>;
+type DropInBooking = MappedBooking;
 
 /** Where a drop-in stands right now, shown in the Status column. Compared as UTC instants (CLAUDE.md's time rules). */
 function dropInStatus(booking: DropInBooking, nowMs: number): string {
@@ -34,9 +35,10 @@ function dropInStatus(booking: DropInBooking, nowMs: number): string {
  * drop-in, resend or revoke the guest's link, and lock/unlock within the
  * guest's window.
  *
- * Scope follows the header's Data Filter like every other page: the active
- * department (afdelingId), or all of the receptionist's departments when they
- * picked "Alle" (afdelingScopedToAllGrants). The DB only returns guest names
+ * Scope follows the page's title-bar Afdeling dropdown (lib/pageScope.ts):
+ * the chosen department (afdelingId, starting on the Hjemmeafdeling), or all
+ * of the receptionist's departments with "Alle mine afdelinger"
+ * (afdelingScopedToAllGrants). The DB only returns guest names
  * for the receptionist's own departments anyway (booking_guests' RLS).
  */
 export function ReceptionPage() {
@@ -139,21 +141,7 @@ export function ReceptionPage() {
                     const goToBooking = () => navigate(`/booking-details/${booking.id}`, { state: { booking } });
                     const status = dropInStatus(booking, nowMs);
                     return (
-                      <tr
-                        key={booking.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={goToBooking}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            goToBooking();
-                          }
-                        }}
-                        className={`cursor-pointer transition ${
-                          index % 2 === 1 ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100" : "bg-white text-brand-700 hover:bg-brand-50"
-                        } ${status === "Afsluttet" ? "text-brand-400" : ""}`}
-                      >
+                      <ClickableTableRow key={booking.id} index={index} onActivate={goToBooking} className={status === "Afsluttet" ? "text-brand-400" : ""}>
                         <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5">
                           {booking.guestName ?? "—"}
                         </td>
@@ -171,7 +159,7 @@ export function ReceptionPage() {
                           {status}
                         </td>
                         <td className="whitespace-nowrap px-2 py-0.5 text-right">{formatBookingPeriod(booking, true)}</td>
-                      </tr>
+                      </ClickableTableRow>
                     );
                   })}
               </tbody>

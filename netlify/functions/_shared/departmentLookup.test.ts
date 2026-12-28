@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { findActiveDepartmentId, findRequestedDepartment } from "./departmentLookup.js";
+import { findOwnDepartmentIds, findRequestedDepartment, scopeImportDepartment } from "./departmentLookup.js";
 
 type Row = { department_id: string; name: string; costumer_id: string | null };
 
@@ -52,31 +52,64 @@ describe("findRequestedDepartment", () => {
   });
 });
 
-/** Stand-in for the user_departments lookup findActiveDepartmentId makes: `grants` is the set of "userId departmentId" pairs that exist. */
+/** Stand-in for the user_departments lookup findOwnDepartmentIds makes: `grants` is the list of "userId departmentId" pairs that exist. */
 function fakeGrants(grants: string[]): SupabaseClient {
   const chain = (filters: Record<string, string>) => ({
     select: () => chain(filters),
     eq: (column: string, value: string) => chain({ ...filters, [column]: value }),
-    maybeSingle: async () => ({
-      data: grants.includes(`${filters.user_id} ${filters.department_id}`) ? { department_id: filters.department_id } : null,
+    returns: async () => ({
+      data: grants
+        .map((pair) => pair.split(" "))
+        .filter(([userId]) => userId === filters.user_id)
+        .map(([, departmentId]) => ({ department_id: departmentId })),
       error: null,
     }),
   });
   return { from: () => chain({}) } as unknown as SupabaseClient;
 }
 
-describe("findActiveDepartmentId (mirrors the DB's current_department_id())", () => {
-  it("uses the home department when nothing is selected", async () => {
-    await expect(findActiveDepartmentId(fakeGrants([]), { userId: "u", departmentId: "home", activeDepartmentId: null })).resolves.toBe("home");
+describe("findOwnDepartmentIds (mirrors the DB's can_access_department())", () => {
+  it("includes the home department even without a grant for it", async () => {
+    const ids = await findOwnDepartmentIds(fakeGrants([]), { userId: "u", departmentId: "home" });
+    expect([...ids]).toEqual(["home"]);
   });
 
-  it("uses the selected department when it's still granted", async () => {
-    const admin = fakeGrants(["u home", "u other"]);
-    await expect(findActiveDepartmentId(admin, { userId: "u", departmentId: "home", activeDepartmentId: "other" })).resolves.toBe("other");
+  it("includes every granted department", async () => {
+    const ids = await findOwnDepartmentIds(fakeGrants(["u home", "u other", "x foreign"]), { userId: "u", departmentId: "home" });
+    expect(ids.has("other")).toBe(true);
+    expect(ids.has("home")).toBe(true);
   });
 
-  it("falls back to the home department when the selected one is no longer granted", async () => {
-    const admin = fakeGrants(["u home"]);
-    await expect(findActiveDepartmentId(admin, { userId: "u", departmentId: "home", activeDepartmentId: "revoked" })).resolves.toBe("home");
+  it("leaves out other users' departments", async () => {
+    const ids = await findOwnDepartmentIds(fakeGrants(["x foreign"]), { userId: "u", departmentId: "home" });
+    expect(ids.has("foreign")).toBe(false);
+  });
+});
+
+describe("scopeImportDepartment", () => {
+  const scope = { own: new Set(["home", "granted"]), home: "home" };
+
+  it("lets a sysadm (no own set) keep whatever the row says, blank included", () => {
+    expect(scopeImportDepartment("anything", "X", { own: null, home: null })).toEqual({ departmentId: "anything" });
+    expect(scopeImportDepartment(null, null, { own: null, home: null })).toEqual({ departmentId: null });
+  });
+
+  it("puts a sysadm's blank row in the page's department when one was sent", () => {
+    expect(scopeImportDepartment(null, null, { own: null, home: "chosen" })).toEqual({ departmentId: "chosen" });
+    expect(scopeImportDepartment("other", "Anden", { own: null, home: "chosen" })).toEqual({ departmentId: "other" });
+  });
+
+  it("accepts an admin's own departments", () => {
+    expect(scopeImportDepartment("home", "Hjem", scope)).toEqual({ departmentId: "home" });
+    expect(scopeImportDepartment("granted", "Tildelt", scope)).toEqual({ departmentId: "granted" });
+  });
+
+  it("refuses another department of the costumer", () => {
+    expect(scopeImportDepartment("other", "Anden", scope)).toEqual({ error: 'Afdeling "Anden": ikke en af dine afdelinger.' });
+  });
+
+  it("puts a blank Afdeling in the admin's Hjemmeafdeling, or refuses without one", () => {
+    expect(scopeImportDepartment(null, null, scope)).toEqual({ departmentId: "home" });
+    expect(scopeImportDepartment(null, null, { own: new Set(), home: null })).toEqual({ error: "Afdeling mangler." });
   });
 });

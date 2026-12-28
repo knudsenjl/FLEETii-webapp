@@ -13,6 +13,7 @@ vi.mock("./supabase", () => ({
         select: () => builder,
         eq: (...args: unknown[]) => (call.filters.push(["eq", ...args]), builder),
         or: (...args: unknown[]) => (call.filters.push(["or", ...args]), builder),
+        in: (column: string, values: unknown[]) => (call.filters.push(["in", column, values.length]), builder),
         order: () => builder,
         range: (from: number, to: number) => ((call.range = [from, to]), builder),
         // Serves rows [from, min(to, totalRows-1)] — a table of `totalRows` bookings.
@@ -32,7 +33,7 @@ vi.mock("./supabase", () => ({
   },
 }));
 
-import { fetchAvailabilityWindows, fetchVehicleConflictWindows } from "./bookingWindows";
+import { chunkIds, fetchAvailabilityWindows, fetchVehicleConflictWindows } from "./bookingWindows";
 
 beforeEach(() => {
   calls.length = 0;
@@ -67,7 +68,27 @@ describe("booking window fetching", () => {
 
   it("loads 90 days of history before the requested start for the free-period display", async () => {
     totalRows = 0;
-    await fetchAvailabilityWindows("2026-10-01T10:00:00Z");
-    expect(calls[0].filters).toEqual([["or", "end.gte.2026-07-03T10:00:00.000Z,end.is.null"]]);
+    await fetchAvailabilityWindows("2026-10-01T10:00:00Z", ["v1"]);
+    expect(calls[0].filters).toEqual([
+      ["in", "vehicle_id", 1],
+      ["or", "end.gte.2026-07-03T10:00:00.000Z,end.is.null"],
+    ]);
+  });
+
+  it("asks only about the page's own vehicles, in URL-safe chunks, and nothing for none (L1/L2)", async () => {
+    totalRows = 0;
+    expect(await fetchAvailabilityWindows("2026-10-01T10:00:00Z", [])).toEqual([]);
+    expect(calls).toHaveLength(0);
+    await fetchAvailabilityWindows("2026-10-01T10:00:00Z", Array.from({ length: 301 }, (_, i) => `v${i}`));
+    expect(calls.map((c) => c.filters[0])).toEqual([
+      ["in", "vehicle_id", 150],
+      ["in", "vehicle_id", 150],
+      ["in", "vehicle_id", 1],
+    ]);
+  });
+
+  it("chunkIds splits evenly with a short last piece", () => {
+    expect(chunkIds([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chunkIds([], 2)).toEqual([]);
   });
 });

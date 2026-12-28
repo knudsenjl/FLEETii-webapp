@@ -18,6 +18,7 @@ import { fetchGenericVehicleSignal, type TwoHireCredentials } from "./_shared/tw
 import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { isUuid } from "../../src/lib/requestValidation.js";
 
 /** The only signals the health rule judges by age — see src/lib/vehicleHealth.ts. All three are 2hire "generic" signals. */
 const REFRESHABLE_SIGNALS = new Set(["position", "distance_covered", "autonomy_percentage"]);
@@ -45,7 +46,7 @@ const functionHandler = async (req: Request) => {
     requests.length > MAX_VEHICLES ||
     !requests.every(
       (r) =>
-        typeof r?.vehicleId === "string" &&
+        isUuid(r?.vehicleId) &&
         Array.isArray(r.signals) &&
         r.signals.length > 0 &&
         r.signals.every((s) => REFRESHABLE_SIGNALS.has(s)),

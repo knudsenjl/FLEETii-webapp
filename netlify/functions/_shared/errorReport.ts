@@ -40,6 +40,15 @@ export type ErrorReport = {
 const THROTTLE_WINDOW = "1 hour";
 
 /**
+ * At most this many server-side alert emails per hour in all, whatever the
+ * error types (public.claim_error_budget under SERVER_GLOBAL_KEY). The
+ * per-type throttle can't stop a flood of errors that each look new to it,
+ * e.g. a message carrying a different value every time (code review M2).
+ */
+const SERVER_GLOBAL_PER_HOUR = 30;
+const SERVER_GLOBAL_KEY = "server|global";
+
+/**
  * Per-request state, so one failure doesn't produce two emails: when a
  * Function's sendMail fails (reported as "mail") and the Function then
  * answers 500, withErrorReporting sees `reported` and skips its own report.
@@ -51,11 +60,15 @@ let sendingAlert = false;
 
 /**
  * The throttle key for an error: source plus the message with the parts that
- * change from one occurrence to the next (UUIDs, numbers) blanked out, so
- * "booking 123 failed" and "booking 456 failed" count as the same error type.
+ * change from one occurrence to the next (quoted values, UUIDs, numbers)
+ * blanked out, so "booking 123 failed" and "booking 456 failed" count as the
+ * same error type, and so does Postgres' `invalid input syntax for type
+ * uuid: "<any text>"`.
  */
 export function fingerprintFor(source: string, message: string): string {
   const normalised = message
+    .replace(/"[^"]*"/g, '"<v>"')
+    .replace(/'[^']*'/g, "'<v>'")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
     .replace(/\d+/g, "<n>")
     .replace(/\s+/g, " ")
@@ -110,6 +123,26 @@ export async function claimErrorBudget(key: string, limit: number): Promise<bool
   return data === true;
 }
 
+/**
+ * The global hourly cap on server-side alert emails (SERVER_GLOBAL_PER_HOUR).
+ * Unlike claimErrorBudget this fails open, like claimAlert: if the database
+ * can't be asked, the email goes.
+ */
+async function claimServerAlertBudget(): Promise<boolean> {
+  const adminResult = getAdminClient();
+  if (!adminResult.ok) return true;
+  const { data, error } = await adminResult.admin.rpc("claim_error_budget", {
+    p_key: SERVER_GLOBAL_KEY,
+    p_limit: SERVER_GLOBAL_PER_HOUR,
+    p_window: THROTTLE_WINDOW,
+  });
+  if (error) {
+    console.error("[errorReport] claim_error_budget failed, sending anyway:", error.message);
+    return true;
+  }
+  return data !== false;
+}
+
 // Input caps for report-client-error.mts, which anyone can call (kept here so they can be unit-tested).
 
 /** A string field from the request body, trimmed and cut to `max` characters; anything else becomes "". */
@@ -162,6 +195,10 @@ export async function reportError(report: ErrorReport): Promise<void> {
 
     const { send, suppressed } = await claimAlert(fingerprintFor(report.source, report.message), report.message);
     if (!send) return;
+    if (!(await claimServerAlertBudget())) {
+      console.error(`[errorReport] global cap of ${SERVER_GLOBAL_PER_HOUR} alerts per hour reached; not emailed.`);
+      return;
+    }
 
     const environment = environmentName();
     sendingAlert = true;

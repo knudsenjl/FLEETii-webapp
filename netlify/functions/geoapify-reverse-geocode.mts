@@ -46,6 +46,8 @@ import { requireUser } from "./_shared/serverAuth.js";
 import { fetchWithTimeout } from "./_shared/fetchWithTimeout.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
+import { toUtcMs } from "../../src/lib/time.js";
 
 const GEOAPIFY_BASE_URL = "https://api.geoapify.com/v1/geocode/reverse";
 
@@ -84,7 +86,7 @@ const functionHandler = async (req: Request) => {
   }
 
   const url = new URL(req.url);
-  const vehicleId = url.searchParams.get("vehicleId");
+  const vehicleId = asUuid(url.searchParams.get("vehicleId"));
   if (!vehicleId) {
     return json({ error: "vehicleId er påkrævet." }, 400);
   }
@@ -105,7 +107,10 @@ const functionHandler = async (req: Request) => {
     return json({ address: null }, 200);
   }
 
-  const needsRefresh = !addressRow || positionRow.signal_timestamp > addressRow.signal_timestamp;
+  // Compared as instants, not as text (code review 2026-12-27, L22):
+  // timestamps from different writers can differ in format ("+00:00" vs
+  // "Z", fractional digits), which breaks a string comparison.
+  const needsRefresh = !addressRow || toUtcMs(positionRow.signal_timestamp) > toUtcMs(addressRow.signal_timestamp);
   if (!needsRefresh) {
     return json({ address: addressRow.signal_value.formatted ?? null }, 200);
   }

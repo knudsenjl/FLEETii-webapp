@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { versionNumber } from './src/lib/versionNumber.js'
+import { dataSourceModeError, parseDataSourceMode } from './src/lib/dataSourceMode.js'
 
 // The app's version (2026-09-27), shown on /about (src/lib/appVersion.ts):
 // "MAJOR.PR" — package.json's first number plus the number of the newest
@@ -29,37 +30,73 @@ const APP_COMMIT = process.env.COMMIT_REF || git('rev-parse HEAD')
 // dev server too, whose React refresh preamble is an inline <script> that
 // `script-src 'self'` would block, breaking local development. The built app
 // has no inline scripts (verified: 0 violations across 13 staging pages while
-// this ran report-only, 2026-09-27). Sources: Supabase REST + realtime
-// websocket, Google Fonts (index.html), OpenStreetMap tiles (LeafletMap.tsx),
-// the QR scanner's blob: worker (qr-scanner), inline style attributes
-// (React/framer-motion). frame-ancestors can't be set from a <meta> tag, so it
-// stays a header in netlify.toml.
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https://*.tile.openstreetmap.org",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
-  "worker-src 'self' blob:",
-  "manifest-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join('; ')
+// this ran report-only, 2026-09-27). Sources: this site's own Supabase project
+// (REST + realtime websocket; code review 2026-12-27, L19: only the host in
+// VITE_SUPABASE_URL, no longer every *.supabase.co), OpenStreetMap tiles
+// (LeafletMap.tsx), the QR scanner's blob: worker (qr-scanner), inline style
+// attributes (React). The Inter font is self-hosted (@fontsource-variable/inter,
+// imported in main.tsx), so Google Fonts is gone too. frame-ancestors can't be
+// set from a <meta> tag, so it stays a header in netlify.toml.
+function contentSecurityPolicy(supabaseUrl: unknown): string {
+  let supabaseHost = '*.supabase.co'
+  if (typeof supabaseUrl === 'string' && supabaseUrl) {
+    try {
+      supabaseHost = new URL(supabaseUrl).host
+    } catch {
+      // A malformed URL keeps the wildcard; the app can't reach Supabase anyway.
+    }
+  }
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' data: blob: https://*.tile.openstreetmap.org",
+    `connect-src 'self' https://${supabaseHost} wss://${supabaseHost}`,
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ')
+}
 
-/** Adds CONTENT_SECURITY_POLICY as the first <meta> in the built index.html (build only — see above). */
+/** Adds the Content-Security-Policy (see contentSecurityPolicy) as the first <meta> in the built index.html (build only — see above). */
 function contentSecurityPolicyMeta(): Plugin {
+  let policy = contentSecurityPolicy(undefined)
   return {
     name: 'fleetii-content-security-policy',
     apply: 'build',
+    configResolved(config) {
+      policy = contentSecurityPolicy(config.env.VITE_SUPABASE_URL)
+    },
     transformIndexHtml: () => [
       {
         tag: 'meta',
-        attrs: { 'http-equiv': 'Content-Security-Policy', content: CONTENT_SECURITY_POLICY },
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
         injectTo: 'head-prepend',
       },
     ],
+  }
+}
+
+/**
+ * Refuses to build without a valid VITE_DATA_SOURCE (code review 2026-12-27,
+ * M29). A missing value used to mean mock data, so a site that lost the
+ * variable deployed a bundle full of fabricated vehicles without any error.
+ * Netlify sets it per site (production: "2hire-production-adaptor", staging:
+ * "2hire-test-adaptor"); CI and local builds must set it too, "mockup-data"
+ * included. config.env holds the VITE_ variables from .env files and the
+ * process environment.
+ */
+function requireDataSourceMode(): Plugin {
+  return {
+    name: 'fleetii-require-data-source',
+    apply: 'build',
+    configResolved(config) {
+      const value: unknown = config.env.VITE_DATA_SOURCE
+      if (!parseDataSourceMode(value)) throw new Error(`Build stoppet: ${dataSourceModeError(value)}`)
+    },
   }
 }
 
@@ -71,6 +108,7 @@ export default defineConfig({
     __APP_BUILT_AT__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
+    requireDataSourceMode(),
     contentSecurityPolicyMeta(),
     react(),
     tailwindcss(),

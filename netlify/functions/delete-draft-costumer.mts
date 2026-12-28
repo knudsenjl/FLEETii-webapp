@@ -80,8 +80,8 @@ const functionHandler = async (req: Request) => {
   const [departmentsResult, vehiclesResult, usersResult] = await Promise.all([
     admin.from("departments").select("department_id", { count: "exact", head: true }).eq("costumer_id", targetCostumerId),
     admin.from("vehicle_profiles").select("vehicle_id", { count: "exact", head: true }).eq("costumer_id", targetCostumerId),
-    // Sysadms don't count: their costumer_id is only a Data Filter scope
-    // pointer (see switch-department.mts), not a membership — they're moved
+    // Sysadms don't count: their costumer_id is only a leftover scope
+    // pointer from the retired Data Filter, not a membership — they're moved
     // back to "Alle" just before the delete below.
     admin
       .from("user_profiles")

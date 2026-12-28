@@ -19,6 +19,7 @@ import { getTwoHireBoardProfiles } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 const functionHandler = async (req: Request) => {
   if (req.method !== "GET") {
@@ -30,7 +31,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: authResult.error }, authResult.status);
   }
 
-  const costumerId = new URL(req.url).searchParams.get("costumerId")?.trim();
+  const costumerId = asUuid(new URL(req.url).searchParams.get("costumerId"));
   if (!costumerId) {
     return json({ error: "costumerId er påkrævet." }, 400);
   }

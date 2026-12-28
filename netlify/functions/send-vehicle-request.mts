@@ -266,6 +266,21 @@ const functionHandler = async (req: Request) => {
     );
   }
 
+  // A vehicle already in FLEETii under this Nummerplade (any costumer,
+  // ignoring spaces and case) must not be ordered again — a typo'd plate
+  // re-submitted as "new" would otherwise create a duplicate order. Checked
+  // here with the service role (supabase/vehicle_plate_exists.sql); it used
+  // to be done in the browser over every plate RLS showed (code review
+  // 2026-12-27, L1). A 409 with code "duplicate_plate" makes
+  // NewVehiclePage.tsx show its "allerede registreret" popup.
+  const { data: plateExists, error: plateError } = await admin.rpc("vehicle_plate_exists", { plate: nummerplade });
+  if (plateError) {
+    return json({ error: `Kunne ikke kontrollere nummerpladen: ${plateError.message}` }, 500);
+  }
+  if (plateExists === true) {
+    return json({ error: "Dette køretøj er allerede registreret i FLEETii.", code: "duplicate_plate" }, 409);
+  }
+
   // The costumer name is only needed for the email built further below
   // (alongside insertedOrder.order_id), never by the insert itself — so this
   // read and the costumer_orders write run concurrently rather than one

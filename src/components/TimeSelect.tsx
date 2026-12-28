@@ -6,6 +6,7 @@
 // 16 px text, 10 px radius.
 import { useEffect, useRef, useState } from "react";
 import { useClickOutside } from "../hooks/useClickOutside";
+import { useDismiss } from "../hooks/useDismiss";
 
 interface TimeSelectProps {
   /** Currently selected option (shown on the toggle button even if it's not present in `options`). */
@@ -24,6 +25,8 @@ export function TimeSelect({ value, options, onChange, disabled = false }: TimeS
   const listRef = useRef<HTMLDivElement>(null);
 
   useClickOutside(containerRef, open, () => setOpen(false));
+  // Escape closes the list too (UI rules; code review 2026-12-27).
+  useDismiss(open, () => setOpen(false));
 
   useEffect(() => {
     if (!open || !listRef.current) return;
@@ -44,7 +47,7 @@ export function TimeSelect({ value, options, onChange, disabled = false }: TimeS
       {open && !disabled && (
         <div
           ref={listRef}
-          className="absolute left-0 top-full z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-brand-200 bg-white shadow-lg"
+          className="absolute left-0 top-full z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-brand-200 bg-white shadow-lg"
         >
           {options.map((option) => (
             <button
@@ -55,7 +58,7 @@ export function TimeSelect({ value, options, onChange, disabled = false }: TimeS
                 onChange(option);
                 setOpen(false);
               }}
-              className={`block w-full px-3 py-1.5 text-left text-sm transition ${
+              className={`block min-h-11 w-full px-3 text-left text-sm transition ${
                 option === value
                   ? "bg-accent-50 font-semibold text-accent-700"
                   : "text-brand-800 hover:bg-brand-50"

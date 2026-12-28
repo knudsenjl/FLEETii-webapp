@@ -12,7 +12,7 @@
 // one itself.
 //
 // AuthContext.tsx reads this to derive afdelingId/costumerId/
-// afdelingScopedToAllGrants; useScopeSwitch(Group).ts use withPageScope to
+// afdelingScopedToAllGrants; hooks/useOpenInScope.ts uses withPageScope to
 // open another page already scoped (e.g. Kundedetaljer → Køretøjer).
 
 /** Key under which the choice sits inside location.state. Namespaced so it can't collide with a page's own router-state fields (e.g. ReservationPage's formSnapshot). */
@@ -39,6 +39,18 @@ export function readPageScope(state: unknown): PageScope | null {
     costumerId: typeof costumerId === "string" && costumerId ? costumerId : null,
     allGrants: allGrants === true,
   };
+}
+
+/**
+ * Just the page scope stored in `state`, as a fresh state object (empty when
+ * none was stored). Use it to keep a page's department choice — including
+ * "Alle mine afdelinger" — when a page replaces its own history entry with
+ * new state, or to hand a list page's exact choice to a detail page that
+ * later navigates back to that list.
+ */
+export function copyPageScope(state: unknown): Record<string, unknown> {
+  const scope = readPageScope(state);
+  return scope ? { [PAGE_SCOPE_KEY]: scope } : {};
 }
 
 /** Returns a copy of `state` (any shape; non-objects are treated as empty) with `scope` stored in it, keeping every other field the page put there. */

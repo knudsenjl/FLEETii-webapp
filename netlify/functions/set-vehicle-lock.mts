@@ -21,8 +21,8 @@
 //
 // Re-validates authorization server-side rather than trusting the calling
 // UI's disabled-button state: a sysadm may act on any vehicle; a
-// regular "admin" only on their own costumer's vehicles (same scoping
-// VehiclesPage.tsx already applies to what an admin can even see); a regular
+// regular "admin" only on vehicles of their own departments (Hjemmeafdeling
+// + grants, the same rule as RLS's can_access_department); a regular
 // user only if one of their OWN bookings on this vehicle currently has the
 // requested action enabled, per the exact same three rules the button uses
 // (see src/lib/bookings.ts's computeLockButtonState/findAdjacentBookings —
@@ -39,10 +39,10 @@
 // authenticate the real 2hire command is resolved from the TARGET vehicle's
 // costumer_id (not the caller's own — a sysadm has none), same as every
 // other function this plan touches.
-import { asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
-import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
+import { OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds, isVehicleInDepartments } from "./_shared/departmentLookup.js";
 import { anyOwnBookingAllows, loadLockContext, sendAndRecordLock, type VehicleBooking } from "./_shared/vehicleLock.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -79,7 +79,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const vehicleId = asTrimmedString(body.vehicleId);
+  const vehicleId = asUuid(body.vehicleId);
   if (!vehicleId) {
     return json({ error: "vehicleId er påkrævet." }, 400);
   }
@@ -94,9 +94,9 @@ const functionHandler = async (req: Request) => {
   const [{ data: vehicle, error: vehicleError }, { data: caller, error: callerError }] = await Promise.all([
     admin
       .from("vehicle_profiles")
-      .select("costumer_id")
+      .select("costumer_id, blocked_at")
       .eq("vehicle_id", vehicleId)
-      .maybeSingle<{ costumer_id: string | null }>(),
+      .maybeSingle<{ costumer_id: string | null; blocked_at: string | null }>(),
     admin
       .from("user_profiles")
       .select("role, costumer_id, department_id, deleted_at")
@@ -130,6 +130,17 @@ const functionHandler = async (req: Request) => {
   } else if (isAdmin) {
     if (!caller?.costumer_id || caller.costumer_id !== vehicle.costumer_id) {
       return json({ error: "Du har ikke adgang til dette køretøj." }, 403);
+    }
+    // Same rule as RLS (can_access_department): a regular admin acts only on
+    // vehicles of their Hjemmeafdeling or granted departments, not every
+    // vehicle of the costumer (code review 2026-12-27, M1).
+    try {
+      const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+      if (!(await isVehicleInDepartments(admin, vehicleId, ownDepartments))) {
+        return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+      }
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "Ukendt fejl." }, 500);
     }
   } else {
     // Regular user or receptionist: only the admin-only Bloker/Frigiv flow ever needs a
@@ -169,6 +180,17 @@ const functionHandler = async (req: Request) => {
     if (!authorized) {
       return json({ error: "Du har ikke adgang til at låse/låse op for dette køretøj lige nu." }, 403);
     }
+  }
+
+  // A blocked vehicle ("Bloker køretøj", vehicle_profiles.blocked_at) has its
+  // startspærre on, and "start" is the command that switches it off. Only the
+  // admin's explicit Frigiv køretøj (an admin request with `command: "start"`)
+  // may send it; a plain Lås op from anyone — a booking's user, a
+  // receptionist, or an admin pressing Lås op — would otherwise make the car
+  // drivable while the app still shows it as blocked.
+  const isExplicitRelease = isAdmin && body.command === "start";
+  if (vehicle.blocked_at && command === "start" && !isExplicitRelease) {
+    return json({ error: "Køretøjet er blokeret og kan ikke låses op. Kontakt en administrator." }, 403);
   }
 
   // Real 2hire command first, then the history row (signal_value records

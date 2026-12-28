@@ -8,7 +8,6 @@
 // changing the password, so without this gate a recovery-email click would
 // just log someone in with their unchanged old password.
 import { useState, type FormEvent } from "react";
-import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { FleetiiLogo } from "../components/FleetiiLogo";
@@ -81,21 +80,15 @@ export function SetPasswordPage() {
         aria-hidden="true"
       />
 
-      <motion.div
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-8 flex flex-col items-center gap-3 sm:mb-10"
+      <div
+        className="animate-login-head-in mb-8 flex flex-col items-center gap-3 sm:mb-10"
       >
         <FleetiiLogo className="h-14 w-auto sm:h-16" />
-      </motion.div>
+      </div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+      <div
         // Same card as LoginPage.tsx (Reservationsdetaljer look, user request 2026-12-23): the white panel's 24 px radius and soft shadow, stacked fields, a filled pill button.
-        className="w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
+        className="animate-login-panel-in w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3 px-5 pt-4 pb-5">
           <h2 className="flex min-h-8 items-center text-base font-semibold text-brand-900">Vælg en adgangskode</h2>
@@ -141,7 +134,7 @@ export function SetPasswordPage() {
             {isSubmitting ? "Gemmer…" : "Gem adgangskode"}
           </Button>
         </form>
-      </motion.div>
+      </div>
     </div>
   );
 }

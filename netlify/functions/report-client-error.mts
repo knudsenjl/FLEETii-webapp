@@ -18,6 +18,7 @@
 import { getAdminClient } from "./_shared/adminClient.js";
 import { cappedContext, cappedString, claimErrorBudget, reportError } from "./_shared/errorReport.js";
 import { json } from "./_shared/http.js";
+import { reportablePageUrl } from "../../src/lib/reportUrl.js";
 
 /** Throttle key shared by ALL browser reports: once it's used up for the hour, browser reports are only logged. */
 const CLIENT_GLOBAL_FINGERPRINT = "client:__global";
@@ -49,7 +50,9 @@ const functionHandler = async (req: Request) => {
 
   const context = {
     ...cappedContext(body?.context),
-    side: cappedString(body?.url, 300),
+    // Stripped here too, so an older app version still sending the full
+    // href (with a guest's #token) can't leak it into the alert or the log.
+    side: reportablePageUrl(cappedString(body?.url, 300)),
     browser: cappedString(body?.userAgent, 300),
   };
 

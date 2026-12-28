@@ -9,7 +9,7 @@ export const PRODUCTION_REF = "adjnqjziyblusrruqigt";
 /** Supabase project ref of the staging database. */
 export const STAGING_REF = "owbbihnbocuczbdogzxv";
 /** The read-only production login the sync uses (supabase/staging_signal_reader.sql). */
-export const SIGNAL_READER_ROLE = "staging_signal_reader";
+const SIGNAL_READER_ROLE = "staging_signal_reader";
 
 /** One row of vehicle_signals_latest ("current state"): the newest reading per vehicle and signal. */
 export type LatestSignalRow = {

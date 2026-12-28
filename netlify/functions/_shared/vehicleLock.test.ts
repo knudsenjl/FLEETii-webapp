@@ -53,22 +53,34 @@ function fakeAdmin(opts: {
   rpcError?: { message: string } | null;
 } = {}) {
   const selectResult = opts.selectResult ?? { data: null, error: null };
+  /** Every filter call, as [method, ...args], so a test can check what loadLockContext asked for. */
+  const filters: unknown[][] = [];
   const chain = {
     select: () => chain,
-    eq: () => chain,
+    eq: (...args: unknown[]) => (filters.push(["eq", ...args]), chain),
+    lte: (...args: unknown[]) => (filters.push(["lte", ...args]), chain),
+    or: (...args: unknown[]) => (filters.push(["or", ...args]), chain),
+    order: () => chain,
     maybeSingle: async () => selectResult,
     returns: async () => selectResult,
   };
   const insert = vi.fn(async () => ({ error: opts.insertError ?? null }));
   const rpc = vi.fn(async () => ({ error: opts.rpcError ?? null }));
   const admin = { from: () => ({ ...chain, insert }), rpc } as unknown as SupabaseClient;
-  return { admin, insert, rpc };
+  return { admin, insert, rpc, filters };
 }
 
 describe("loadLockContext", () => {
   it("defaults a vehicle with no persisted signal to locked and no bookings", async () => {
     const { admin } = fakeAdmin();
     await expect(loadLockContext(admin, "v1")).resolves.toEqual({ bookings: [], currentLocked: true });
+  });
+
+  it("loads only the bookings that can matter now: started, and not ended more than 30 min ago (code review M21)", async () => {
+    const { admin, filters } = fakeAdmin();
+    await loadLockContext(admin, "v1", "2026-07-09T12:00:00.000Z");
+    expect(filters).toContainEqual(["lte", "start", "2026-07-09T12:00:00.000Z"]);
+    expect(filters).toContainEqual(["or", "end.is.null,end.gt.2026-07-09T11:30:00.000Z"]);
   });
 
   it("throws a Danish error when a lookup fails", async () => {

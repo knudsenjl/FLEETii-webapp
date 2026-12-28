@@ -35,8 +35,16 @@ const functionHandler = async (req: Request) => {
 
   const secretSetting = process.env.SUPABASE_AUTH_HOOK_SECRET;
   const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  // An unsigned request can't be Supabase's: refuse it quietly (401, no
+  // support alert) before looking at the configuration. Otherwise anyone could
+  // POST here on a site without the secret and trigger a 500 + alert (code
+  // review 2026-12-27, L11).
+  if (!req.headers.get("webhook-signature")) {
+    return hookError(401, "Ugyldig signatur.");
+  }
   if (!secretSetting || !supabaseUrl) {
-    // A server fault (missing configuration): 500, reported to support.
+    // A signed delivery we can't check: a real server fault (missing
+    // configuration), 500, reported to support.
     return hookError(500, "Serveren mangler SUPABASE_AUTH_HOOK_SECRET eller SUPABASE_URL.");
   }
 

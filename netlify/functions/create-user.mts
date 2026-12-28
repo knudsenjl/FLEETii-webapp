@@ -22,7 +22,7 @@
 // from UserDetailsPage.tsx.
 import { asNormalizedNumberString, asTrimmedString } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { findRequestedDepartment } from "./_shared/departmentLookup.js";
+import { findRequestedDepartment, OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { sendMail } from "./_shared/mailer.js";
 import {
@@ -63,7 +63,7 @@ type CreateUserBody = {
  * "Systemadministratorer" table's "+"): accepted ONLY when the caller is
  * themselves a sysadm — anyone else gets 403. A new sysadm gets no
  * department, no costumer and no user_departments grant (a sysadm has no
- * home department; those columns are only their Data Filter pointer), and
+ * home department; those columns are only their leftover scope pointer from the retired Data Filter), and
  * any department sent along is ignored.
  */
 const functionHandler = async (req: Request) => {
@@ -118,9 +118,9 @@ const functionHandler = async (req: Request) => {
   const requestedDepartmentName = asTrimmedString(body.department) || null;
   const { data: caller } = await admin
     .from("user_profiles")
-    .select("costumer_id, role")
+    .select("costumer_id, department_id, role")
     .eq("user_id", authResult.userId)
-    .maybeSingle<{ costumer_id: string | null; role: string }>();
+    .maybeSingle<{ costumer_id: string | null; department_id: string | null; role: string }>();
 
   // A sysadm isn't scoped to one costumer — same platform-wide
   // exception as department_settings/user_departments' own RLS policies
@@ -159,6 +159,14 @@ const functionHandler = async (req: Request) => {
     }
   } else if (!caller?.costumer_id || requestedDepartmentRow?.costumer_id !== caller.costumer_id) {
     return json({ error: "Du kan kun oprette brugere hos din egen kunde." }, 403);
+  } else {
+    // And only in one of the admin's own departments (Hjemmeafdeling +
+    // grants), the same rule as RLS's can_access_department (code review
+    // 2026-12-27, M1) — not any department of the costumer.
+    const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+    if (!requestedDepartmentId || !ownDepartments.has(requestedDepartmentId)) {
+      return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+    }
   }
 
   // AuthRetryableFetchError-aware retry (dropped/incomplete HTTP response

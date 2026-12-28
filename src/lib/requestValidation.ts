@@ -26,3 +26,24 @@ export function asNormalizedNumberString(value: unknown): string | undefined {
   const trimmed = asTrimmedString(value);
   return trimmed === undefined ? undefined : normalizeNumberSpacing(trimmed);
 }
+
+/** Any RFC 4122-shaped UUID (8-4-4-4-12 hex digits), case ignored. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * True when the value is a string shaped like a UUID. Every id column in the
+ * database (vehicle_id, booking_id, user_id, department_id, costumer_id) is
+ * of type uuid, and Postgres rejects anything else with "invalid input
+ * syntax for type uuid", which a Function would answer with a 500 and so a
+ * support alert (code review M2). Check ids from a request with this first
+ * and answer 400 instead.
+ */
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+/** The trimmed value if it is a UUID (see isUuid), otherwise undefined. */
+export function asUuid(value: unknown): string | undefined {
+  const trimmed = asTrimmedString(value);
+  return isUuid(trimmed) ? trimmed : undefined;
+}

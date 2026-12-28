@@ -31,7 +31,7 @@ import { asNormalizedNumberString, asTrimmedString } from "../../src/lib/request
 import { parseImportFile, type ImportRow } from "../../src/lib/bulkImportParsing.js";
 import { DRIVMIDDEL_OPTIONS } from "../../src/lib/bookings.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
-import { resolveDepartmentNames, type DepartmentResolution } from "./_shared/departmentLookup.js";
+import { buildImportDepartmentScope, resolveDepartmentNames, scopeImportDepartment, type DepartmentResolution, type ImportDepartmentScope } from "./_shared/departmentLookup.js";
 import { mapWithConcurrency } from "./_shared/concurrency.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
@@ -45,6 +45,8 @@ type BulkImportVehiclesBody = {
   contactperson?: string;
   contactemail?: string;
   contactnumber?: string;
+  /** The department the import page was working in: rows with a blank Afdeling go there. Checked against the caller's departments (sysadm: the costumer's). */
+  defaultDepartmentId?: string;
 };
 
 type RowResult = { row: number; success: boolean; orderId?: string; error?: string };
@@ -117,9 +119,9 @@ const functionHandler = async (req: Request) => {
 
   const { data: caller } = await admin
     .from("user_profiles")
-    .select("costumer_id, role, full_name, email, phone")
+    .select("costumer_id, department_id, role, full_name, email, phone")
     .eq("user_id", authResult.userId)
-    .maybeSingle<{ costumer_id: string | null; role: string; full_name: string | null; email: string | null; phone: string | null }>();
+    .maybeSingle<{ costumer_id: string | null; department_id: string | null; role: string; full_name: string | null; email: string | null; phone: string | null }>();
 
   const isSysadm = isSysadmRole(caller?.role);
   let costumerId: string;
@@ -172,9 +174,23 @@ const functionHandler = async (req: Request) => {
     { allowCreate: isSysadm },
   );
 
+  // A regular admin imports only into their own departments (Hjemmeafdeling
+  // + grants); a sysadm is unrestricted within the costumer. A blank
+  // Afdeling means the department the import page was opened in, else the
+  // admin's Hjemmeafdeling (see scopeImportDepartment).
+  const scopeResult = await buildImportDepartmentScope(admin, {
+    isSysadm,
+    userId: authResult.userId,
+    callerDepartmentId: caller?.department_id ?? null,
+    costumerId,
+    requestedDefault: asTrimmedString(body.defaultDepartmentId) || null,
+  });
+  if ("error" in scopeResult) return json({ error: scopeResult.error }, 403);
+  const departmentScope: ImportDepartmentScope = scopeResult;
+
   const results: RowResult[] = await mapWithConcurrency(rows, IMPORT_CONCURRENCY, async (row, i) => ({
     row: i + 1,
-    ...(await importVehicleRow(admin, row, { costumerId, contactperson, contactemail, contactnumber, departments })),
+    ...(await importVehicleRow(admin, row, { costumerId, contactperson, contactemail, contactnumber, departments, departmentScope })),
   }));
 
   const successCount = results.filter((r) => r.success).length;
@@ -193,6 +209,7 @@ async function importVehicleRow(
     contactemail: string;
     contactnumber: string;
     departments: Map<string, DepartmentResolution>;
+    departmentScope: ImportDepartmentScope;
   },
 ): Promise<Omit<RowResult, "row">> {
   const numberPlate = asNormalizedNumberString(row.Nummerplade);
@@ -217,6 +234,9 @@ async function importVehicleRow(
     }
     departmentId = resolved.departmentId;
   }
+  const scoped = scopeImportDepartment(departmentId, departmentName || null, ctx.departmentScope);
+  if ("error" in scoped) return { success: false, error: scoped.error };
+  departmentId = scoped.departmentId;
 
   const { data: insertedOrder, error: insertError } = await admin
     .from("costumer_orders")

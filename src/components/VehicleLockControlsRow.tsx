@@ -49,7 +49,7 @@ export function VehicleLockControlsRow({ lock, locate, honk }: VehicleLockContro
         loading={lock.loading}
         onToggle={lock.onToggle}
         cannotUnlockMessage="Du kan først låse op, når din reservation er startet"
-        cannotLockMessage="Du kan kun låse køretøjer, efter reservationen er startet, og indtil køretøjet er i brug af en anden"
+        cannotLockMessage="Du kan kun låse køretøjet fra reservationens start til 30 minutter efter dens slut, og ikke når en anden har reserveret det"
         confirmationMessage={lock.confirmationMessage}
       />
       {/* Blink/Horn hidden while SHOW_BLINK_HORN is off (see featureFlags.ts) — the lock toggle then fills the row alone. */}

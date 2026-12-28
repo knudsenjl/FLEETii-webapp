@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { copyPageScope } from "../lib/pageScope";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { use2hireGPS, use2hireVehicle, useRefreshVehicles, useSetLiveTracking } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
@@ -15,15 +16,16 @@ import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { formatVehicleIdentLabel, toDisplayVehicle, type DisplayVehicle } from "../lib/bookings";
 import { fetchDepartmentOptions, type DepartmentOption } from "../lib/departments";
-import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
+import { useEffectiveAfdelingId, useOwnDepartmentIds } from "../hooks/useEffectiveAfdelingId";
 import { useResetOnScopeChange } from "../hooks/useResetOnScopeChange";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { pageTitle } from "../lib/pageTitle";
+import { isPageReload } from "../lib/pageReload";
 
 /** Fallback map center used when the department has no vehicles with a GPS fix yet — same as BookingDetailsPage/VehicleDetailsPage's "no GPS position" fallback, showing all of Denmark rather than one city. */
 const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
 
-/** Persisted to sessionStorage and restamped by goToVehicleDetails below — only what this page itself owns as page-local, adjustable-in-place state. Kunde/Afdeling scope is NOT part of this: it's derived fresh every render from the global header (costumerId/afdelingId, useAuth()) rather than something this page snapshots/restores, so there's nothing meaningful to persist for it — unlike filters.plate, which stays a genuine page-local Køretøj filter (see this component's own doc comment). */
+/** Persisted to sessionStorage and restamped by goToVehicleDetails below — only what this page itself owns as page-local, adjustable-in-place state. Kunde/Afdeling scope is NOT part of this: it's kept in the page's own history entry (costumerId/afdelingId, useAuth() — see lib/pageScope.ts) rather than something this page snapshots/restores, so there's nothing to persist for it here — unlike filters.plate, which stays a genuine page-local Køretøj filter (see this component's own doc comment). */
 type FleetMapSnapshot = {
   mapView?: { lat: number; lng: number; zoom: number };
   clusterMarkers?: boolean;
@@ -53,12 +55,6 @@ function writeStoredSnapshot(partial: FleetMapSnapshot): void {
   }
 }
 
-/** True exactly when this page load is a genuine browser refresh (F5/reload button) rather than an in-app navigation ("Flådestyring" button, a direct link) — both otherwise look identical from inside the component (a fresh mount with no router state), so the Navigation Timing API is what actually tells them apart. Deliberately narrow: a fresh, non-reload visit must still reset to the normal defaults (see this page's own doc comment), so the sessionStorage snapshot below is only ever consulted for this one specific case. */
-function isPageReload(): boolean {
-  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  return entry?.type === "reload";
-}
-
 /**
  * Admin "Kort over køretøjer" page (formerly "Flådestyring") ("/fleet-map"): a single map showing every
  * vehicle in scope, clustered by default (toggleable via clusterMarkers
@@ -66,18 +62,14 @@ function isPageReload(): boolean {
  * center the map) and the rest as extra markers. Clicking any marker jumps
  * to VehicleDetailsPage for that vehicle.
  *
- * Kunde/Afdeling scope comes from the global header ("Data Filter",
- * PageHeader.tsx — see AuthContext's costumerId/afdelingId), same as every
- * other admin page now reads it, rather than a page-local Kunde/Afdeling
- * picker of its own. CostumerDetailsPage.tsx's/DepartmentDetailsPage.tsx's
- * own "Flådestyring" buttons switch the header to the intended
- * costumer/department (see useScopeSwitch) BEFORE navigating here, so this
- * page's map always follows "Data Filter" live, for BOTH Kunde and
- * Afdeling, regardless of how it was reached — there's no router-state
- * seed or "stays frozen for this visit" mode any more. Only the Køretøj
- * filter stays page-local, narrowing the already-scoped vehicle list by
- * plate — same funnel-icon button/InlinePopup as before, just one field
- * instead of three.
+ * Kunde/Afdeling come from the page's own department choice (the title-bar
+ * Afdeling dropdown, starting on the Hjemmeafdeling; a sysadm's Kunde/
+ * Afdeling in the title-bar filter popup — see AuthContext's costumerId/
+ * afdelingId and lib/pageScope.ts). CostumerDetailsPage.tsx's/
+ * DepartmentDetailsPage.tsx's own "Flådestyring" buttons open this page
+ * already working in the intended costumer/department (useOpenInScope),
+ * and the map follows the choice live. The Køretøj filter (in the same
+ * title-bar popup) narrows the already-scoped vehicle list by plate.
  */
 export function FleetManagementPage() {
   const { afdelingId, costumerId, costumerName, profile } = useAuth();
@@ -124,9 +116,11 @@ export function FleetManagementPage() {
   /** See useEffectiveAfdelingId's own doc comment — shared with VehiclesPage.tsx/DepartmentPage.tsx. */
   const effectiveAfdelingId = useEffectiveAfdelingId(targetCostumerId);
   const targetDepartmentId = effectiveAfdelingId;
+  /** A non-sysadm's own departments (home + grants) — what "Alle mine afdelinger" covers (code review M14); null for a sysadm. */
+  const ownDepartmentIds = useOwnDepartmentIds();
 
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
-  /** Page-local, transient (not persisted, unlike Kunde/Afdeling above) — surfaced inside PageHeader's "Data Filter" popup as a Køretøj <select> rather than a separate funnel popup of this page's own; see PageHeaderFilterField's own doc comment. Still snapshotted/restored the same way as before (sessionStorage + goToVehicleDetails' own router state) — only its UI moved. */
+  /** Page-local, transient (not persisted, unlike Kunde/Afdeling above) — surfaced inside PageHeader's title-bar filter popup as a Køretøj <select> rather than a separate funnel popup of this page's own; see PageHeaderFilterField's own doc comment. Still snapshotted/restored the same way as before (sessionStorage + goToVehicleDetails' own router state) — only its UI moved. */
   const [filterPlate, setFilterPlate] = useState(savedSnapshot?.filters?.plate ?? "");
   /** Resets filterPlate back to "Alle" whenever the Kunde/Afdeling scope itself LATER changes (skipping the very first run so a legitimately snapshot-restored plate on mount isn't immediately wiped out again). A previously-picked vehicle almost certainly doesn't belong to the NEW scope, so leaving it selected would silently show nothing. Same reasoning/mechanism as VehiclesPage.tsx's/DepartmentPage.tsx's/AllBookingsPage.tsx's own identical resets, now shared — see useResetOnScopeChange's own doc comment. */
   useResetOnScopeChange([targetCostumerId, targetDepartmentId], () => setFilterPlate(""));
@@ -138,7 +132,8 @@ export function FleetManagementPage() {
 
   /** Loads the target costumer's own departments — both the Afdeling filter's options and (via their department_ids) which vehicles are in scope below. Same "Alle" cross-costumer fallback for a sysadm as VehiclesPage.tsx's own identical effect — see its own doc comment for why that's a real, RLS-permitted query rather than a mistake. */
   useEffect(() => {
-    if (!targetCostumerId && !isSysadm) {
+    // Only a sysadm needs the costumer's department list; everyone else is scoped by ownDepartmentIds.
+    if (!isSysadm) {
       setDepartmentOptions([]);
       return;
     }
@@ -153,10 +148,10 @@ export function FleetManagementPage() {
     };
   }, [targetCostumerId, isSysadm]);
 
-  /** Every vehicle belonging to the target costumer (by departmentIds intersecting departmentOptions) — same scoping approach as VehiclesPage.tsx's own `vehicles`, computed directly (not via its own state/effect) since gpsPositions/twoHireVehicles are already live context values, not something this page fetches itself. */
-  const costumerDepartmentIds = new Set(departmentOptions.map((d) => d.department_id));
+  /** Every vehicle in scope: for a sysadm, the target costumer's (by departmentIds intersecting departmentOptions); for everyone else, their own departments' (ownDepartmentIds, code review M14) — same scoping approach as VehiclesPage.tsx's own `vehicles`, computed directly (not via its own state/effect) since gpsPositions/twoHireVehicles are already live context values, not something this page fetches itself. */
+  const scopeDepartmentIds = ownDepartmentIds ?? new Set(departmentOptions.map((d) => d.department_id));
   const vehicles: DisplayVehicle[] = twoHireVehicles
-    .filter((v) => v.departmentIds.some((id) => costumerDepartmentIds.has(id)))
+    .filter((v) => v.departmentIds.some((id) => scopeDepartmentIds.has(id)))
     .map(toDisplayVehicle);
 
   /** Which in-scope vehicles currently have 2hire's trip_detected signal true — keyed by vehicleId, used below to color a marker green (see LeafletMap's markerActive/ExtraMarker.active), same convention CarGlyph elsewhere already uses for this signal. Reactive to `vehicles` itself, which VehicleContext.tsx's "trip_detected" broadcast patches live — no polling needed. */
@@ -214,7 +209,7 @@ export function FleetManagementPage() {
     return () => clearTimeout(timeout);
   }, [departmentGpsPositions.length]);
 
-  /** Persists clusterMarkers/filters.plate to sessionStorage on every change — together with the mapView write in onViewChange above, this is what lets a genuine browser refresh (see isPageReload) restore the map the same way browser-back already does via router state alone. Kunde/Afdeling are no longer part of this — they're derived fresh from the global header every render (see targetCostumerId/targetDepartmentId above), not page-local state this page persists or restores. */
+  /** Persists clusterMarkers/filters.plate to sessionStorage on every change — together with the mapView write in onViewChange above, this is what lets a genuine browser refresh (see isPageReload) restore the map the same way browser-back already does via router state alone. Kunde/Afdeling are no longer part of this — they live in the page's own history entry (lib/pageScope.ts) (see targetCostumerId/targetDepartmentId above), not page-local state this page persists or restores. */
   useEffect(() => {
     writeStoredSnapshot({
       clusterMarkers,
@@ -231,10 +226,11 @@ export function FleetManagementPage() {
     // VehicleDetailsPage lands back on a "/fleet-map" entry that still
     // remembers where the admin was looking, whether they'd switched to
     // "Vis alle", whatever Køretøj they'd filtered to, and whether Live
-    // polling was on, instead of resetting all of it to defaults. Kunde/
-    // Afdeling are deliberately NOT restamped here — they're derived fresh
-    // from the global header every render, not page state this navigation
-    // needs to preserve. Same formSnapshot-style pattern as
+    // polling was on, instead of resetting all of it to defaults. The
+    // Kunde/Afdeling choice lives in this same history entry
+    // (lib/pageScope.ts), so it is copied over explicitly — a replace with a
+    // fresh state object would otherwise drop it, and Tilbage would land on
+    // the Hjemmeafdeling (sysadm: "Alle"). Same formSnapshot-style pattern as
     // ReservationPage.tsx/AvailablePage.tsx. mapView is omitted (not just
     // null) when unknown (moveend hasn't fired even once yet) — matches
     // savedMapView's own "absent, not null" check for "no override" ??
@@ -242,6 +238,7 @@ export function FleetManagementPage() {
     navigate(location.pathname, {
       replace: true,
       state: {
+        ...copyPageScope(location.state),
         ...(mapViewRef.current ? { mapView: mapViewRef.current } : {}),
         clusterMarkers,
         filters: { plate: filterPlate },

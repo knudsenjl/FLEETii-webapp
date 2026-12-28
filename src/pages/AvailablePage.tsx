@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { isSysadm } from "../lib/roles";
+import { supabase } from "../lib/supabase";
+import { bookingsListPathForRole, isSysadm } from "../lib/roles";
+import { isReservationFlowDone, reservationFlowIdOf } from "../lib/reservationFlow";
 import { use2hireVehicle } from "../contexts/VehicleContext";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
@@ -21,9 +23,10 @@ import {
   type BookingWindow,
 } from "../lib/bookings";
 import { danishDayKey, formatDanishDateTimeShort, nowUtcIso, utcToDanishParts } from "../lib/time";
-import { fetchAvailabilityWindows } from "../lib/bookingWindows";
-import type { DropInGuest } from "../lib/dropIn";
+import { chunkIds, fetchAvailabilityWindows } from "../lib/bookingWindows";
+import { isLostDropInFlow } from "../lib/dropIn";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
+import { ClickableTableRow } from "../components/ClickableTableRow";
 
 
 /** A vehicle available for the requested period, plus a human-readable description of its free window (short "dd/mm" dates). */
@@ -76,8 +79,8 @@ export function AvailablePage() {
         departmentLabel?: string;
         /** Present only when this page was reached via a browser back-navigation from ConfirmPage — see the "Reserver"/"Opdater" button's own comment below. Restores the row the admin had picked, which a plain useState initializer would otherwise lose on remount. */
         selectedVehicleId?: string | null;
-        /** Drop-in mode only (see ReservationPage's doc comment) — purely pass-through to ConfirmPage, same as userLabel. */
-        dropInGuest?: DropInGuest;
+        /** Drop-in mode only (see ReservationPage's doc comment) — the key of the guest in lib/dropIn.ts's in-memory store (never the guest's details themselves, code review M22); purely pass-through to ConfirmPage. */
+        dropInGuestKey?: string;
         /** Editing a drop-in booking — pass-through to ConfirmPage, which must then keep user_id NULL. */
         editingIsGuest?: boolean;
       }
@@ -95,16 +98,57 @@ export function AvailablePage() {
   const [bookings, setBookings] = useState<BookingWindow[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [bookingsError, setBookingsError] = useState<string | null>(null);
+  /** Vehicles an admin has blocked ("Bloker køretøj", vehicle_profiles.blocked_at) — never offered as Ledig. Loaded together with the bookings, so the list only appears once both are known. */
+  const [blockedVehicleIds, setBlockedVehicleIds] = useState<Set<string>>(new Set());
 
-  // Only the bookings that can matter around the requested start, read in
+  const twoHireVehicles = use2hireVehicle();
+  // The booking being edited's own current vehicle bypasses the
+  // department filter — it needs to stay selectable/visible here even if
+  // it isn't in the editing admin's own department (e.g. the booking was
+  // originally made under a different department context), otherwise
+  // "Rediger reservation" can never keep (or even see) that vehicle. It's
+  // still fully subject to the real availability check further down: if
+  // the (possibly just-edited) period now genuinely conflicts with a
+  // different booking, it correctly won't show, same as any other
+  // vehicle.
+  const candidateVehicles = useMemo(
+    () =>
+      twoHireVehicles.filter(
+        (v) =>
+          (targetDepartmentId !== null && v.departmentIds.includes(targetDepartmentId)) ||
+          v.vehicleId === state?.editingVehicleId,
+      ),
+    [twoHireVehicles, targetDepartmentId, state?.editingVehicleId],
+  );
+  /** The candidates' ids as one stable key, so the fetch below re-runs only when the set itself changes, not on every fleet refresh. */
+  const candidateKey = candidateVehicles.map((v) => v.vehicleId).sort().join(",");
+
+  // Only the bookings that can matter around the requested start, and only
+  // on the vehicles this page can offer (code review 2026-12-27, L1), read in
   // full (see lib/bookingWindows.ts — the old unfiltered select was silently
   // capped at 1000 rows).
   const windowsStart = state?.start ?? null;
   useEffect(() => {
     let cancelled = false;
-    fetchAvailabilityWindows(windowsStart ?? nowUtcIso())
-      .then((rows) => {
+    const vehicleIds = candidateKey ? candidateKey.split(",") : [];
+    const blockedQuery = Promise.all(
+      chunkIds(vehicleIds).map((ids) =>
+        supabase
+          .from("vehicle_profiles")
+          .select("vehicle_id")
+          .in("vehicle_id", ids)
+          .not("blocked_at", "is", null)
+          .returns<{ vehicle_id: string }[]>()
+          .then(({ data, error }) => {
+            if (error) throw new Error(`Kunne ikke hente blokerede køretøjer: ${error.message}`);
+            return (data ?? []).map((row) => row.vehicle_id);
+          }),
+      ),
+    ).then((chunks) => new Set(chunks.flat()));
+    Promise.all([fetchAvailabilityWindows(windowsStart ?? nowUtcIso(), vehicleIds), blockedQuery])
+      .then(([rows, blocked]) => {
         if (cancelled) return;
+        setBlockedVehicleIds(blocked);
         // Excludes the booking being edited (if any) from its own
         // availability/free-period check — otherwise a "Rediger
         // reservation" flow would always see its own current vehicle/time
@@ -120,27 +164,17 @@ export function AvailablePage() {
     return () => {
       cancelled = true;
     };
-  }, [editingBookingId, windowsStart]);
+  }, [editingBookingId, windowsStart, candidateKey]);
 
   const referenceStart = state?.start ?? nowUtcIso();
   const referenceEnd = state?.end ?? nowUtcIso();
 
-  const twoHireVehicles = use2hireVehicle();
-  const availableVehicles: AvailableVehicle[] = twoHireVehicles
-    // The booking being edited's own current vehicle bypasses the
-    // department filter — it needs to stay selectable/visible here even if
-    // it isn't in the editing admin's own department (e.g. the booking was
-    // originally made under a different department context), otherwise
-    // "Rediger reservation" can never keep (or even see) that vehicle. It's
-    // still fully subject to the real availability check right below: if
-    // the (possibly just-edited) period now genuinely conflicts with a
-    // different booking, it correctly won't show, same as any other
-    // vehicle.
-    .filter(
-      (v) =>
-        (targetDepartmentId !== null && v.departmentIds.includes(targetDepartmentId)) ||
-        v.vehicleId === state?.editingVehicleId,
-    )
+  const availableVehicles: AvailableVehicle[] = candidateVehicles
+    // A blocked vehicle is never offered — except the booking being edited's
+    // own vehicle, so an admin can still change the times of a booking that
+    // was already on it (the database refuses moving a booking ONTO a
+    // blocked vehicle, see supabase/bookings_refuse_blocked_vehicle.sql).
+    .filter((v) => !blockedVehicleIds.has(v.vehicleId) || v.vehicleId === state?.editingVehicleId)
     .filter((v) => isVehicleAvailable(v.vehicleId, bookings, state?.start ?? null, state?.end ?? null))
     .map((v) => {
       const freePeriod = computeFreePeriod(v.vehicleId, bookings, referenceStart, referenceEnd);
@@ -162,6 +196,18 @@ export function AvailablePage() {
     state?.selectedVehicleId ?? state?.editingVehicleId ?? null,
   );
   const selectedVehicle = availableVehicles.find((vehicle) => vehicle.id === selectedVehicleId) ?? null;
+
+  // A drop-in flow whose guest details are gone from memory (the page was
+  // reloaded — they are never kept in history, code review M22) starts over
+  // on the guest form rather than carrying on as an ordinary booking.
+  if (isLostDropInFlow(location.state)) {
+    return <Navigate to="/drop-in" replace />;
+  }
+  // This pass through the flow already ended in a saved booking (Back after
+  // Bekræft): offering vehicles again would make a duplicate (code review L8).
+  if (isReservationFlowDone(reservationFlowIdOf(location.state))) {
+    return <Navigate to={bookingsListPathForRole(profile?.role)} replace />;
+  }
 
   return (
     <PageShell minWidth0>
@@ -205,8 +251,9 @@ export function AvailablePage() {
                     editingBookingId,
                     departmentId: targetDepartmentId,
                     departmentLabel: state?.departmentLabel,
-                    dropInGuest: state?.dropInGuest,
+                    dropInGuestKey: state?.dropInGuestKey,
                     editingIsGuest: state?.editingIsGuest,
+                    reservationFlowId: reservationFlowIdOf(location.state) ?? undefined,
                   }),
                 });
               }}
@@ -254,30 +301,8 @@ export function AvailablePage() {
                   !bookingsError &&
                   availableVehicles.map((vehicle, index) => {
                     const selected = selectedVehicleId === vehicle.id;
-                    const isAlternate = index % 2 === 1;
                     return (
-                      <tr
-                        key={vehicle.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={selected}
-                        onClick={() => setSelectedVehicleId(vehicle.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedVehicleId(vehicle.id);
-                          }
-                        }}
-                        className={`cursor-pointer transition ${
-                          selected
-                            ? "bg-brand-100 text-brand-800"
-                            : index === 0
-                              ? "bg-white text-brand-700 hover:bg-brand-50"
-                              : isAlternate
-                                ? "bg-brand-50/70 text-brand-700 hover:bg-brand-100"
-                                : "bg-white text-brand-700 hover:bg-brand-50"
-                        }`}
-                      >
+                      <ClickableTableRow key={vehicle.id} index={index} onActivate={() => setSelectedVehicleId(vehicle.id)} selected={selected}>
                         <td className="w-px whitespace-nowrap border-r border-brand-100 px-2 py-0.5 font-medium">
                           {formatVehicleIdentLabel(
                             identByVehicleId[vehicle.id]?.vehicleIdent,
@@ -287,7 +312,7 @@ export function AvailablePage() {
                         </td>
                         <td className="max-w-0 truncate border-r border-brand-100 px-2 py-0.5 font-medium">{vehicle.vehicle}</td>
                         <td className="whitespace-nowrap px-2 py-0.5 text-center">{vehicle.ledigPeriode}</td>
-                      </tr>
+                      </ClickableTableRow>
                     );
                   })}
               </tbody>

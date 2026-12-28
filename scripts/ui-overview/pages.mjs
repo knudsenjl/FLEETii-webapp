@@ -223,7 +223,7 @@ export const ROLES = [
   {
     id: "sysadm",
     title: "Systemadministrator",
-    intro: "Systemadministratoren (FLEETii) styrer kunder og installationer. Når der er valgt en kunde og afdeling i Data Filter, har systemadministratoren også alle administratorens sider (se Administrator); de vises ikke igen her.",
+    intro: "Systemadministratoren (FLEETii) styrer kunder og installationer. Når der er valgt en kunde og afdeling i titellinjens filter, har systemadministratoren også alle administratorens sider (se Administrator); de vises ikke igen her.",
     login: true,
     home: "/admin",
     pages: [

@@ -12,6 +12,7 @@ import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing, stripNumberSpacing } from "../lib/textNormalization";
 import { callFunction } from "../lib/callFunction";
+import { EMAIL_PATTERN, PHONE_PATTERN } from "../lib/validation";
 
 /** The freshly-inserted costumer row, as returned by handleCreate's own .select(). Only the fields this page itself needs. */
 type NewCostumer = {
@@ -90,9 +91,20 @@ export function CostumerNewPage() {
   const [cvrLookupLoading, setCvrLookupLoading] = useState(false);
   const [cvrLookupError, setCvrLookupError] = useState<string | null>(null);
 
+  // Format checks (code review 2026-12-27, L14), shown under the field once
+  // something is typed. A Danish CVR is 8 digits; a costumer in another
+  // country may have a different company number, so only Danmark is checked.
+  const cvrIsDanish = country.trim().toLowerCase() === "danmark";
+  const cvrFormatInvalid = cvrIsDanish && cvr.trim().length > 0 && !/^\d{8}$/.test(stripNumberSpacing(cvr));
+  const phoneFormatInvalid = phone.trim().length > 0 && !PHONE_PATTERN.test(phone.trim());
+  const emailFormatInvalid = email.trim().length > 0 && !EMAIL_PATTERN.test(email.trim());
+
   const canSubmitCreate =
     name.trim().length > 0 &&
     cvr.trim().length > 0 &&
+    !cvrFormatInvalid &&
+    !phoneFormatInvalid &&
+    !emailFormatInvalid &&
     street.trim().length > 0 &&
     postalCity.trim().length > 0 &&
     country.trim().length > 0 &&
@@ -252,10 +264,11 @@ export function CostumerNewPage() {
     }
   };
 
-  /** One stacked text field (label over input) for the create form. */
-  const field = (label: string, value: string, onChange: (value: string) => void, type: "text" | "tel" | "email" = "text") => (
+  /** One stacked text field (label over input) for the create form, with an optional format error under it. */
+  const field = (label: string, value: string, onChange: (value: string) => void, type: "text" | "tel" | "email" = "text", formatError?: string | false) => (
     <StackedField label={label}>
       <input type={type} required aria-required="true" value={value} onChange={(e) => onChange(e.target.value)} className={STACKED_INPUT_CLASS} />
+      {formatError && <p className="text-xs text-red-700">{formatError}</p>}
     </StackedField>
   );
 
@@ -366,6 +379,7 @@ export function CostumerNewPage() {
                       )}
                     </button>
                   </div>
+                  {cvrFormatInvalid && <p className="text-xs text-red-700">Et CVR-nummer har 8 cifre.</p>}
                   {cvrLookupError && <p className="text-xs text-red-700">{cvrLookupError}</p>}
                 </div>
                 {field("Navn *", name, setName)}
@@ -376,8 +390,8 @@ export function CostumerNewPage() {
                 </div>
                 {field("Kontaktperson *", contactPerson, setContactPerson)}
                 <div className="grid grid-cols-2 gap-[10px]">
-                  {field("Telefon *", phone, setPhone, "tel")}
-                  {field("E-mail *", email, setEmail, "email")}
+                  {field("Telefon *", phone, setPhone, "tel", phoneFormatInvalid && "Ugyldigt telefonnummer.")}
+                  {field("E-mail *", email, setEmail, "email", emailFormatInvalid && "Ugyldig e-mailadresse.")}
                 </div>
               </TileCard>
               {submitError && !pendingAction && <p className="text-sm text-red-700">{submitError}</p>}

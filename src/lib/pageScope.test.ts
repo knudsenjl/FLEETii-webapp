@@ -1,7 +1,7 @@
 // Tests for pageScope.ts: reading and writing a page's department choice in
 // react-router's location.state.
 import { describe, expect, it } from "vitest";
-import { PAGE_SCOPE_KEY, readPageScope, withPageScope } from "./pageScope";
+import { PAGE_SCOPE_KEY, copyPageScope, readPageScope, withPageScope } from "./pageScope";
 
 describe("readPageScope", () => {
   it("returns null when nothing was stored", () => {
@@ -31,5 +31,19 @@ describe("withPageScope", () => {
     const next = withPageScope(null, { departmentId: null, costumerId: "c1", allGrants: false });
     expect(Object.keys(next)).toEqual([PAGE_SCOPE_KEY]);
     expect(readPageScope(next)?.costumerId).toBe("c1");
+  });
+});
+
+describe("copyPageScope", () => {
+  it("keeps only the scope, including Alle mine afdelinger", () => {
+    const state = withPageScope({ mapView: { zoom: 7 }, emailWarning: true }, { departmentId: null, costumerId: null, allGrants: true });
+    const copy = copyPageScope(state);
+    expect(Object.keys(copy)).toEqual([PAGE_SCOPE_KEY]);
+    expect(readPageScope(copy)).toEqual({ departmentId: null, costumerId: null, allGrants: true });
+  });
+
+  it("returns an empty object when no scope was stored", () => {
+    expect(copyPageScope(null)).toEqual({});
+    expect(copyPageScope({ mapView: {} })).toEqual({});
   });
 });

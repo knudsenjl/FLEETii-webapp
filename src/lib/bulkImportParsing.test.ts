@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseImportFile } from "./bulkImportParsing";
+import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS, parseImportFile } from "./bulkImportParsing";
 
 describe("parseImportFile", () => {
   describe("csv", () => {
@@ -46,5 +46,19 @@ describe("parseImportFile", () => {
     it("throws when an array element isn't an object", () => {
       expect(() => parseImportFile(JSON.stringify(["a", "b"]), "json")).toThrow();
     });
+  });
+});
+
+describe("parseImportFile size limits (code review M8)", () => {
+  it("refuses a file over the size limit before parsing it", () => {
+    expect(() => parseImportFile("a".repeat(MAX_IMPORT_CHARS + 1), "csv")).toThrow("for stor");
+  });
+
+  it("refuses more rows than the limit, and accepts exactly the limit", () => {
+    const csv = (n: number) => ["email,full_name", ...Array.from({ length: n }, (_, i) => `u${i}@example.dk,U ${i}`)].join("\n");
+    expect(parseImportFile(csv(MAX_IMPORT_ROWS), "csv")).toHaveLength(MAX_IMPORT_ROWS);
+    expect(() => parseImportFile(csv(MAX_IMPORT_ROWS + 1), "csv")).toThrow(`højst ${MAX_IMPORT_ROWS}`);
+    const json = JSON.stringify(Array.from({ length: MAX_IMPORT_ROWS + 1 }, () => ({ email: "x@example.dk" })));
+    expect(() => parseImportFile(json, "json")).toThrow(`højst ${MAX_IMPORT_ROWS}`);
   });
 });

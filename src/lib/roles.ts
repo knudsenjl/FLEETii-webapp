@@ -27,14 +27,9 @@ export function isAnyAdmin(role?: string | null): boolean {
   return role === "admin" || role === "sysadm";
 }
 
-/** True if `role` is exactly "receptionist" — the front-desk role that may only make and manage drop-in reservations (supabase/receptionist_role_add.sql, 2026-12-08). Deliberately not part of isAnyAdmin: a receptionist passes no requireAdmin route and gets none of the admin UI. */
+/** True if `role` is exactly "receptionist" — the front-desk role that may only make and manage drop-in reservations (supabase/applied/receptionist_role_add.sql, 2026-12-08). Deliberately not part of isAnyAdmin: a receptionist passes no requireAdmin route and gets none of the admin UI. */
 export function isReceptionist(role?: string | null): boolean {
   return role === "receptionist";
-}
-
-/** Whether this role may make and manage drop-in reservations: admins, sysadm and receptionists. */
-export function canManageDropIns(role?: string | null): boolean {
-  return isAnyAdmin(role) || isReceptionist(role);
 }
 
 /** Each role's own start page — where "/" sends a signed-in user (App.tsx's RootRoute) and where a drop-in flow's "Fortryd" returns to. */

@@ -9,6 +9,9 @@
 // per-vehicle pair fetched fresh from vehicle_profiles instead.
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { chunkIds } from "../lib/bookingWindows";
+
+type IdentRow = { vehicle_id: string; vehicle_ident: string | null; number_plate: string | null; blocked_at: string | null };
 
 export type VehicleIdentLookup = Record<
   string,
@@ -20,7 +23,9 @@ export type VehicleIdentLookup = Record<
  * by vehicle_id. Re-fetches only when the actual SET of ids changes (a
  * stable deduped/sorted/joined key), not on every render a freshly derived
  * `vehicleIds` array would otherwise cause — callers can pass a plain
- * inline `.map(...)` without memoizing it themselves.
+ * inline `.map(...)` without memoizing it themselves. The ids are sent in
+ * chunks (chunkIds), so a long list can't push the request URL past what
+ * proxies accept (code review 2026-12-27, L2).
  */
 export function useVehicleIdentLookup(vehicleIds: string[]): VehicleIdentLookup {
   const [identByVehicleId, setIdentByVehicleId] = useState<VehicleIdentLookup>({});
@@ -33,16 +38,20 @@ export function useVehicleIdentLookup(vehicleIds: string[]): VehicleIdentLookup 
     }
 
     let cancelled = false;
-    void supabase
-      .from("vehicle_profiles")
-      .select("vehicle_id, vehicle_ident, number_plate, blocked_at")
-      .in("vehicle_id", key.split("|"))
-      .returns<{ vehicle_id: string; vehicle_ident: string | null; number_plate: string | null; blocked_at: string | null }[]>()
-      .then(({ data }) => {
+    void Promise.all(
+      chunkIds(key.split("|")).map((ids) =>
+        supabase
+          .from("vehicle_profiles")
+          .select("vehicle_id, vehicle_ident, number_plate, blocked_at")
+          .in("vehicle_id", ids)
+          .returns<IdentRow[]>()
+          .then(({ data }) => data ?? []),
+      ),
+    ).then((chunks) => {
         if (cancelled) return;
         setIdentByVehicleId(
           Object.fromEntries(
-            (data ?? []).map((row) => [
+            chunks.flat().map((row) => [
               row.vehicle_id,
               { vehicleIdent: row.vehicle_ident, numberPlate: row.number_plate, blocked: row.blocked_at !== null },
             ]),

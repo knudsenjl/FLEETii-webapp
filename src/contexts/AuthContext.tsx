@@ -23,9 +23,11 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { isPasswordRecoveryCallback, supabase } from "../lib/supabase";
+import { fetchAllPages } from "../lib/bookingWindows";
 import { fetchSettingText } from "../lib/settings";
 import { isSysadm } from "../lib/roles";
 import { readPageScope, withPageScope, type PageScope } from "../lib/pageScope";
+import { forgetAllDropInGuests } from "../lib/dropIn";
 
 /** localStorage key for the idle-timeout tracker below — deliberately plain localStorage regardless of "remember me" (lib/supabase.ts's rememberAwareStorage), since it needs to survive a full browser/VS Code restart to catch "closed overnight" — a non-sensitive timestamp, not the session itself. Also written to (same key, same throttle, same event list, hand-copied since a static file can't import this constant) by each public/manualer/*.html's own inline script — without that, reading a manual (a real full-page navigation away from the React app, so nothing here runs while it's open) let this go stale and walked the user straight into an immediate forced idle-logout the moment they clicked "Tilbage til FLEETii" and this effect re-ran. */
 const LAST_ACTIVITY_KEY = "fleetii_last_activity";
@@ -105,7 +107,7 @@ interface AuthContextValue {
   availableDepartments: DepartmentOption[];
   /** Sets the CURRENT PAGE's department (afdelingId) in place — stored in this page's history entry only (lib/pageScope.ts), nothing is saved. A sysadm may pass null ("Alle") or null + costumerId ("just this Kunde"); for every other role null means the home department. Always resolves to null (no error); kept async so existing callers read unchanged. */
   switchDepartment: (departmentId: string | null, costumerId?: string | null) => Promise<string | null>;
-  /** The history state to pass to navigate() to open ANOTHER page already working in the given department/costumer (same arguments as switchDepartment). Used by useScopeSwitch(Group).ts. */
+  /** The history state to pass to navigate() to open ANOTHER page already working in the given department/costumer Used by hooks/useOpenInScope.ts. */
   scopeNavigationState: (departmentId: string | null, costumerId?: string | null) => Record<string, unknown>;
   /** A page's own router state plus the CURRENT page's department, for the next step of a flow (e.g. navigate("/available", { state: withCurrentScope({...}) })). */
   withCurrentScope: (state?: unknown) => Record<string, unknown>;
@@ -129,7 +131,7 @@ interface AuthContextValue {
   idleTimeoutMessage: string | null;
   /** Clears idleTimeoutMessage — call after LoginPage.tsx has displayed it, so it doesn't reappear on a later, legitimate login. */
   clearIdleTimeoutMessage: () => void;
-  /** True during the initial supabase.auth.getSession() check on mount, AND while either forced-sign-out path below (idle timeout, deactivated costumer) has an in-flight supabase.auth.signOut() call — supabase-js serializes every auth call behind one internal lock, so a signInWithPassword() fired while an unrelated signOut() is still resolving would silently queue behind it and can surface as a spurious "wrong credentials" failure. LoginPage.tsx disables its submit button on this (and RootRoute keeps showing LoginPage instead of navigating away), which is what actually closes that race rather than just documenting it. */
+  /** True until the first auth state (supabase-js's INITIAL_SESSION on mount) has actually been applied, AND while either forced-sign-out path below (idle timeout, deactivated costumer) has an in-flight supabase.auth.signOut() call — supabase-js serializes every auth call behind one internal lock, so a signInWithPassword() fired while an unrelated signOut() is still resolving would silently queue behind it and can surface as a spurious "wrong credentials" failure. LoginPage.tsx disables its submit button on this (and RootRoute keeps showing LoginPage instead of navigating away), which is what actually closes that race rather than just documenting it. */
   loading: boolean;
   signOut: () => Promise<void>;
   /** Refreshes the session and applies it to session/profile state directly (awaited), so it's safe to navigate immediately after — see the implementation's comment for why this exists instead of just calling supabase.auth.refreshSession(). */
@@ -169,6 +171,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Name of the user's own costumer (profile.costumer_id) — costumerName for every role but sysadm. */
   const [ownCostumerName, setOwnCostumerName] = useState<string | null>(null);
   const [availableDepartments, setAvailableDepartments] = useState<DepartmentOption[]>([]);
+  /** Whether availableDepartments holds a real, successfully loaded list for the current user. A user without grants has an EMPTY loaded list, so its length can't tell "loaded" from "not yet" (code review 2026-12-27, L6). */
+  const [departmentsLoaded, setDepartmentsLoaded] = useState(false);
   const [isFullyAuthenticated, setIsFullyAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
   // Seeded from the URL itself (see supabase.ts's comment) rather than
@@ -198,6 +202,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     afdeling: string | null;
     costumerName: string | null;
     costumerDeactivatedAt: string | null;
+    /** True when the query itself failed (twice), as opposed to "no such row" — the caller then keeps an already-loaded profile instead of wiping it. */
+    failed: boolean;
   }> => {
     const selectProfileRow = () =>
       supabase
@@ -221,10 +227,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (error) {
       console.error("[AuthContext] user_profiles select failed again on retry:", error);
-      return { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null };
+      return { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null, failed: true };
     }
     if (!data) {
-      return { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null };
+      return { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null, failed: false };
     }
     const { departments, costumers, ...profileFields } = data;
     return {
@@ -238,22 +244,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // deactivated_at.sql — see fetchCostumerDeactivatedAt's doc comment
       // for why.
       costumerDeactivatedAt: isSysadm(profileFields.role) ? null : (departments?.costumers?.deactivated_at ?? null),
+      failed: false,
     };
   };
 
-  /** Fetches the departments the given user has been granted (user_departments; the home department is added in myDepartments below). A sysadm has no personal grants (platform-wide role) — for them this returns EVERY department platform-wide instead, each carrying its own costumer's id/name (the title-row Kunde/Afdeling dropdowns group by these). Returns [] (and logs) on any Supabase error, same degrade-gracefully approach as loadProfile. */
-  const loadAvailableDepartments = async (userId: string, role: string | null): Promise<DepartmentOption[]> => {
+  /** Fetches the departments the given user has been granted (user_departments; the home department is added in myDepartments below). A sysadm has no personal grants (platform-wide role) — for them this returns EVERY department platform-wide instead, each carrying its own costumer's id/name (the title-row Kunde/Afdeling dropdowns group by these). Returns null (and logs) on any Supabase error, so the caller can keep an already-loaded list instead of wiping it (see applyAuthState). */
+  const loadAvailableDepartments = async (userId: string, role: string | null): Promise<DepartmentOption[] | null> => {
     if (isSysadm(role)) {
-      const { data, error } = await supabase
-        .from("departments")
-        .select("department_id, name, costumer_id, costumers(name)")
-        .order("name", { ascending: true })
-        .returns<AllDepartmentsRow[]>();
-      if (error) {
+      // Paged: every department platform-wide can pass PostgREST's 1000-row
+      // cap (code review 2026-12-27, L2).
+      let data: AllDepartmentsRow[];
+      try {
+        data = await fetchAllPages((from, to) =>
+          supabase
+            .from("departments")
+            .select("department_id, name, costumer_id, costumers(name)")
+            .order("name", { ascending: true })
+            .order("department_id", { ascending: true })
+            .range(from, to)
+            .returns<AllDepartmentsRow[]>(),
+        );
+      } catch (error) {
         console.error("[AuthContext] departments select failed:", error);
-        return [];
+        return null;
       }
-      return (data ?? []).map((row) => ({
+      return data.map((row) => ({
         department_id: row.department_id,
         name: row.name,
         costumerName: row.costumers?.name ?? null,
@@ -268,7 +283,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .returns<UserDepartmentRow[]>();
     if (error) {
       console.error("[AuthContext] user_departments select failed:", error);
-      return [];
+      return null;
     }
     return (data ?? [])
       .filter((row) => row.departments !== null)
@@ -284,6 +299,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // from a sign-out that's since been superseded by a sign-in) could
     // resolve after and overwrite the newer, correct session/profile.
     let latestRequestId = 0;
+    // The user whose profile/departments are currently applied to state.
+    // Lets a reload for the SAME user (auth-js re-sends SIGNED_IN every time
+    // the tab becomes visible, and TOKEN_REFRESHED about once an hour) keep
+    // what it already has when the reload fails, instead of wiping the
+    // profile — that wipe showed an admin "Du har ikke tilladelse" after a
+    // network hiccup on reopening the app (code review 2026-12-27, H8).
+    let appliedUserId: string | null = null;
+    // The user of the most recent auth EVENT, set synchronously in the
+    // listener (appliedUserId lags behind while a load is in flight). Used to
+    // tell a genuine new sign-in from auth-js's focus-time SIGNED_IN.
+    let eventUserId: string | null = null;
+    // `loading` is cleared once, by the first auth state actually applied —
+    // not by whichever request happens to finish first (that one may be
+    // superseded and apply nothing, which used to leave a window with
+    // loading=false and no session: a page refresh then bounced to "/").
+    let initialApplied = false;
+    const finishInitialLoad = () => {
+      if (initialApplied) return;
+      initialApplied = true;
+      setLoading(false);
+    };
 
     // Profile is loaded before isFullyAuthenticated flips to true (and both
     // updates land in the same tick) so route decisions that depend on the
@@ -291,20 +327,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // briefly redirects everyone to the default route before correcting
     // itself once the role-based redirect resolves.
     const applyAuthState = async (newSession: Session | null, requestId: number) => {
-      const next = newSession
-        ? await loadProfile(newSession.user.id)
-        : { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null };
-      if (newSession && next.costumerDeactivatedAt) {
-        // Caught here rather than only at LoginPage's sign-in check so a
-        // costumer deactivated mid-session (an already-open tab, or the
-        // background token refresh supabase-js runs periodically) also gets
-        // force-signed-out, not just blocked at the next fresh login.
+      if (!newSession) {
         if (!mounted || requestId !== latestRequestId) return;
+        appliedUserId = null;
         setSession(null);
         setProfile(null);
         setHomeAfdeling(null);
         setOwnCostumerName(null);
         setAvailableDepartments([]);
+        setDepartmentsLoaded(false);
+        setIsFullyAuthenticated(false);
+        finishInitialLoad();
+        return;
+      }
+
+      const sameUser = newSession.user.id === appliedUserId;
+      const next = await loadProfile(newSession.user.id);
+      if (next.costumerDeactivatedAt) {
+        // Caught here rather than only at LoginPage's sign-in check so a
+        // costumer deactivated mid-session (an already-open tab, or the
+        // background token refresh supabase-js runs periodically) also gets
+        // force-signed-out, not just blocked at the next fresh login.
+        if (!mounted || requestId !== latestRequestId) return;
+        appliedUserId = null;
+        setSession(null);
+        setProfile(null);
+        setHomeAfdeling(null);
+        setOwnCostumerName(null);
+        setAvailableDepartments([]);
+        setDepartmentsLoaded(false);
         setIsFullyAuthenticated(false);
         setDeactivationMessage("Din virksomheds adgang er blokeret. Kontakt FLEETii for detaljer.");
         // Same reasoning as forceSignOutForIdle's own removeItem (idle-timeout
@@ -319,30 +370,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // `loading` gates LoginPage's submit button (and keeps RootRoute
         // showing LoginPage) for as long as this signOut() is actually in
         // flight — see `loading`'s own doc comment above for why an
-        // unawaited call here would otherwise race a retried sign-in.
+        // unawaited call here would otherwise race a retried sign-in. Set
+        // before marking the initial load done, so it stays true throughout.
+        initialApplied = true;
         setLoading(true);
-        supabase.auth.signOut().finally(() => {
+        supabase.auth.signOut({ scope: "local" }).finally(() => {
           if (mounted) setLoading(false);
         });
         return;
       }
-      const departments = newSession ? await loadAvailableDepartments(newSession.user.id, next.profile?.role ?? null) : [];
+
+      // Same user, and the profile reload failed: keep everything already
+      // loaded and just take the fresh session (its new access token).
+      if (sameUser && next.failed) {
+        if (!mounted || requestId !== latestRequestId) return;
+        setSession(newSession);
+        return;
+      }
+
+      const departments = await loadAvailableDepartments(newSession.user.id, next.profile?.role ?? null);
       if (!mounted || requestId !== latestRequestId) return;
+      appliedUserId = newSession.user.id;
       setSession(newSession);
       setProfile(next.profile);
       setHomeAfdeling(next.afdeling);
       setOwnCostumerName(next.costumerName);
-      setAvailableDepartments(departments);
-      setIsFullyAuthenticated(Boolean(newSession));
+      // A failed departments reload for the same user keeps the old list.
+      if (departments !== null || !sameUser) {
+        setAvailableDepartments(departments ?? []);
+        setDepartmentsLoaded(departments !== null);
+      }
+      setIsFullyAuthenticated(true);
+      finishInitialLoad();
     };
 
-    const initialRequestId = ++latestRequestId;
-    supabase.auth.getSession().then(async ({ data }) => {
-      await applyAuthState(data.session, initialRequestId);
-      if (!mounted) return;
-      setLoading(false);
-    });
-
+    // No separate getSession() call: supabase-js fires INITIAL_SESSION on
+    // subscribe with the stored session (or null), which is the initial
+    // load. Running both raced each other (see finishInitialLoad).
     const { data: listener } = supabase.auth.onAuthStateChange((event, newSession) => {
       // Secondary signal only — isPasswordRecoveryCallback (the useState
       // initializer above) is the one this app actually relies on, since
@@ -352,21 +416,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === "PASSWORD_RECOVERY") {
         setIsPasswordRecovery(true);
       }
-      if (event === "SIGNED_IN") {
-        // Reset the idle-activity clock the instant a genuine new sign-in
-        // happens (as opposed to INITIAL_SESSION, fired when an existing
-        // session is merely resumed from storage on page load) — otherwise
-        // the idle-timeout effect below, which also runs the moment
-        // isFullyAuthenticated flips true, can compare "now" against a
-        // LAST_ACTIVITY_KEY timestamp left over from however this browser's
-        // previous session ended (closed without a clean sign-out, crashed,
-        // token simply expired — anything that skipped the removeItem every
-        // proper sign-out path does). A stale-enough leftover timestamp made
-        // a brand new, perfectly valid login immediately look idle and get
-        // force-signed back out — reported as a blank spinner (ProtectedRoute's
-        // loading placeholder, shown while forceSignOutForIdle's own signOut()
-        // is in flight) flashing right after logging in, then bouncing back
-        // to "/" with the idle-timeout message.
+      // Any sign-out (Log ud, idle timeout, deactivation, another tab):
+      // forget every drop-in guest held in memory (code review M22).
+      if (!newSession) forgetAllDropInGuests();
+      const previousEventUserId = eventUserId;
+      eventUserId = newSession?.user.id ?? null;
+      if (event === "SIGNED_IN" && newSession && newSession.user.id !== previousEventUserId) {
+        // Reset the idle-activity clock on a genuine new sign-in only — a
+        // user who was not signed in a moment ago. auth-js also sends
+        // SIGNED_IN for the SAME user every time the tab becomes visible;
+        // resetting on those let a suspended iPhone app skip the idle
+        // logout entirely (code review 2026-12-27, H8). INITIAL_SESSION (a
+        // session resumed from storage on page load) never resets it either,
+        // so the idle-timeout effect's immediate check can catch "closed
+        // overnight". Without the reset on a real sign-in, that same check
+        // could compare "now" against a LAST_ACTIVITY_KEY timestamp left over
+        // from however this browser's previous session ended (closed without
+        // a clean sign-out, crashed, token simply expired) and force a brand
+        // new, valid login straight back out — reported as a blank spinner
+        // flashing right after logging in, then bouncing back to "/" with the
+        // idle-timeout message.
         try {
           localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
         } catch (_) {
@@ -437,11 +506,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const forceSignOutForIdle = () => {
+      forgetAllDropInGuests();
       setSession(null);
       setProfile(null);
       setHomeAfdeling(null);
       setOwnCostumerName(null);
       setAvailableDepartments([]);
+      setDepartmentsLoaded(false);
       setIsFullyAuthenticated(false);
       setIdleTimeoutMessage("Du er blevet logget ud pga. længere tids inaktivitet. Log venligst ind igen.");
       // Cleared, not just left stale: without this, the very next login
@@ -470,7 +541,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // own cleanup sets — see isMountedRef's doc comment for why using
       // `cancelled` here silently stuck ProtectedRoute's blank-logo loading
       // screen forever (only a manual refresh recovered).
-      supabase.auth.signOut().finally(() => {
+      // scope "local": only THIS device is signed out. The default ("global")
+      // revoked every refresh token of the user, so an idle PC logged their
+      // phone out too.
+      supabase.auth.signOut({ scope: "local" }).finally(() => {
         if (isMountedRef.current) setLoading(false);
       });
     };
@@ -494,7 +568,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastWrite = 0;
       recordActivity();
 
-      activityEvents.forEach((event) => window.addEventListener(event, recordActivity, { passive: true }));
+      // Capture phase (code review 2026-12-27, L22): "scroll" doesn't bubble,
+      // so scrolling a list inside its own card never reached a window
+      // listener and didn't count as activity. Capturing sees it.
+      activityEvents.forEach((event) => window.addEventListener(event, recordActivity, { passive: true, capture: true }));
       intervalId = setInterval(() => {
         if (Date.now() - readLastActivity() >= timeoutMs) {
           forceSignOutForIdle();
@@ -505,7 +582,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       if (intervalId) clearInterval(intervalId);
-      activityEvents.forEach((event) => window.removeEventListener(event, recordActivity));
+      activityEvents.forEach((event) => window.removeEventListener(event, recordActivity, { capture: true }));
     };
     // recordActivity/forceSignOutForIdle/etc. are re-created each run
     // deliberately (they close over profile/afdelingId-derived values) —
@@ -513,9 +590,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFullyAuthenticated, profile?.user_id, profile?.department_id]);
 
-  /** Signs the user out of Supabase and immediately clears local session/profile state (rather than waiting for the onAuthStateChange callback), so the UI reacts instantly. */
+  /** Signs the user out of Supabase on this device only (scope "local" — logging out of the PC shouldn't end the phone's session) and immediately clears local session/profile state (rather than waiting for the onAuthStateChange callback), so the UI reacts instantly. */
   const signOut = async () => {
-    await supabase.auth.signOut();
+    forgetAllDropInGuests();
+    await supabase.auth.signOut({ scope: "local" });
     // Same reasoning as forceSignOutForIdle's own removeItem: leaving this
     // stale would make the idle-timeout effect's immediate check misfire on
     // the very next login.
@@ -529,6 +607,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setHomeAfdeling(null);
     setOwnCostumerName(null);
     setAvailableDepartments([]);
+    setDepartmentsLoaded(false);
     setIsFullyAuthenticated(false);
     setIsPasswordRecovery(false);
   };
@@ -550,13 +629,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = await supabase.auth.refreshSession();
     const next = data.session
       ? await loadProfile(data.session.user.id)
-      : { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null };
+      : { profile: null, afdeling: null, costumerName: null, costumerDeactivatedAt: null, failed: false };
+    // A failed reload keeps the profile/departments already loaded (same
+    // reasoning as applyAuthState), and only takes the fresh session.
+    if (next.failed) {
+      setSession(data.session);
+      return;
+    }
     const departments = data.session ? await loadAvailableDepartments(data.session.user.id, next.profile?.role ?? null) : [];
     setSession(data.session);
     setProfile(next.profile);
     setHomeAfdeling(next.afdeling);
     setOwnCostumerName(next.costumerName);
-    setAvailableDepartments(departments);
+    if (departments !== null) {
+      setAvailableDepartments(departments);
+      setDepartmentsLoaded(true);
+    }
     setIsFullyAuthenticated(Boolean(data.session));
   };
 
@@ -583,7 +671,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const id = pageScope?.departmentId ?? null;
     if (!id || sysadm) return id;
     if (id === homeDepartmentId) return id;
-    if (availableDepartments.length > 0 && !myDepartments.some((d) => d.department_id === id)) return null;
+    if (departmentsLoaded && !myDepartments.some((d) => d.department_id === id)) return null;
     return id;
   })();
 
@@ -644,34 +732,76 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const { switchDepartment, scopeNavigationState, withCurrentScope, setAfdelingScopedToAllGrants } = scopeFunctions;
 
+  // Stable wrappers for the two actions (code review 2026-12-27, L15): the
+  // functions themselves are re-created on every render, so the context
+  // value below reaches them through a ref instead of listing them as deps.
+  const actionsRef = useRef({ signOut, refreshProfile });
+  actionsRef.current = { signOut, refreshProfile };
+  const stableActions = useMemo(
+    () => ({
+      signOut: () => actionsRef.current.signOut(),
+      refreshProfile: () => actionsRef.current.refreshProfile(),
+      clearPasswordRecovery: () => setIsPasswordRecovery(false),
+      clearDeactivationMessage: () => setDeactivationMessage(null),
+      clearIdleTimeoutMessage: () => setIdleTimeoutMessage(null),
+    }),
+    [],
+  );
+
+  const mustChangePassword = session?.user.app_metadata?.must_change_password === true;
+
+  /**
+   * The context value, memoized (code review 2026-12-27, L15): the provider
+   * re-renders on every route change (useLocation above), and a fresh object
+   * each time re-rendered every useAuth() consumer in the app with it.
+   */
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      session,
+      profile,
+      afdeling,
+      afdelingId,
+      costumerName,
+      costumerId,
+      availableDepartments: myDepartments,
+      switchDepartment,
+      scopeNavigationState,
+      withCurrentScope,
+      afdelingScopedToAllGrants,
+      setAfdelingScopedToAllGrants,
+      isFullyAuthenticated,
+      mustChangePassword,
+      isPasswordRecovery,
+      deactivationMessage,
+      idleTimeoutMessage,
+      loading,
+      ...stableActions,
+    }),
+    [
+      session,
+      profile,
+      afdeling,
+      afdelingId,
+      costumerName,
+      costumerId,
+      myDepartments,
+      switchDepartment,
+      scopeNavigationState,
+      withCurrentScope,
+      afdelingScopedToAllGrants,
+      setAfdelingScopedToAllGrants,
+      isFullyAuthenticated,
+      mustChangePassword,
+      isPasswordRecovery,
+      deactivationMessage,
+      idleTimeoutMessage,
+      loading,
+      stableActions,
+    ],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        session,
-        profile,
-        afdeling,
-        afdelingId,
-        costumerName,
-        costumerId,
-        availableDepartments: myDepartments,
-        switchDepartment,
-        scopeNavigationState,
-        withCurrentScope,
-        afdelingScopedToAllGrants,
-        setAfdelingScopedToAllGrants,
-        isFullyAuthenticated,
-        mustChangePassword: session?.user.app_metadata?.must_change_password === true,
-        isPasswordRecovery,
-        clearPasswordRecovery: () => setIsPasswordRecovery(false),
-        deactivationMessage,
-        clearDeactivationMessage: () => setDeactivationMessage(null),
-        idleTimeoutMessage,
-        clearIdleTimeoutMessage: () => setIdleTimeoutMessage(null),
-        loading,
-        signOut,
-        refreshProfile,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

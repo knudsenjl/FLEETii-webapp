@@ -120,32 +120,46 @@ export function BookingDetailsPage() {
   const { bookingId } = useParams<{ bookingId: string }>();
   const { profile } = useAuth();
   const stateBooking = (location.state as { booking?: BookingDetails } | null)?.booking ?? null;
-  const [fetchedBooking, setFetchedBooking] = useState<BookingDetails | null>(null);
-  // Starts true whenever a fetch-by-id is actually needed (no stateBooking)
-  // — starting false let a direct URL load's "not found yet, and not
-  // loading" redirect-to-/bookings effect below fire on the very first
-  // render, before the fetch effect's own setBookingLoading(true) had a
-  // chance to apply (state updates from an earlier effect in the same
-  // commit aren't visible to a later effect until the next render).
+  /** The booking as just read from the database: undefined until that read has answered, null if it no longer exists (or isn't visible). */
+  const [fetchedBooking, setFetchedBooking] = useState<BookingDetails | null | undefined>(undefined);
+  // Loading only while there is nothing to show yet: with stateBooking the
+  // page renders it at once and swaps in the fresh row when it arrives.
+  // Starts true whenever there's no stateBooking — starting false let a
+  // direct URL load's "not found yet, and not loading" redirect-to-/bookings
+  // effect below fire on the very first render, before the fetch had run.
   const [bookingLoading, setBookingLoading] = useState(!stateBooking);
-  const booking = stateBooking ?? fetchedBooking;
+  /**
+   * The database row wins over the router state as soon as it has arrived
+   * (code review M17): the state is a snapshot from the page we came from,
+   * and after a refresh or a back-navigation it can be minutes or days old,
+   * so Rediger/Opdater on it could write stale values over someone else's
+   * change. The state only fills the gap until the fetch answers.
+   */
+  const booking = fetchedBooking !== undefined ? fetchedBooking : stateBooking;
   /** A receptionist sees only drop-in bookings here; anything else redirects to their list (the effect below). */
   const isReceptionist = isReceptionistRole(profile?.role);
 
-  /** Fetch-by-id fallback for a direct URL/refresh/bookmark (no router state) — skipped entirely when stateBooking is already present, since that's the common, cheaper path. */
+  /** Always (re)reads the booking by id — on arrival, on a refresh, and whenever new router state arrives (e.g. after an edit) — so the page never keeps showing a stale snapshot. */
   useEffect(() => {
-    if (stateBooking || !bookingId) return;
+    if (!bookingId) return;
 
     let cancelled = false;
-    setBookingLoading(true);
+    setFetchedBooking(undefined);
+    setBookingLoading(!stateBooking);
     void supabase
       .from("bookings")
       .select(BOOKINGS_SELECT_COLUMNS)
       .eq(BOOKING_ID_COLUMN, bookingId)
       .maybeSingle<BookingRow>()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return;
-        setFetchedBooking(data ? mapBookingRow(data) : null);
+        // A failed read keeps whatever the router state showed rather than
+        // treating the booking as gone (which would redirect away).
+        if (error) {
+          if (!stateBooking) setFetchedBooking(null);
+        } else {
+          setFetchedBooking(data ? mapBookingRow(data) : null);
+        }
         setBookingLoading(false);
       });
 
@@ -245,13 +259,13 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const { address, addressLoading } = useReverseGeocode(booking?.vehicle, position, mapVisible && !liveEnabled);
   /** Forces a fresh fleet refetch every time this page is opened (or :bookingId changes without a remount) — VehicleContext's allVehicles/gpsPositions are otherwise only fetched once per login session by default (see useRefreshVehicles' own doc comment in VehicleContext.tsx), so twoHireVehicle's fields below (Kilometerstand/Drivmiddelniveau, and the Live-toggle default above) could otherwise stay stale for the rest of the session. Same fix as VehicleDetailsPage.tsx's identical mount effect. */
   useEffect(() => {
-    void refreshVehicles();
-  }, [booking.id, refreshVehicles]);
+    void refreshVehicles(booking.vehicle);
+  }, [booking.id, booking.vehicle, refreshVehicles]);
   useEffect(() => {
     setLiveTracking(liveEnabled);
-    if (liveEnabled) void refreshVehicles();
+    if (liveEnabled) void refreshVehicles(booking.vehicle);
     return () => setLiveTracking(false);
-  }, [liveEnabled, setLiveTracking, refreshVehicles]);
+  }, [liveEnabled, setLiveTracking, refreshVehicles, booking.vehicle]);
   /** Auto-stops Live the instant this vehicle's trip actually ENDS (trip_detected TRUE -> FALSE) while Live is on — see VehicleDetailsPage.tsx's identical effect for the full reasoning (only fires on that specific transition, tracked via prevTripDetectedRef, so manually turning Live on for an already-parked vehicle doesn't immediately switch it back off). Driven by VehicleContext's "trip_detected" broadcast patching `liveVehicle` live, no polling. */
   const prevTripDetectedRef = useRef(liveVehicle?.tripDetected);
   useEffect(() => {
@@ -311,7 +325,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
     if (success) {
       triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
       // Re-read the vehicle data, so the Startspærre icon shows the new state.
-      void refreshVehicles();
+      void refreshVehicles(booking.vehicle);
     }
   };
   /** The drop-in guest (staff only), for the Gæst panel and the Send link igen / Tilbagekald link buttons. */
@@ -321,8 +335,9 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const closePopup = useCallback(() => setOpenPopup(null), []);
 
   const timeCard = bookingTimeCardModel(booking.startIso, booking.endIso, nowIso);
-  /** Offline = the vehicle's last online signal says it isn't (no signal at all counts as offline, as on the fleet pages). Unknown, so not offline, until the vehicle data has loaded. */
-  const offline = twoHireVehicle?.online === "FALSE";
+  /** Offline = the vehicle's last online signal says it isn't, or it has never sent one (as on the fleet pages and in lib/vehicleHealth.ts; a vehicle without any online signal used to show as online here — code review 2026-12-27, L10). Unknown, so not offline, until the vehicle data has loaded. */
+  const neverOnline = Boolean(twoHireVehicle) && !twoHireVehicle?.onlineUpdatedAtIso;
+  const offline = twoHireVehicle?.online === "FALSE" || neverOnline;
   /** Data ages ("kl. HH:MM") go on every value for admins, and for everyone while the vehicle is offline (UI rules). */
   const showTimes = isAdmin || offline;
   /** A signal time as "kl. HH:MM" ("7. sep. kl. HH:MM" when it isn't today), or null when unknown. */
@@ -338,7 +353,9 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   const kmValue = twoHireVehicle?.distanceCovered ? formatKilometerstand(twoHireVehicle.distanceCovered) : "—";
   const kmTime = showTimes ? clock(twoHireVehicle?.distanceCoveredUpdatedAtIso) : null;
   const offlineSince = clock(twoHireVehicle?.onlineFalseSinceIso ?? twoHireVehicle?.onlineUpdatedAtIso);
-  const onlineMessage = offline
+  const onlineMessage = neverOnline
+    ? "Køretøjet har aldrig meldt sig online"
+    : offline
     ? offlineSince
       ? `Køretøjet offline siden ${offlineSince}`
       : "Køretøjet er offline"

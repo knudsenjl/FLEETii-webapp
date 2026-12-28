@@ -6,6 +6,7 @@ import {
   VEHICLE_ID_COLUMN,
   computeFreePeriod,
   computeLockButtonState,
+  nextLockBoundaryMs,
   bookingPeriodLines,
   findAdjacentBookings,
   formatBookingPeriod,
@@ -630,7 +631,7 @@ describe("computeLockButtonState", () => {
 
   it("keeps lock enabled after this reservation expires when the next reservation hasn't begun, but disables unlock immediately on expiry regardless", () => {
     const next = { start: "2026-07-09T14:00:00" };
-    expect(computeLockButtonState("2026-07-09T13:00:00", booking, null, next)).toEqual({
+    expect(computeLockButtonState("2026-07-09T12:20:00", booking, null, next)).toEqual({
       lockEnabled: true,
       unlockEnabled: false,
     });
@@ -649,6 +650,13 @@ describe("computeLockButtonState", () => {
       lockEnabled: true,
       unlockEnabled: false,
     });
+  });
+
+  it("disables lock 30 minutes after Slut even when no next reservation has begun", () => {
+    const next = { start: "2026-07-09T14:00:00" };
+    expect(computeLockButtonState("2026-07-09T12:29:59", booking, null, null).lockEnabled).toBe(true);
+    expect(computeLockButtonState("2026-07-09T12:30:00", booking, null, null)).toEqual({ lockEnabled: false, unlockEnabled: false });
+    expect(computeLockButtonState("2026-07-09T13:00:00", booking, null, next).lockEnabled).toBe(false);
   });
 
   it("keeps lock enabled at the exact expiry moment if the next reservation hasn't started yet", () => {
@@ -706,5 +714,32 @@ describe("isMapVisible", () => {
   it("is visible mid-booking even when start/end carry a timezone suffix (Supabase timestamptz round-trip) — regression test for the real bug where this returned false", () => {
     const suffixed = { start: "2026-07-19T11:22:00+00:00", end: "2026-07-19T14:22:00+00:00" };
     expect(isMapVisible("2026-07-19T11:43:00", suffixed)).toBe(true);
+  });
+});
+
+describe("nextLockBoundaryMs", () => {
+  const booking = { start: "2026-07-09T09:00:00Z", end: "2026-07-09T12:00:00Z" };
+  const ms = (iso: string) => new Date(iso).getTime();
+
+  it("is the start before the booking begins", () => {
+    expect(nextLockBoundaryMs("2026-07-09T08:00:00Z", booking, null, null)).toBe(ms("2026-07-09T09:00:00Z"));
+  });
+
+  it("is the previous booking's end when that comes first", () => {
+    expect(nextLockBoundaryMs("2026-07-09T09:10:00Z", booking, { end: "2026-07-09T09:30:00Z" }, null)).toBe(ms("2026-07-09T09:30:00Z"));
+  });
+
+  it("is Slut, then Slut + 30 min, during and after the booking", () => {
+    expect(nextLockBoundaryMs("2026-07-09T10:00:00Z", booking, null, null)).toBe(ms("2026-07-09T12:00:00Z"));
+    expect(nextLockBoundaryMs("2026-07-09T12:00:00Z", booking, null, null)).toBe(ms("2026-07-09T12:30:00Z"));
+  });
+
+  it("is the next booking's start when it begins inside the grace period", () => {
+    expect(nextLockBoundaryMs("2026-07-09T12:05:00Z", booking, null, { start: "2026-07-09T12:15:00Z" })).toBe(ms("2026-07-09T12:15:00Z"));
+  });
+
+  it("is null once nothing can change any more", () => {
+    expect(nextLockBoundaryMs("2026-07-09T13:00:00Z", booking, null, null)).toBeNull();
+    expect(nextLockBoundaryMs("2026-07-09T10:00:00Z", { start: booking.start, end: null }, null, null)).toBeNull();
   });
 });

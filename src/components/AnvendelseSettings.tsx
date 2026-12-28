@@ -488,7 +488,17 @@ export const AnvendelseSettings = forwardRef<AnvendelseSettingsHandle, Anvendels
           already-explicit two-button dialog). */}
       {mode === "add" && (
         <div>
-          <Modal>
+          <Modal
+            onDismiss={
+              isSubmitting
+                ? undefined
+                : () => {
+                    setFieldValue("");
+                    setSubmitError(null);
+                    setMode("view");
+                  }
+            }
+          >
             <p className="text-sm font-medium text-brand-800">Ny anvendelse</p>
             <input
               type="text"

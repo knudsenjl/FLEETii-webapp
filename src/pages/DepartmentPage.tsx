@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { copyPageScope } from "../lib/pageScope";
 import { isSysadm as isSysadmRole } from "../lib/roles";
 import { isFleetiiCostumer } from "../lib/fleetiiCostumer";
 import { PageHeader } from "../components/PageHeader";
@@ -46,7 +47,7 @@ type ProfileQueryRow = {
   departments: { name: string } | null;
 };
 
-/** A row of the "Systemadministratorer" list (see DepartmentPage's own doc comment) — deliberately without department_id/costumer_id: for a sysadm those are only the Data Filter pointer, never real membership, so they're neither shown nor fetched here. */
+/** A row of the "Systemadministratorer" list (see DepartmentPage's own doc comment) — deliberately without department_id/costumer_id: for a sysadm those are only the leftover scope pointer from the retired Data Filter, never real membership, so they're neither shown nor fetched here. */
 type SysadmRow = {
   user_id: string;
   email: string | null;
@@ -58,21 +59,17 @@ type SysadmRow = {
 
 /**
  * Admin "user management" page ("/department"): scoped to a target
- * costumer (the global header's own costumerId — see "Data Filter",
- * PageHeader.tsx) and, optionally, one specific department within it (the
- * header's own afdelingId, membership-checked below — e.g.
- * DepartmentDetailsPage.tsx's own BRUGERE button switches the header to a
- * specific department before navigating here; absent means "every user
- * across the whole target costumer", matching AdminFrontpage's/
- * CostumerDetailsPage's own BRUGERE button and its count badge).
+ * costumer (the page's own costumerId) and, optionally, one specific
+ * department within it (the page's afdelingId, membership-checked below):
+ * the title-bar Afdeling dropdown, starting on the Hjemmeafdeling, or the
+ * department the page was opened with (e.g. DepartmentDetailsPage.tsx's own
+ * BRUGERE button — see lib/pageScope.ts). "Alle mine afdelinger" (a sysadm:
+ * Afdeling "Alle") means "every user across the whole target costumer"
+ * (CostumerDetailsPage's own BRUGERE button opens it that way).
  *
- * This page's users list always follows the global header ("Data Filter")
- * live, for BOTH Kunde and Afdeling, regardless of how it was reached —
- * there's no router-state seed or "stays frozen for this visit" mode any
- * more. A regular admin's own users are always within their own single
- * department already (RLS itself enforces that regardless — see
- * user_profiles_select_admin_own_department), so none of this distinction
- * is visible to them in practice.
+ * The users list follows that choice live, for BOTH Kunde and Afdeling.
+ * RLS (can_access_department) is only the outer fence: an admin may see the
+ * users of every department they belong to.
  *
  * Reaching this page with neither a costumerId a sysadm could resolve
  * nor one of their own (a regular admin always has one) redirects back to
@@ -90,19 +87,19 @@ type SysadmRow = {
  * lib/fleetiiCostumer.ts) gets a second, view-only "Systemadministratorer"
  * list (ListCard) last on the page, listing every sysadm platform-wide. Only the
  * viewer's own row is clickable (it opens their own profile, where a sysadm
- * can edit their own Navn/E-mail/Telefon), and the Data Filter's
- * Afdeling/Rolle/Bruger/Navn don't apply to it. The "+" in its heading
+ * can edit their own Navn/E-mail/Telefon), and the page's
+ * Afdeling/Rolle/Bruger/Navn filters don't apply to it. The "+" in its heading
  * opens UserDetailsPage's "Opret systemadministrator" form.
  */
 export function DepartmentPage() {
-  const { costumerId, costumerName, afdeling, profile, withCurrentScope } = useAuth();
+  const { costumerId, costumerName, afdeling, profile, withCurrentScope, availableDepartments } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   /** Only emailWarning still travels via router state — see UserDetailsPage.tsx's create-success navigate — a one-off banner flag, unrelated to Kunde/Afdeling scope. */
   const state = location.state as { emailWarning?: boolean } | null;
   const emailWarning = state?.emailWarning ?? false;
 
-  /** A sysadm has no costumer of their own — for them, targetCostumerId just follows the global header directly. */
+  /** A sysadm has no costumer of their own — for them, targetCostumerId just follows the page's own Kunde choice directly. */
   const isSysadm = isSysadmRole(profile?.role);
   const targetCostumerId = costumerId;
   const targetCostumerName = isSysadm ? costumerName : null;
@@ -122,12 +119,19 @@ export function DepartmentPage() {
     }
   }, [isSysadm, targetCostumerId, navigate]);
 
+  /** The admin's own departments (Hjemmeafdeling + grants) as one stable string, for "Alle mine afdelinger" below — a string so the fetch effect doesn't re-run on every new array identity. */
+  const ownDepartmentKey = availableDepartments.map((d) => d.department_id).sort().join(",");
+
   const [users, setUsers] = useState<ProfileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isSysadm && !targetCostumerId) return;
+    // Set by the cleanup when the scope changes again before this load
+    // answers, so a slow answer for department A can't overwrite B's list
+    // under B's title (code review 2026-12-27, L7).
+    let cancelled = false;
 
     async function loadUsers() {
       setLoading(true);
@@ -143,10 +147,10 @@ export function DepartmentPage() {
         .select(
           "user_id, email, full_name, phone, user_ident, department_id, costumer_id, role, deleted_at, departments!user_profiles_department_id_fkey(name)",
         )
-        // A sysadm's own department_id/costumer_id is just their current
-        // "Data Filter" scope pointer (see AuthContext's switchDepartment),
-        // never real department membership — without this exclusion, a
-        // sysadm who has ever switched their own scope into this
+        // A sysadm's own department_id/costumer_id is at most a leftover
+        // scope pointer from the retired Data Filter, never real department
+        // membership — without this exclusion, a sysadm who once switched
+        // their scope into this
         // department/costumer would show up in this list as if they were a
         // genuine assigned user of it.
         .neq("role", "sysadm")
@@ -156,17 +160,23 @@ export function DepartmentPage() {
       // filter is needed there). UNLOCKED mode, sysadm: scope to the
       // whole target costumer instead — RLS already lets that role read any
       // costumer, so without this the query would otherwise pull every user
-      // platform-wide just to show one costumer's worth. UNLOCKED mode,
-      // regular admin: no added filter at all — RLS
-      // (user_profiles_select_admin_own_department) already limits them to
-      // their own current department regardless of what's asked for here.
+      // platform-wide just to show one costumer's worth. "Alle mine
+      // afdelinger", regular admin: their own departments only (Hjemmeafdeling
+      // + grants). RLS lets an admin READ the whole costumer, but the
+      // Functions only let them edit users of their own departments (code
+      // review 2026-12-27, M1), so listing more would show users they can't
+      // open and save.
       if (targetDepartmentId) {
         query = query.eq("department_id", targetDepartmentId);
       } else if (isSysadm && targetCostumerId) {
         query = query.eq("costumer_id", targetCostumerId);
+      } else if (!isSysadm) {
+        const ids = ownDepartmentKey.split(",").filter(Boolean);
+        query = query.in("department_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
       }
 
       const { data, error: fetchError } = await query.returns<ProfileQueryRow[]>();
+      if (cancelled) return;
 
       if (fetchError) {
         setError(fetchError.message);
@@ -181,12 +191,15 @@ export function DepartmentPage() {
     }
 
     void loadUsers();
+    return () => {
+      cancelled = true;
+    };
     // Re-fetches whenever the target scope itself changes (a different
     // department/costumer selected without a full remount, e.g. via browser
     // back/forward).
-  }, [targetDepartmentId, targetCostumerId, isSysadm]);
+  }, [targetDepartmentId, targetCostumerId, isSysadm, ownDepartmentKey]);
 
-  /** Whether the "Systemadministratorer" list is shown at all — only to a sysadm, and only while the Data Filter's Kunde is the internal FLEETii costumer. */
+  /** Whether the "Systemadministratorer" list is shown at all — only to a sysadm, and only while the page's Kunde is the internal FLEETii costumer. */
   const showSysadms = isSysadm && isFleetiiCostumer(targetCostumerId);
   const [sysadms, setSysadms] = useState<SysadmRow[]>([]);
   const [sysadmsLoading, setSysadmsLoading] = useState(false);
@@ -229,7 +242,7 @@ export function DepartmentPage() {
   // before.
   const departmentUsers = users;
 
-  /** Page-local, transient (not persisted) — all three surfaced inside PageHeader's "Data Filter" popup as Rolle/Bruger/Navn <select> fields (see PageHeaderFilterField) rather than a separate funnel popup of this page's own; the popup is genuinely gone now, not just shrunk — nothing left here to give it a button for. */
+  /** Page-local, transient (not persisted) — all three surfaced inside PageHeader's title-bar filter popup as Rolle/Bruger/Navn <select> fields (see PageHeaderFilterField) rather than a separate funnel popup of this page's own; the popup is genuinely gone now, not just shrunk — nothing left here to give it a button for. */
   const [filterBruger, setFilterBruger] = useState("");
   const [filterNavn, setFilterNavn] = useState("");
   const [filterRolle, setFilterRolle] = useState("");
@@ -242,7 +255,7 @@ export function DepartmentPage() {
 
   /** Mirrors the Bruger column's own display logic (useUserIdent toggle) so the filter's dropdown values and matching always agree with what's actually shown in the list. */
   const brugerValue = (user: ProfileRow) => (useUserIdent ? user.user_ident || user.email : user.email) ?? "—";
-  /** UNLOCKED mode only — the global header's Afdeling (effectiveAfdelingId above) narrows departmentUsers before the Rolle > Bruger/Navn filter hierarchy below applies on top; LOCKED mode's departmentUsers is already just one department, so this is a no-op there. Kept as its own name purely so the rest of this file's filter-chain reads the same as before the local Afdeling picker was removed. */
+  /** UNLOCKED mode only — the page's Afdeling (effectiveAfdelingId above) narrows departmentUsers before the Rolle > Bruger/Navn filter hierarchy below applies on top; LOCKED mode's departmentUsers is already just one department, so this is a no-op there. Kept as its own name purely so the rest of this file's filter-chain reads the same as before the local Afdeling picker was removed. */
   const afdelingScopedUsers = effectiveAfdelingId ? departmentUsers.filter((u) => u.department_id === effectiveAfdelingId) : departmentUsers;
   /**
    * The filter fields form a hierarchy — Rolle > Bruger/Navn — where each
@@ -356,13 +369,13 @@ export function DepartmentPage() {
                         .filter(Boolean)
                         .join(" · ")}
                       badges={user.deleted_at ? <BlockedBadge /> : undefined}
-                      onClick={() => navigate(`/user-details/${user.user_id}`, { state: { user } })}
+                      onClick={() => navigate(`/user-details/${user.user_id}`, { state: withCurrentScope({ user, returnTo: copyPageScope(location.state) }) })}
                     />
                   ))}
               </ListCard>
 
               <div className="flex gap-3">
-                <Button variant="secondary" type="button" onClick={() => navigate("/user-details", { state: withCurrentScope() })} className="flex-1">
+                <Button variant="secondary" type="button" onClick={() => navigate("/user-details", { state: withCurrentScope({ returnTo: copyPageScope(location.state) }) })} className="flex-1">
                   Opret bruger
                 </Button>
                 <Button variant="secondary" type="button" onClick={() => navigate("/import-users", { state: withCurrentScope() })} className="flex-1">
@@ -380,7 +393,7 @@ export function DepartmentPage() {
                 title="Systemadministratorer"
                 twoLine
                 visibleRows={4}
-                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: withCurrentScope({ createSysadm: true }) })} />}
+                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: withCurrentScope({ createSysadm: true, returnTo: copyPageScope(location.state) }) })} />}
               >
                 {sysadmsLoading && <ListCardMessage>Indlæser systemadministratorer…</ListCardMessage>}
                 {!sysadmsLoading && sysadmsError && <ListCardMessage error>{sysadmsError}</ListCardMessage>}
@@ -393,7 +406,7 @@ export function DepartmentPage() {
                       label={sysadm.full_name ?? "—"}
                       sublabel={`${sysadm.email ?? "—"} · ${sysadm.phone ?? "—"}`}
                       badges={sysadm.deleted_at ? <BlockedBadge /> : undefined}
-                      onClick={sysadm.user_id === profile?.user_id ? () => navigate(`/user-details/${sysadm.user_id}`) : undefined}
+                      onClick={sysadm.user_id === profile?.user_id ? () => navigate(`/user-details/${sysadm.user_id}`, { state: withCurrentScope({ returnTo: copyPageScope(location.state) }) }) : undefined}
                     />
                   ))}
               </ListCard>

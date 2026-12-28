@@ -10,6 +10,7 @@
 // the reload case, via sessionStorage, which is the one thing that actually
 // survives it.
 import { useState } from "react";
+import { isPageReload } from "../lib/pageReload";
 
 export type MapView = { lat: number; lng: number; zoom: number };
 
@@ -30,12 +31,6 @@ function writeStoredView(storageKey: string, view: MapView): void {
   } catch {
     // best-effort only
   }
-}
-
-/** True exactly when this page load is a genuine browser refresh (F5/reload button) rather than an in-app navigation — both otherwise look identical from inside a component (a fresh mount with nothing to go on), so the Navigation Timing API is what actually tells them apart. Deliberately narrow: a fresh, non-reload visit (a link, a browser-back landing on a brand-new component instance) must still use the caller's own live default view, not a stale memory from some earlier, unrelated visit. */
-function isPageReload(): boolean {
-  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  return entry?.type === "reload";
 }
 
 /**

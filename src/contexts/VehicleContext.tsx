@@ -16,7 +16,7 @@ export type { Vehicle2Hire, VehicleGPS2Hire } from "../lib/vehicleDataSource";
 
 const VehicleGPSContext = createContext<VehicleGPS2Hire[] | undefined>(undefined);
 const VehicleContext = createContext<Vehicle2Hire[] | undefined>(undefined);
-const VehicleRefreshContext = createContext<(() => Promise<void>) | undefined>(undefined);
+const VehicleRefreshContext = createContext<((vehicleId?: string) => Promise<void>) | undefined>(undefined);
 const VehiclesLoadingContext = createContext<boolean | undefined>(undefined);
 const VehicleLiveTrackingContext = createContext<((enabled: boolean) => void) | undefined>(undefined);
 
@@ -48,12 +48,41 @@ export function VehicleProvider({ children }: { children: ReactNode }) {
   /** Whether the broadcast effect's "position" handler is currently allowed to patch gpsPositions — see useSetLiveTracking/liveTrackingEnabledRef below. Off by default; a page opts in (e.g. FleetManagementPage.tsx's "Live" toggle) rather than every position update reaching every session regardless of whether anyone's watching a map. Unlike before 2026-09-11, this no longer gates whether the channel itself is open at all — see the broadcast effect's own doc comment for why trip_detected needs that channel open unconditionally. */
   const [liveTrackingEnabled, setLiveTrackingEnabled] = useState(false);
 
-  /** Re-fetches both lists on demand (see useRefreshVehicles) — used after a direct DB write (e.g. HandleVehiclePage's save) so every page reading use2hireVehicle() picks up the change without needing a full browser reload. */
-  const loadVehicles = useCallback(async () => {
+  /**
+   * Re-fetches on demand (see useRefreshVehicles) — used after a direct DB
+   * write (e.g. HandleVehiclePage's save) so every page reading
+   * use2hireVehicle() picks up the change without needing a full browser
+   * reload. With a `vehicleId`, only that vehicle and its position are
+   * re-read and patched into the lists (added if missing, removed if gone):
+   * the details pages used to re-read the whole fleet on every open (code
+   * review 2026-12-27, L16).
+   *
+   * Never rejects (L9): every caller fires it with `void`, so a failed
+   * refresh used to be an unhandled rejection that alerted support. A
+   * refresh that fails keeps the lists as they were; the initial load below
+   * still reports a real failure.
+   */
+  const loadVehicles = useCallback(async (vehicleId?: string) => {
     const dataSource = getVehicleDataSource();
-    const [vehicleList, gpsList] = await Promise.all([dataSource.getVehicles(), dataSource.getGpsPositions()]);
-    setVehicles(vehicleList);
-    setGpsPositions(gpsList);
+    try {
+      if (vehicleId) {
+        const { vehicle, gps } = await dataSource.getVehicle(vehicleId);
+        setVehicles((current) => {
+          const others = current.filter((v) => v.vehicleId !== vehicleId);
+          if (!vehicle) return others;
+          const index = current.findIndex((v) => v.vehicleId === vehicleId);
+          if (index === -1) return [...current, vehicle];
+          return current.map((v) => (v.vehicleId === vehicleId ? vehicle : v));
+        });
+        setGpsPositions((current) => [...current.filter((p) => p.vehicleId !== vehicleId), ...(gps ? [gps] : [])]);
+        return;
+      }
+      const [vehicleList, gpsList] = await Promise.all([dataSource.getVehicles(), dataSource.getGpsPositions()]);
+      setVehicles(vehicleList);
+      setGpsPositions(gpsList);
+    } catch (err) {
+      console.warn("[VehicleContext] refresh failed, keeping the current data:", err);
+    }
   }, []);
 
   useEffect(() => {
@@ -226,7 +255,7 @@ export function use2hireGPS() {
   return ctx;
 }
 
-/** Re-fetches the fleet list + GPS positions immediately, updating every page reading use2hireVehicle()/use2hireGPS(). Call this after a direct write to vehicle_profiles/vehicle_signals (e.g. HandleVehiclePage's save) — otherwise the in-memory list stays stale until the next full page load, since it's only fetched once per session by default. */
+/** Re-fetches the fleet list + GPS positions immediately (or, given a vehicleId, just that vehicle — see loadVehicles), updating every page reading use2hireVehicle()/use2hireGPS(). Never rejects. Call this after a direct write to vehicle_profiles/vehicle_signals (e.g. HandleVehiclePage's save) — otherwise the in-memory list stays stale until the next full page load, since it's only fetched once per session by default. */
 export function useRefreshVehicles() {
   const ctx = useContext(VehicleRefreshContext);
   if (ctx === undefined) throw new Error("useRefreshVehicles skal bruges inden i en VehicleProvider");

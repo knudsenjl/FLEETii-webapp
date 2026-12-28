@@ -12,12 +12,15 @@ import { SheetPanel } from "../components/SheetPanel";
 import { StackedField, TileCard } from "../components/TileCard";
 import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { supabase } from "../lib/supabase";
+import { fetchAllPages } from "../lib/bookingWindows";
+import { newReservationFlowId } from "../lib/reservationFlow";
 import type { EditingBooking } from "../lib/bookings";
 import {
   addDaysToDate,
   ceilToDanishInterval,
   danishLocalToUtcIso,
   danishPartsToUtcMs,
+  toUtcMs,
   utcMsToDanishParts,
   utcToDanishParts,
   type DanishParts,
@@ -29,7 +32,7 @@ import {
   isSettingTilladt,
   sortAnvendelserWithAndetLast,
 } from "../lib/settings";
-import { DROP_IN_DEFAULT_ANVENDELSE, dropInLabel, readDropInGuest } from "../lib/dropIn";
+import { DROP_IN_DEFAULT_ANVENDELSE, dropInGuestKeyOf, dropInLabel, isLostDropInFlow, readDropInGuest } from "../lib/dropIn";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 
@@ -116,7 +119,7 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * extra required "Kunde/afdeling" row comes first, letting them pick which
  * department platform-wide this booking belongs to — every department,
  * shown as "Kunde / Afdeling" (departmentOptions), same convention as
- * PageHeader's own "Data Filter". That pick is what actually scopes
+ * PageHeader's own Kunde/Afdeling labels. That pick is what actually scopes
  * AvailablePage's vehicle list (not afdelingId, which is null for them) and
  * is what ConfirmPage eventually writes as the booking's department_id.
  * Pre-filled to the booking's own current department when editing (via
@@ -126,8 +129,11 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  * ONLY that department's own users (departmentUsers) rather than every user
  * platform-wide, and cleared back to unset the moment "Kunde/afdeling"
  * itself changes (the old pick may not even belong to the new department).
- * Every other role never sees the "Kunde/afdeling" row at all; their own
- * afdelingId is used unchanged, exactly as before.
+ * Every other role never sees the "Kunde/afdeling" row at all: they pick
+ * the department in the title-bar Afdeling dropdown instead (afdelingId,
+ * starting on the Hjemmeafdeling; an edit works in the booking's own
+ * department — see useBookingLifecycle's goToEditBooking), and that choice
+ * carries on to AvailablePage/ConfirmPage (withCurrentScope).
  *
  * Drop-in mode (router state `dropInGuest`, from DropInGuestPage.tsx): the
  * booking is for a walk-in guest, not a FLEETii user — the Bruger picker
@@ -144,8 +150,6 @@ function danishPartsPlusMinutes(parts: DanishParts, minutes: number): DanishPart
  */
 export function ReservationPage() {
   const { session, profile, afdelingId, afdeling, costumerName, withCurrentScope } = useAuth();
-  /** Whether afdelingId's department shows the Bruger-ID value (vs. plain E-mail) below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/BookingDetailsPage.tsx: the label is always "Bruger", only the value source swaps — this is the actual required field for picking who a booking is for, not an optional extra. */
-  const { useUserIdent } = useIdentSettings(afdelingId);
   const navigate = useNavigate();
   const location = useLocation();
   const editing = (location.state as { editing?: EditingBooking } | null)?.editing ?? null;
@@ -166,6 +170,52 @@ export function ReservationPage() {
   const [selectedDepartmentId, setSelectedDepartmentId] = useState(
     formSnapshot?.selectedDepartmentId ?? editing?.departmentId ?? "",
   );
+  /**
+   * The department this booking is made in, and so the one whose settings
+   * apply (Anvendelse, Standard varighed/interval, Tillad uden slut, Bruger-
+   * ID): the "Kunde/afdeling" pick for a sysadm, the page's department for
+   * everyone else. Before code review M11 the settings always used
+   * afdelingId, which for a sysadm is the page scope (often "Alle"), not
+   * the department they picked.
+   */
+  const bookingDepartmentId = isSysadm ? selectedDepartmentId || null : afdelingId;
+
+  // Loads only the booking department's own users (plus, for a non-sysadm,
+  // their own row — see departmentUsers below), re-fetched whenever that
+  // department changes. It used to load every user RLS shows and filter in
+  // the browser (code review 2026-12-27, L1).
+  const ownUserId = session?.user.id ?? null;
+  useEffect(() => {
+    if (!bookingDepartmentId) {
+      setUsers([]);
+      setUsersFor(bookingDepartmentId);
+      return;
+    }
+    let cancelled = false;
+    let query = supabase.from("user_profiles").select("user_id, email, user_ident, department_id").is("deleted_at", null);
+    query =
+      isSysadm || !ownUserId
+        ? query.eq("department_id", bookingDepartmentId)
+        : query.or(`department_id.eq.${bookingDepartmentId},user_id.eq.${ownUserId}`);
+    void query.order("email").then(({ data, error: usersError }) => {
+      if (cancelled) return;
+      if (usersError) {
+        setError(usersError.message);
+        return;
+      }
+      setUsers(
+        (data ?? []).filter(
+          (u): u is { user_id: string; email: string; user_ident: string | null; department_id: string | null } => Boolean(u.email),
+        ),
+      );
+      setUsersFor(bookingDepartmentId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingDepartmentId, isSysadm, ownUserId]);
+  /** Whether bookingDepartmentId's department shows the Bruger-ID value (vs. plain E-mail) below — see useIdentSettings' own doc comment. Same pattern as AllBookingsPage.tsx/BookingDetailsPage.tsx: the label is always "Bruger", only the value source swaps — this is the actual required field for picking who a booking is for, not an optional extra. */
+  const { useUserIdent } = useIdentSettings(bookingDepartmentId);
   const [departmentOptions, setDepartmentOptions] = useState<
     { department_id: string; name: string; costumerName: string | null }[]
   >([]);
@@ -185,48 +235,30 @@ export function ReservationPage() {
   const [users, setUsers] = useState<
     { user_id: string; email: string; user_ident: string | null; department_id: string | null }[]
   >([]);
+  /** The department `users` was loaded for (undefined until the first load) — the M12 Bruger check below only trusts a list that belongs to the current department. */
+  const [usersFor, setUsersFor] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-
-  // Re-fetches whenever the active department changes (via PageHeader's
-  // "Data Filter") — user_profiles' SELECT RLS
-  // (user_profiles_select_admin_own_department) scopes rows to the admin's
-  // CURRENT department, so an empty dependency array left this list (and
-  // the "bruger" dropdown built from it below) stuck showing whichever
-  // department was active on mount — see DepartmentPage.tsx's identical fix.
-  useEffect(() => {
-    supabase
-      .from("user_profiles")
-      .select("user_id, email, user_ident, department_id")
-      .is("deleted_at", null)
-      .order("email")
-      .then(({ data, error: usersError }) => {
-        if (usersError) {
-          setError(usersError.message);
-          return;
-        }
-        setUsers(
-          (data ?? []).filter(
-            (u): u is { user_id: string; email: string; user_ident: string | null; department_id: string | null } =>
-              Boolean(u.email),
-          ),
-        );
-      });
-  }, [afdelingId]);
 
   /** Loads EVERY department platform-wide, each carrying its own costumer's name, for the "Kunde/afdeling" row's select — sysadm only, same query/shape as AuthContext's loadAvailableDepartments/ConfirmPage's own former version of this effect (departments' and costumers' SELECT RLS are both unrestricted for any authenticated user). */
   useEffect(() => {
     if (!isSysadm) return;
 
     let cancelled = false;
-    void supabase
-      .from("departments")
-      .select("department_id, name, costumers(name)")
-      .order("name", { ascending: true })
-      .returns<{ department_id: string; name: string; costumers: { name: string } | null }[]>()
-      .then(({ data }) => {
+    // Paged (code review 2026-12-27, L2): the platform-wide list can pass 1000 rows.
+    void fetchAllPages((from, to) =>
+      supabase
+        .from("departments")
+        .select("department_id, name, costumers(name)")
+        .order("name", { ascending: true })
+        .order("department_id", { ascending: true })
+        .range(from, to)
+        .returns<{ department_id: string; name: string; costumers: { name: string } | null }[]>(),
+    )
+      .catch(() => [])
+      .then((data) => {
         if (cancelled) return;
         setDepartmentOptions(
-          (data ?? []).map((row) => ({
+          data.map((row) => ({
             department_id: row.department_id,
             name: row.name,
             costumerName: row.costumers?.name ?? null,
@@ -239,38 +271,59 @@ export function ReservationPage() {
     };
   }, [isSysadm]);
 
-  /** Loads the "Anvendelse" dropdown's options as the union of the user's own department's list (department_settings) and their personal extra options (user_settings) — see fetchSettingUnion. ANDET_VALUE is guaranteed present here even if it's missing from BOTH fetched rows (a department created before backfill_and_seed_default_anvendelse.sql, or afdelingId === null — a sysadm sitting on "Alle", see the "let sysadm operate unscoped" work — never resolves a department_settings row to seed it from at all) — the option to type a free-text reason must always exist, not just whenever the DB happens to have been seeded. Always sorted to the end, regardless of where it sits (or whether it was just appended). */
+  /** Loads the "Anvendelse" dropdown's options as the union of the user's own department's list (department_settings) and their personal extra options (user_settings) — see fetchSettingUnion. ANDET_VALUE is guaranteed present here even if it's missing from BOTH fetched rows (a department created before backfill_and_seed_default_anvendelse.sql, or bookingDepartmentId === null — a sysadm who hasn't picked Kunde/afdeling yet — never resolves a department_settings row to seed it from at all) — the option to type a free-text reason must always exist, not just whenever the DB happens to have been seeded. Always sorted to the end, regardless of where it sits (or whether it was just appended). */
+  /** The department anvendelseOptions was loaded for (undefined until the first load), so the department-switch check below never judges the form against another department's list. */
+  const [anvendelseOptionsFor, setAnvendelseOptionsFor] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    void fetchSettingUnion("Anvendelse", profile?.user_id, afdelingId)
+    let cancelled = false;
+    const departmentId = bookingDepartmentId;
+    void fetchSettingUnion("Anvendelse", profile?.user_id, departmentId)
       .then((values) => (values.includes(ANDET_VALUE) ? values : [...values, ANDET_VALUE]))
       .then(sortAnvendelserWithAndetLast)
-      .then(setAnvendelseOptions);
-  }, [profile?.user_id, afdelingId]);
+      .then((values) => {
+        // A slower answer for the previous department must not overwrite this one's.
+        if (cancelled) return;
+        setAnvendelseOptions(values);
+        setAnvendelseOptionsFor(departmentId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.user_id, bookingDepartmentId]);
 
   /** Whether a non-admin user may create an open-ended ("Ingen slutdato") reservation, per Tillad_reservation_uden_sluttidspunkt. Admins can always do so regardless — see handleEndIgnoreToggle. */
   const [userMayIgnoreEnd, setUserMayIgnoreEnd] = useState(false);
   const canIgnoreEnd = isAdmin || userMayIgnoreEnd;
+  /** The department userMayIgnoreEnd was loaded for — same purpose as anvendelseOptionsFor. */
+  const [userMayIgnoreEndFor, setUserMayIgnoreEndFor] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    void isSettingTilladt("Tillad_reservation_uden_sluttidspunkt", profile?.user_id, afdelingId).then(
-      setUserMayIgnoreEnd,
-    );
-  }, [profile?.user_id, afdelingId]);
+    let cancelled = false;
+    const departmentId = bookingDepartmentId;
+    void isSettingTilladt("Tillad_reservation_uden_sluttidspunkt", profile?.user_id, departmentId).then((allowed) => {
+      if (cancelled) return;
+      setUserMayIgnoreEnd(allowed);
+      setUserMayIgnoreEndFor(departmentId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.user_id, bookingDepartmentId]);
 
   /** "Standard varighed"/"Standard interval" overrides (see StandardSettings.tsx) — null while loading or when neither user_settings nor department_settings has a value, in which case DEFAULT_DURATION_MINUTES/DEFAULT_INTERVAL_MINUTES are used instead. */
   const [standardDurationMinutes, setStandardDurationMinutes] = useState<number | null>(null);
   const [standardIntervalMinutes, setStandardIntervalMinutes] = useState<number | null>(null);
   useEffect(() => {
-    void fetchSettingText("Standard_varighed", profile?.user_id, afdelingId).then((raw) => {
+    void fetchSettingText("Standard_varighed", profile?.user_id, bookingDepartmentId).then((raw) => {
       setStandardDurationMinutes(raw ? parseHHMMToMinutes(raw) : null);
     });
-    void fetchSettingText("Standard_interval", profile?.user_id, afdelingId).then((raw) => {
+    void fetchSettingText("Standard_interval", profile?.user_id, bookingDepartmentId).then((raw) => {
       const parsed = raw ? Number.parseInt(raw, 10) : NaN;
       // >= 0, not > 0 — "00" (parsed to 0) is a real, meaningful override
       // (see ceilToDanishInterval: 0 means "no rounding, start right now"), not
       // the same as "no override configured" (raw itself null/missing).
       setStandardIntervalMinutes(Number.isFinite(parsed) && parsed >= 0 ? parsed : null);
     });
-  }, [profile?.user_id, afdelingId]);
+  }, [profile?.user_id, bookingDepartmentId]);
 
   const effectiveDurationMinutes = standardDurationMinutes ?? DEFAULT_DURATION_MINUTES;
   const effectiveIntervalMinutes = standardIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
@@ -309,17 +362,21 @@ export function ReservationPage() {
   // first is what makes the Bruger list meaningful at all.
   //
   // A plain admin can always book for THEMSELVES too, regardless of
-  // whether the active department (afdelingId) happens to be their own
+  // whether the page's department (afdelingId) happens to be their own
   // hjemmeafdeling — an admin with a user_departments grant for another
-  // department (see "Data Filter") would otherwise vanish from their
-  // own Bruger list the moment they switch into it, since their
+  // department would otherwise vanish from their own Bruger list the
+  // moment they pick it in the title-bar dropdown, since their
   // user_profiles.department_id (home department) no longer matches
   // afdelingId. Their own row is always RLS-visible regardless (see
   // user_profiles_select_own), so `users` already has it — just add it
   // back in here instead of letting the department filter drop it.
-  const departmentUsers = isSysadm
-    ? users.filter((u) => u.department_id === selectedDepartmentId)
-    : users.filter((u) => u.department_id === afdelingId || u.user_id === session?.user.id);
+  const departmentUsers = useMemo(
+    () =>
+      isSysadm
+        ? users.filter((u) => u.department_id === selectedDepartmentId)
+        : users.filter((u) => u.department_id === afdelingId || u.user_id === session?.user.id),
+    [users, isSysadm, selectedDepartmentId, afdelingId, session?.user.id],
+  );
 
   // The form's Start/Slut state is the DANISH date/time the user sees and
   // types (see lib/time.ts) — converted to UTC only in currentPeriod() below,
@@ -360,12 +417,71 @@ export function ReservationPage() {
   const [startTime, setStartTime] = useState(initialStart.time);
   const [endTime, setEndTime] = useState(initialEnd.time);
   /** When true (the "Nu" clock icon button is pressed/active), Start is locked to the current moment and its fields are disabled — see handleNowToggle. */
-  const [startIsNow, setStartIsNow] = useState(dropInStartsNow || (formSnapshot?.startIsNow ?? false));
+  // A restored formSnapshot (Back from Ledige køretøjer) keeps the user's own
+  // choice; only a fresh drop-in starts with "Nu" on. It used to be OR-ed, so
+  // "Nu" came back on after Back even when the user had turned it off (code
+  // review 2026-12-27, L8).
+  const [startIsNow, setStartIsNow] = useState(formSnapshot ? formSnapshot.startIsNow : dropInStartsNow);
   /** When true, End is cleared and its fields are replaced by an "Ingen slutdato" label — see handleEndIgnoreToggle. Starts true when editing a booking that was itself open-ended (endIso null), or when restoring a formSnapshot that had it on. */
   const [endIgnored, setEndIgnored] = useState(formSnapshot?.endIgnored ?? Boolean(editing && editing.endIso === null));
   /** The End date/time as they were right before "ignore" was turned on, restored if it's turned back off. */
   const ignoredEndRef = useRef<{ date: string; time: string } | null>(null);
   const { activeKey: warningKey, trigger: triggerWarning } = useTimedFlag();
+
+  /**
+   * Code review M12: once the booking's department has been switched (the
+   * title-bar Afdeling, or a sysadm's Kunde/afdeling), the form must not
+   * keep values that only made sense in the old department — that could
+   * create a booking for a user outside the department, with an Anvendelse
+   * it doesn't offer, or open-ended where it isn't allowed. So, judged only
+   * against data loaded for the NEW department (the *For states above):
+   *   * Bruger is cleared if that user isn't in the new department's list,
+   *   * Anvendelse is cleared if the new list doesn't offer it (a free-text
+   *     "Andet" reason stays — Andet is always offered),
+   *   * "Uden slut" is turned off, restoring a Slut, if a non-admin may not
+   *     book open-ended there.
+   * Nothing is checked before the first switch, so a prefilled edit or a
+   * restored formSnapshot is never touched on load.
+   */
+  const initialDepartmentRef = useRef(bookingDepartmentId);
+  const departmentSwitchedRef = useRef(false);
+  useEffect(() => {
+    if (bookingDepartmentId !== initialDepartmentRef.current) departmentSwitchedRef.current = true;
+    if (!departmentSwitchedRef.current) return;
+
+    if (usersFor === bookingDepartmentId && bruger && !departmentUsers.some((u) => u.user_id === bruger)) {
+      setBruger("");
+    }
+    if (
+      anvendelseOptionsFor === bookingDepartmentId &&
+      anvendelseOption &&
+      anvendelseOption !== ANDET_VALUE &&
+      !anvendelseOptions.includes(anvendelseOption)
+    ) {
+      setAnvendelseOption("");
+    }
+    if (userMayIgnoreEndFor === bookingDepartmentId && endIgnored && !isAdmin && !userMayIgnoreEnd) {
+      const restored = ignoredEndRef.current ?? danishPartsPlusMinutes({ date: startDate, time: startTime }, effectiveDurationMinutes);
+      setEndDate(restored.date);
+      setEndTime(restored.time);
+      setEndIgnored(false);
+    }
+  }, [
+    bookingDepartmentId,
+    usersFor,
+    bruger,
+    departmentUsers,
+    anvendelseOptionsFor,
+    anvendelseOption,
+    anvendelseOptions,
+    userMayIgnoreEndFor,
+    endIgnored,
+    isAdmin,
+    userMayIgnoreEnd,
+    startDate,
+    startTime,
+    effectiveDurationMinutes,
+  ]);
 
   /**
    * Once "Standard varighed" has resolved (found or not — standardDurationMinutes
@@ -422,6 +538,11 @@ export function ReservationPage() {
    * crosses midnight).
    */
   const applyStartDateTime = (candidateDate: string, candidateTime: string, syncEndDate: boolean) => {
+    // A cleared date field (iOS "Nulstil", or deleting the value) is ignored,
+    // so the field snaps back to its date: an empty date can't become a
+    // time, and used to make "Find ledigt køretøj" throw silently (code
+    // review M19).
+    if (!candidateDate || !candidateTime) return;
     let date = candidateDate;
     let time = candidateTime;
 
@@ -450,6 +571,8 @@ export function ReservationPage() {
 
   /** Commits a new end date/time. If it would land at or before the current start, corrects it to start + 30 minutes (rolling the date forward if that crosses midnight) and shows a warning, instead of accepting an invalid/zero-duration reservation. */
   const applyEndDateTime = (candidateDate: string, candidateTime: string) => {
+    // Same as applyStartDateTime: a cleared date field is ignored (code review M19).
+    if (!candidateDate || !candidateTime) return;
     let date = candidateDate;
     let time = candidateTime;
 
@@ -558,7 +681,7 @@ export function ReservationPage() {
     return { start, end, brugerLabel };
   };
 
-  /** Display-ready "Kunde/afdeling" label matching the resolved departmentId below — the picked department's own "Kunde / Afdeling" for a sysadm, or the viewer's own afdeling (with costumerName, when set) for every other role. Same "Kunde / Afdeling" (space-slash-space) format as PageHeader's "Data Filter" dropdown and this page's own Kunde/afdeling select just below — not PageHeader's OTHER, no-space "Afdeling:" summary line convention. Resolved here (not re-fetched on ConfirmPage) same as brugerLabel above — passed through router state all the way to ConfirmPage, which shows it as a final, read-only "security check" row before the booking is actually written. */
+  /** Display-ready "Kunde/afdeling" label matching the resolved departmentId below — the picked department's own "Kunde / Afdeling" for a sysadm, or the viewer's own afdeling (with costumerName, when set) for every other role. Same "Kunde / Afdeling" (space-slash-space) format as the title-bar filter popup's Kunde/Afdeling dropdowns and this page's own Kunde/afdeling select just below — not PageHeader's OTHER, no-space "Afdeling:" summary line convention. Resolved here (not re-fetched on ConfirmPage) same as brugerLabel above — passed through router state all the way to ConfirmPage, which shows it as a final, read-only "security check" row before the booking is actually written. */
   const departmentLabel = isSysadm
     ? (() => {
         const selected = departmentOptions.find((d) => d.department_id === selectedDepartmentId);
@@ -571,6 +694,13 @@ export function ReservationPage() {
   /** Not editing: the plain "Find ledigt køretøj" flow. When editing, "Skift køretøj" reuses this same helper — the only difference is which fields (editingBookingId/editingVehicleId) get carried along, so AvailablePage can exclude this booking's own slot from the conflict check and let its current vehicle bypass the department filter. Nothing is deleted here — the row is only ever changed by ConfirmPage's own update on confirm. departmentId is the RESOLVED target department — the "Kunde/afdeling" pick for a sysadm (validated below, required), or just afdelingId unchanged for every other role — carried all the way through AvailablePage (which scopes its own vehicle list to it) to ConfirmPage (which writes it as the booking's department_id). departmentLabel is its display-ready counterpart, for ConfirmPage's read-only summary row. */
   const handleFindAvailable = () => {
     const { start, end, brugerLabel } = currentPeriod();
+    // With "Nu", Start is the moment of pressing the button, so a Slut set a
+    // while ago can now lie before it — which used to reach the database and
+    // come back as a raw Postgres error (code review 2026-12-27, L8).
+    if (end !== null && toUtcMs(end) <= toUtcMs(start)) {
+      triggerWarning("end");
+      return;
+    }
 
     // Snapshot the current form into THIS page's own history entry
     // (replace, not push — no extra entry added) right before navigating
@@ -606,10 +736,13 @@ export function ReservationPage() {
         end,
         editingBookingId: editing?.bookingId,
         editingVehicleId: editing?.vehicleId,
-        departmentId: isSysadm ? selectedDepartmentId || null : afdelingId,
+        departmentId: bookingDepartmentId,
         departmentLabel,
-        dropInGuest: dropInGuest ?? undefined,
+        dropInGuestKey: dropInGuestKeyOf(location.state) ?? undefined,
         editingIsGuest: editing?.isGuest || undefined,
+        // A new id each time: ConfirmPage marks it done once saved, so Back
+        // can't confirm the same pass twice (lib/reservationFlow.ts, L8).
+        reservationFlowId: newReservationFlowId(),
       }),
     });
   };
@@ -623,12 +756,21 @@ export function ReservationPage() {
   // A receptionist may only make or edit drop-in reservations — reaching this
   // page any other way (a bookmark, typing the URL) sends them to the guest
   // form instead. The DB refuses such a booking anyway (receptionist_role_add.sql).
+  // A drop-in flow whose guest details are gone from memory (the page was
+  // reloaded — they are never kept in history, code review M22) starts over
+  // on the guest form rather than carrying on as an ordinary booking.
+  if (isLostDropInFlow(location.state)) {
+    return <Navigate to="/drop-in" replace />;
+  }
   if (isReceptionist(profile?.role) && dropInBrugerLabel === null) {
     return <Navigate to="/drop-in" replace />;
   }
 
-  /** Whether the footer's main button is usable: a Bruger (or the drop-in guest), an Anvendelse, and for a sysadm a Kunde/afdeling. */
-  const canContinue = (Boolean(bruger) || dropInBrugerLabel !== null) && Boolean(anvendelse.trim()) && (!isSysadm || Boolean(selectedDepartmentId));
+  /** Whether Start/Slut are complete: a date and time for Start (unless "Nu", which supplies its own), and for Slut unless "Uden slut". The safety net behind applyStartDateTime's/applyEndDateTime's empty-input guard (code review M19). */
+  const periodComplete = (startIsNow || Boolean(startDate && startTime)) && (endIgnored || Boolean(endDate && endTime));
+  /** Whether the footer's main button is usable: a Bruger (or the drop-in guest), an Anvendelse, a complete Start/Slut, and for a sysadm a Kunde/afdeling. */
+  const canContinue =
+    (Boolean(bruger) || dropInBrugerLabel !== null) && Boolean(anvendelse.trim()) && periodComplete && (!isSysadm || Boolean(selectedDepartmentId));
 
   return (
     <PageShell>

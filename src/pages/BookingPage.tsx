@@ -38,6 +38,8 @@ export function BookingPage() {
   const { session, profile, afdelingId, availableDepartments } = useAuth();
   const [booking, setBooking] = useState<BookingDetails | null>(null);
   const [bookingLoading, setBookingLoading] = useState(true);
+  /** Set when the booking query itself failed (e.g. no network) — shown instead of "ingen reservationer", which used to appear for a failed load too (code review 2026-12-27, L9). */
+  const [loadError, setLoadError] = useState<string | null>(null);
   /** Whether the viewer is allowed to create a new reservation, per Tillad_ny_reservation — drives which of the two follow-up messages the no-booking empty state below shows (and whether it also offers an "Opret reservation" button). Same setting/pattern as BookingsPage.tsx's own identical check. */
   const [userMayCreateBooking, setUserMayCreateBooking] = useState(false);
   useEffect(() => {
@@ -82,9 +84,10 @@ export function BookingPage() {
       .order("start", { ascending: true })
       .limit(1)
       .returns<BookingRow[]>()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return;
-        setBooking(data && data.length > 0 ? mapBookingRow(data[0]) : null);
+        setLoadError(error ? error.message : null);
+        setBooking(!error && data && data.length > 0 ? mapBookingRow(data[0]) : null);
         setBookingLoading(false);
       });
 
@@ -112,7 +115,7 @@ export function BookingPage() {
   // reservation once the viewer already has one).
   return (
     <PageShell allowWide={false}>
-      <PageHeader compact title="Din reservation" />
+      <PageHeader title="Din reservation" />
       {/* Reservationsdetaljer look (user request 2026-12-23), the same as BookingsPage.tsx's empty state: the white panel with the info texts centered and "Opret ny" pinned at the bottom (when Tillad_ny_reservation allows it). */}
       <SheetPanel
         footer={
@@ -124,12 +127,20 @@ export function BookingPage() {
         }
       >
         <div className="flex flex-1 flex-col items-center justify-center gap-2.5 py-3">
+          {loadError ? (
+            <p role="alert" className="text-center text-sm text-red-700">
+              Dine reservationer kunne ikke hentes. Tjek forbindelsen og prøv igen.
+            </p>
+          ) : (
+          <>
           <InfoCard>Du har ingen aktuelle eller kommende reservationer.</InfoCard>
           <InfoCard>
             {userMayCreateBooking
               ? "Du kan lave en ny reservation ved at trykke på knappen nedenunder:"
               : "Anmod din administrator om at lave en reservation til dig."}
           </InfoCard>
+          </>
+          )}
         </div>
       </SheetPanel>
     </PageShell>

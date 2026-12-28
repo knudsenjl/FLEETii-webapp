@@ -47,4 +47,11 @@ export const mockVehicleDataSource: VehicleDataSource = {
       })),
     );
   },
+  async getVehicle(vehicleId) {
+    const [vehicles, positions] = await Promise.all([this.getVehicles(), this.getGpsPositions()]);
+    return {
+      vehicle: vehicles.find((v) => v.vehicleId === vehicleId) ?? null,
+      gps: positions.find((p) => p.vehicleId === vehicleId) ?? null,
+    };
+  },
 };

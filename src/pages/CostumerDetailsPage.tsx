@@ -20,7 +20,7 @@ import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing } from "../lib/textNormalization";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 import { useIdentSettings } from "../hooks/useIdentSettings";
-import { useScopeSwitchGroup } from "../hooks/useScopeSwitchGroup";
+import { useOpenInScope } from "../hooks/useOpenInScope";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
 import { callFunction } from "../lib/callFunction";
 import { pageTitle } from "../lib/pageTitle";
@@ -185,7 +185,7 @@ export function CostumerDetailsPage() {
   const [usersCount, setUsersCount] = useState<number | null>(null);
   /** No single department to key useIdentSettings on here (this page spans the whole costumer, and a sysadm has no "home" department of their own) — null always resolves both flags to false (see that hook's own fail-closed doc comment), same approximation AdminFrontpage.tsx accepts for its own costumer-wide Køretøjer/Brugere quick-jump labels. */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(null);
-  /** True once the Data Filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment. Sticky, same as AdminFrontpage.tsx's own identical flag. */
+  /** True once the title-bar filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment. Sticky, same as AdminFrontpage.tsx's own identical flag. */
   const [quickJumpEnabled, setQuickJumpEnabled] = useState(false);
   /** The RAW 2hire client ID, fetched separately via the get_twohire_client_id() RPC rather than the costumer select above — see costumers_scope_twohire_client_id_to_fleetii_admin.sql: the column's SELECT grant was revoked table-wide (an OAuth2 client_id is semi-public in general, but this app scopes it to sysadm specifically, not "any of this costumer's own users"), so the RPC re-checks is_sysadm() itself and returns null for anyone else regardless of this page's own route gate. null while loading or genuinely unset — both render the same empty `<input>` below. */
   const [twoHireClientId, setTwoHireClientId] = useState<string | null>(null);
@@ -253,37 +253,15 @@ export function CostumerDetailsPage() {
   }, [costumerId, costumer, costumerLoading, navigate]);
 
   /**
-   * Follows the global header's own Kunde/Afdeling scope ("Data Filter",
-   * PageHeader.tsx — every sysadm reaching this page has one, the route
-   * itself is sysadm-only, see ProtectedRoute above), one combined effect
-   * rather than two independent ones so a single pick that changes BOTH at
-   * once (picking a specific Afdeling under a DIFFERENT Kunde than the one
-   * currently shown — switch-department.mts keeps costumer_id in lockstep
-   * with whatever department is picked) can't race two separate navigate()
-   * calls against each other and land on the wrong page:
-   * - Afdeling changing to a real department wins outright — jumps to that
-   *   department's own /department-details with it pre-selected
-   *   (departmentId in router state — see DepartmentDetailsPage.tsx's own
-   *   selectedDepartmentId initializer). activeCostumerId/activeCostumerName
-   *   already reflect that department's own costumer by the time this
-   *   effect sees the change (same profile reload switchDepartment does),
-   *   so no separate lookup is needed.
-   * - Otherwise, Kunde changing to a real, different costumer (Afdeling
-   *   staying "Alle", e.g. the Kunde <select> itself, or the Afdeling
-   *   <select> reset to "Alle" while a DIFFERENT Kunde was already active)
-   *   jumps to that Kunde's own /costumer-details/:costumerId.
-   * - Kunde changing to "Alle" (null), or Afdeling resetting to "Alle"
-   *   under the SAME Kunde already being viewed, does nothing — there's no
-   *   "Alle costumer" details page to jump to, and staying put is correct.
-   *
-   * Deliberately reacts to CHANGE only (the prevRefs below), not to either
-   * value simply differing from this page's own target on mount — this
-   * page is routinely reached with a completely different Kunde/Afdeling
-   * already active in the header (e.g. via CostumerAdministrationPage's own
-   * row click), and that normal navigation must not immediately bounce back
-   * out to wherever the header happened to be scoped before. replace (not
-   * push): a live scope-follow, not a new history entry to browser-back
-   * through.
+   * Follows the title-bar filter popup's Kunde choice (kundePage — the route
+   * is sysadm-only, see ProtectedRoute): picking a real, different Kunde
+   * jumps to that Kunde's own /costumer-details/:costumerId (replace, not
+   * push: a live scope-follow, not a new history entry). An Afdeling choice
+   * (only reachable if this page ever gets a departmentPicker) jumps to that
+   * department's /department-details. Picking "Alle" runs kundePage.onAlle
+   * instead (back to /admin). Reacts to CHANGE only (the prevRefs below), so
+   * arriving here with another Kunde already chosen on the previous page
+   * never bounces straight back out.
    */
   const prevActiveCostumerIdRef = useRef(activeCostumerId);
   const prevActiveAfdelingIdRef = useRef(activeAfdelingId);
@@ -330,8 +308,8 @@ export function CostumerDetailsPage() {
       .from("user_profiles")
       .select("user_id", { count: "exact", head: true })
       .eq("costumer_id", targetCostumerId)
-      // Excludes sysadm — that role's own costumer_id is just a Data Filter
-      // scope pointer, not real membership, same exclusion DepartmentPage.tsx's
+      // Excludes sysadm — that role's own costumer_id is at most a leftover
+      // scope pointer from the retired Data Filter, not real membership, same exclusion DepartmentPage.tsx's
       // own Brugere query uses (2026-09-14 fix, same bug class as
       // AdminFrontpage.tsx/DepartmentDetailsPage.tsx's own BRUGERE badges).
       .neq("role", "sysadm")
@@ -481,7 +459,7 @@ export function CostumerDetailsPage() {
     navigate("/costumers", { replace: true });
   };
 
-  /** Blocks login for every user under this costumer (see costumers_add_deactivated_at.sql — is_admin()/current_department_id()/current_costumer_id() also stop resolving for them, and AuthContext/LoginPage force a sign-out/refuse sign-in client-side). Reversible via handleReactivate. Plain client-side update — costumers_update_sysadm already covers any column, no new RLS policy needed. */
+  /** Blocks login for every user under this costumer (see costumers_add_deactivated_at.sql — is_admin()/can_access_department()/current_costumer_id() also stop resolving for them, and AuthContext/LoginPage force a sign-out/refuse sign-in client-side). Reversible via handleReactivate. Plain client-side update — costumers_update_sysadm already covers any column, no new RLS policy needed. */
   const handleDeactivate = async () => {
     if (!costumer) return;
 
@@ -528,8 +506,8 @@ export function CostumerDetailsPage() {
     setPendingAction(null);
   };
 
-  /** Flådestyring/AFDELINGER/KØRETØJER/BRUGERE all target this costumer, whole-costumer (no department pre-selected) — a switchDepartment(null, costumer.costumer_id) call resolves before navigating, since the destination pages (FleetManagementPage/DepartmentDetailsPage/VehiclesPage/DepartmentPage) now read Kunde/Afdeling scope purely from the global header, not router state. One shared useScopeSwitchGroup rather than 4 independent useScopeSwitch instances — see its own doc comment: each button still shows its OWN "Vent…"/error (compared against scopeSwitch.activeKey), but isSwitching itself is shared, so clicking a second button while the first is still resolving is ignored rather than racing two switchDepartment calls against each other. */
-  const scopeSwitch = useScopeSwitchGroup();
+  /** Flådestyring/AFDELINGER/KØRETØJER/BRUGERE all target this costumer, whole-costumer (no department pre-selected) — each opens its destination page (FleetManagementPage/DepartmentDetailsPage/VehiclesPage/DepartmentPage) already working in this costumer (the scope travels in the new page's history entry, see lib/pageScope.ts and hooks/useOpenInScope.ts). */
+  const openInScope = useOpenInScope();
 
   const handleConfirm = async () => {
     if (pendingAction === "delete") {
@@ -571,20 +549,18 @@ export function CostumerDetailsPage() {
     setSubmitError(null);
   };
 
-  /** One scope-switching pill (switch the header to this costumer, "Alle" departments, then navigate): "Vent…" while its own switch runs, the switch error in an InlinePopup. */
+  /** One pill that opens `path` working in this whole costumer ("Alle" departments). */
   const scopePill = (key: string, label: string, path: string, count?: number | null) => (
-    <div className="relative">
+    <div key={key} className="relative">
       <Button
         pill
         type="button"
-        disabled={scopeSwitch.isSwitching}
-        onClick={() => void scopeSwitch.switchAndNavigate(key, null, costumer.costumer_id, path)}
+        onClick={() => openInScope(null, costumer.costumer_id, path)}
         className="flex w-full items-center justify-center gap-1.5"
       >
-        {scopeSwitch.activeKey === key && scopeSwitch.isSwitching ? "Vent…" : label}
+        {label}
         {count !== undefined && <CountBadge inline count={count} />}
       </Button>
-      <InlinePopup visible={scopeSwitch.activeKey === key && Boolean(scopeSwitch.error)} message={scopeSwitch.error ?? ""} align="right" />
     </div>
   );
 

@@ -13,15 +13,15 @@
 // button state (useVehicleLockState.ts); this file only loads what those
 // pure functions need and applies them to a chosen booking.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { computeLockButtonState, findAdjacentBookings, type LockButtonState } from "../../../src/lib/bookings.js";
-import { nowUtcIso } from "../../../src/lib/time.js";
+import { computeLockButtonState, findAdjacentBookings, LOCK_AFTER_END_GRACE_MS, type LockButtonState } from "../../../src/lib/bookings.js";
+import { nowUtcIso, toUtcMs } from "../../../src/lib/time.js";
 import { sendGenericCommand } from "./twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./twoHireCredentials.js";
 
 /** A vehicle's booking, as needed to re-run computeLockButtonState/findAdjacentBookings server-side. is_guest/department_id let a receptionist's lock be scoped to drop-in bookings in their own departments (set-vehicle-lock.mts); optional so callers building a booking by hand needn't supply them. */
 export type VehicleBooking = { booking_id: string; start: string; end: string | null; user_id: string | null; is_guest?: boolean; department_id?: string };
 
-/** Everything the window rules need about one vehicle: all its bookings (to find a booking's neighbours), plus its last persisted lock state (the rules don't use it any more; guest-booking-status.mts shows it). */
+/** Everything the window rules need about one vehicle: the bookings that can matter right now (see loadLockContext), plus its last persisted lock state (the rules don't use it any more; guest-booking-status.mts shows it). */
 export type LockContext = { bookings: VehicleBooking[]; currentLocked: boolean };
 
 /**
@@ -29,11 +29,31 @@ export type LockContext = { bookings: VehicleBooking[]; currentLocked: boolean }
  * Danish message) if either lookup fails. A vehicle with no persisted
  * `locked` signal yet counts as locked — the normal resting state of an
  * available vehicle, same default useVehicleLockState.ts uses.
+ *
+ * Only the bookings that can affect the rules at `now` are loaded (code
+ * review M21 — it used to load the vehicle's whole history on every guest
+ * poll and lock action, which past PostgREST's 1000-row cap could even hide
+ * the current booking and refuse its driver): those that have started and
+ * ended less than LOCK_AFTER_END_GRACE_MS ago, or are open-ended. That is
+ * enough, because a booking outside that set gives computeLockButtonState
+ * the same answer as no booking at all: a later one hasn't begun (so it
+ * can't block Lås), an earlier one has ended (so it can't block Lås op),
+ * and one's own booking outside it is either not started or past its
+ * grace (both buttons off either way). Bookings never overlap, so this is
+ * a handful of rows at most.
  */
-export async function loadLockContext(admin: SupabaseClient, vehicleId: string): Promise<LockContext> {
+export async function loadLockContext(admin: SupabaseClient, vehicleId: string, now: string = nowUtcIso()): Promise<LockContext> {
+  const relevantSince = new Date(toUtcMs(now) - LOCK_AFTER_END_GRACE_MS).toISOString();
   const [{ data: signal, error: signalError }, { data: bookings, error: bookingsError }] = await Promise.all([
     admin.from("vehicle_signals").select("locked").eq("vehicle_id", vehicleId).maybeSingle<{ locked: boolean }>(),
-    admin.from("bookings").select("booking_id, start, end, user_id, is_guest, department_id").eq("vehicle_id", vehicleId).returns<VehicleBooking[]>(),
+    admin
+      .from("bookings")
+      .select("booking_id, start, end, user_id, is_guest, department_id")
+      .eq("vehicle_id", vehicleId)
+      .lte("start", now)
+      .or(`end.is.null,end.gt.${relevantSince}`)
+      .order("start", { ascending: true })
+      .returns<VehicleBooking[]>(),
   ]);
   if (signalError) throw new Error(`Kunne ikke slå lås-status op: ${signalError.message}`);
   if (bookingsError) throw new Error(`Kunne ikke slå reservationer op: ${bookingsError.message}`);

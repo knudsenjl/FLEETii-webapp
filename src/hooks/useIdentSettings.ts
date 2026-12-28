@@ -32,13 +32,23 @@ export type UseIdentSettingsResult = {
 /** departmentId -> in-flight/resolved fetch, shared across every useIdentSettings() instance in the app. */
 const cache = new Map<string, Promise<UseIdentSettingsResult>>();
 
+/**
+ * Fetches both flags. A failed query (network, RLS hiccup) is not cached
+ * (code review 2026-12-27, L22): it answers false for now, fail-closed, and
+ * drops its cache entry so the next mount asks again — before, one failure
+ * hid Bruger-ID/Køretøj-ID for the rest of the session.
+ */
 async function fetchIdentSettings(departmentId: string): Promise<UseIdentSettingsResult> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("department_settings")
     .select("name, value_bool")
     .eq("department_id", departmentId)
     .in("name", ["use_user_ident", "use_vehicle_ident"])
     .returns<IdentSettingRow[]>();
+  if (error) {
+    cache.delete(departmentId);
+    return { useUserIdent: false, useVehicleIdent: false };
+  }
   return {
     useUserIdent: data?.some((row) => row.name === "use_user_ident" && row.value_bool === true) ?? false,
     useVehicleIdent: data?.some((row) => row.name === "use_vehicle_ident" && row.value_bool === true) ?? false,

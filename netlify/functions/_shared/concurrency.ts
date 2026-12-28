@@ -1,6 +1,7 @@
 // A small "at most N at a time" map for Functions that do one slow thing per
 // item: the bulk imports (auth user + profile + welcome e-mail per row) and
-// the 2hire signal backfill. One-at-a-time made a few dozen import rows run
+// the 2hire signal backfill, 2hire-subscribe and delete-costumer's auth
+// deletions. One-at-a-time made a few dozen import rows run
 // past Netlify's Function time limit; everything-at-once would hammer SMTP
 // and 2hire. Results keep the input order, so row numbers still match.
 

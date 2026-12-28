@@ -20,7 +20,7 @@ import { isDepartmentAdmin, isSysadm } from "../lib/roles";
 import { supabase } from "../lib/supabase";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOptions";
-import { useScopeSwitch } from "../hooks/useScopeSwitch";
+import { useOpenInScope } from "../hooks/useOpenInScope";
 import { showsMissingTwoHireBadge } from "../lib/environment";
 import { nowUtcIso } from "../lib/time";
 
@@ -75,14 +75,14 @@ type Costumer = {
  * Afdelinger jumps straight to
  * DepartmentDetailsPage.tsx (see handleOpenDepartments below), which now
  * fetches that admin's own costumer's departments itself. For a regular
- * admin with more than one department grant, picking one in the header's
- * own "Data Filter" (afdelingNavigate below) jumps straight to
+ * admin with more than one department grant, picking one in the title-bar
+ * filter popup (afdelingNavigate below) jumps straight to
  * DepartmentDetailsPage.tsx too, pre-scoped to that department — same
  * repurposed-<select> pattern CostumerAdministrationPage.tsx's own
  * afdelingNavigate uses, restored 2026-09-14 (an earlier version of this
  * page instead left the select as a silent scope switch with no
  * navigation; the AFDELINGER button was the only way there). The same
- * "Data Filter" popup also gets two regular-admin-only quick-jump fields,
+ * title-bar filter popup also gets two regular-admin-only quick-jump fields,
  * "Køretøjer"/"Brugere" (see vehicleOptions/userOptions below, and
  * PageHeaderNavigateField) — since this page shows no vehicle/user list of
  * its own to click a row on, picking one there navigates straight to that
@@ -103,17 +103,17 @@ export function AdminFrontpage() {
   const [usersCount, setUsersCount] = useState<number | null>(null);
   /** Active reservations (not yet ended, or open-ended) in the admin's Hjemmeafdeling: the count on the Reservationer card's "Liste", which opens /allbookings on that department. Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
   const [bookingsCount, setBookingsCount] = useState<number | null>(null);
-  /** Whether afdelingId's (this admin's own CURRENT department's) department_settings shows Køretøj-ID/Bruger-ID — used only for the "Data Filter" quick-jump labels below, same fail-closed-to-plain-plate/email approximation DepartmentPage.tsx's own UNLOCKED mode uses when listing across more than one department at once (there's no single department's setting to apply costumer-wide here either). */
+  /** Whether afdelingId's (this admin's own CURRENT department's) department_settings shows Køretøj-ID/Bruger-ID — used only for the title-bar filter's quick-jump labels below, same fail-closed-to-plain-plate/email approximation DepartmentPage.tsx's own UNLOCKED mode uses when listing across more than one department at once (there's no single department's setting to apply costumer-wide here either). */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(afdelingId);
-  /** True once the Data Filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment for why this gates its fetch instead of firing unconditionally on mount. Sticky (never reset back to false): once fetched, the options stay valid via that hook's own re-fetch-on-dependency-change, so there's no reason to re-hide them behind `enabled` again on a later close. */
+  /** True once the title-bar filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment for why this gates its fetch instead of firing unconditionally on mount. Sticky (never reset back to false): once fetched, the options stay valid via that hook's own re-fetch-on-dependency-change, so there's no reason to re-hide them behind `enabled` again on a later close. */
   const [quickJumpEnabled, setQuickJumpEnabled] = useState(false);
   const { vehicleOptions, userOptions } = useCostumerQuickJumpOptions(
     isDepartmentAdmin(profile?.role) ? costumerId : null,
     quickJumpEnabled,
     { useVehicleIdent, useUserIdent },
   );
-  /** Backs the Afdeling <select>'s own afdelingNavigate below — a regular admin picking a department in the Data Filter jumps straight to DepartmentDetailsPage.tsx pre-scoped to it, same useScopeSwitch/switchAndNavigate pattern CostumerAdministrationPage.tsx's own afdelingNavigate uses. */
-  const afdelingSwitch = useScopeSwitch();
+  /** Opens another page in a given department — backs the Afdeling <select>'s afdelingNavigate and the Afdelinger dropdown below (see hooks/useOpenInScope.ts). */
+  const openInScope = useOpenInScope();
   /** Whether the Organisation card's Afdelinger dropdown (the admin's granted departments) is open. */
   const [departmentMenuOpen, setDepartmentMenuOpen] = useState(false);
 
@@ -134,7 +134,7 @@ export function AdminFrontpage() {
       .from("user_profiles")
       .select("user_id", { count: "exact", head: true })
       .eq("department_id", afdelingId)
-      // Excludes sysadm — that role's own costumer_id is just a Data Filter
+      // Excludes sysadm — that role's own costumer_id is at most a leftover Data Filter
       // scope pointer left over from having switched Kunde at some point,
       // not real membership (same exclusion DepartmentPage.tsx's own
       // Brugere query and useCostumerQuickJumpOptions.ts already use) — a
@@ -212,7 +212,7 @@ export function AdminFrontpage() {
    * they go straight to one department on /department-details instead of
    * picking it from a list there first. With only one department there is
    * nothing to choose: it opens that one directly. Opening a department
-   * switches the header's Afdeling to it first (afdelingSwitch), which is
+   * carries that department in the new page's scope (openInScope), which is
    * what /department-details shows.
    */
   const handleOpenDepartments = () => {
@@ -224,13 +224,13 @@ export function AdminFrontpage() {
     setDepartmentMenuOpen((prev) => !prev);
   };
 
-  /** Opens one department on /department-details (switch the header's Afdeling first, then navigate). */
+  /** Opens one department on /department-details, in that department's scope. */
   const openDepartment = (departmentId: string) => {
     setDepartmentMenuOpen(false);
-    void afdelingSwitch.switchAndNavigate(departmentId, costumerId, "/department-details");
+    openInScope(departmentId, costumerId, "/department-details");
   };
 
-  /** KØRETØJER/BRUGERE's own handler — navigates straight to `destination` UNLOCKED (this admin's own whole costumer, no department pre-selected), matching what those buttons' own count badges already promised: every vehicle/user across this admin's whole costumer, not just one department's worth. VehiclesPage/DepartmentPage both support this unlocked, whole-costumer mode (with their own in-page Afdeling filter) precisely for this button — see their own doc comments. Since both pages now read that scope straight from the header (already this admin's own values), no state needs passing here. */
+  /** The Brugere button's handler (and formerly Køretøjer's): opens the list page fresh, so it starts on the admin's Hjemmeafdeling (simple department selection, 2026-12-27; this page has no department choice of its own); the list's own title-bar Afdeling dropdown, with "Alle mine afdelinger", reaches the admin's other departments. */
   const goToVehiclesOrUsers = (destination: "/fleet-table" | "/department") => {
     if (!costumerId) return;
     navigate(destination);
@@ -239,16 +239,11 @@ export function AdminFrontpage() {
   return (
     <PageShell>
       {/*
-            hideAfdeling/kundeNavigate (sysadm only): the sysadm branch of
-            this page (costumer list + pendingInstallationsCount above) has
-            no Afdeling concept at all and never reads costumerId either
-            (unlike the isDepartmentAdmin branch's own AFDELINGER/KØRETØJER/
-            BRUGERE, which genuinely depend on both — see
-            handleOpenDepartments/goToVehiclesOrUsers) — so Afdeling is
-            simply dropped, and Kunde is repurposed the same way
-            TestCenterPage.tsx's own header is: picking a Kunde jumps
-            straight to its /costumer-details instead of persisting a scope
-            switch nothing on this page's sysadm view would ever read.
+            kundeNavigate (sysadm only): the sysadm branch of this page
+            (costumer list + pendingInstallationsCount above) has no
+            department choice of its own, so the title-bar filter's Kunde
+            field is a quick jump, the same way as TestCenterPage.tsx's own
+            header: picking a Kunde opens its /costumer-details.
           */}
           <PageHeader
             title={isSysadm(profile?.role) ? "Systemadministratorpanel" : "Administratorpanel"}
@@ -265,14 +260,10 @@ export function AdminFrontpage() {
             afdelingNavigate={
               isDepartmentAdmin(profile?.role)
                 ? {
-                    onSelect: (department) =>
-                      void afdelingSwitch.switchAndNavigate(department.department_id, department.costumerId, "/department-details"),
-                    disabled: afdelingSwitch.isSwitching,
-                    error: afdelingSwitch.error,
+                    onSelect: (department) => openInScope(department.department_id, department.costumerId, "/department-details"),
                   }
                 : undefined
             }
-            hideAfdeling={isSysadm(profile?.role)}
             kundeNavigate={
               isSysadm(profile?.role)
                 ? { onSelect: (id) => navigate(`/costumer-details/${id}`) }
@@ -324,11 +315,10 @@ export function AdminFrontpage() {
                       pill
                       type="button"
                       onClick={handleOpenDepartments}
-                      disabled={afdelingSwitch.isSwitching}
                       aria-expanded={departmentMenuOpen}
                       className="flex w-full items-center justify-center gap-1.5"
                     >
-                      {afdelingSwitch.isSwitching ? "Vent…" : "Afdelinger"}
+                      Afdelinger
                       <CountBadge inline count={availableDepartments.length} />
                       {availableDepartments.length > 1 && <ChevronDownIcon className="h-4 w-4" />}
                     </Button>
@@ -350,7 +340,6 @@ export function AdminFrontpage() {
                         </ul>
                       </>
                     )}
-                    <InlinePopup visible={Boolean(afdelingSwitch.error)} message={afdelingSwitch.error ?? ""} />
                   </div>
                   <Button pill type="button" onClick={() => goToVehiclesOrUsers("/department")} className="flex items-center justify-center gap-1.5">
                     Brugere
@@ -420,8 +409,9 @@ export function AdminFrontpage() {
                       className="relative w-full"
                     >
                       INSTALLATIONER
+                      {/* Accent, not red: pending installations are work to do, not a problem (UI rules; code review 2026-12-27). */}
                       {Boolean(pendingInstallationsCount) && (
-                        <span className="absolute right-2 top-1/2 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold text-white">
+                        <span className="absolute right-2 top-1/2 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full bg-accent-600 px-1 text-xs font-semibold text-white">
                           {pendingInstallationsCount}
                         </span>
                       )}

@@ -67,6 +67,8 @@ interface StandardSettingsProps {
   onExtraCommit?: () => Promise<{ error: string | null }>;
   /** deferSave only: called by "Fortryd" alongside its own `values` revert, to also discard whatever `extraDirty` was tracking — the other half of onExtraCommit, no network call needed on this side either (mirrors handleRevertAll's own local-only reset). */
   onExtraRevert?: () => void;
+  /** deferSave only: told whenever "anything unsaved" changes — this component's own dirty rows OR extraDirty — so a page can warn before discarding it (SettingsAdminPage's department switch, code review M16). */
+  onDirtyChange?: (dirty: boolean) => void;
   /** The card's title, e.g. "Indstillinger". Empty: no title row (no caller uses it since the folds were removed 2026-12-27; kept for a card whose context already names it). */
   heading?: string;
   /** deferSave only: where to render the Fortryd · Opdater pair instead of under the card, e.g. SettingsAdminPage's pinned footer (that page can fold this card away, and the pair must stay reachable since it also saves the page's other cards). Rendered there through a portal, so it works even while this card is hidden. Null (element not mounted yet): the pair isn't shown. */
@@ -169,6 +171,7 @@ export function StandardSettings({
   extraDirty = false,
   onExtraCommit,
   onExtraRevert,
+  onDirtyChange,
   heading = "Indstillinger",
   actionsContainer,
 }: StandardSettingsProps) {
@@ -185,8 +188,6 @@ export function StandardSettings({
   const [isUpdating, setIsUpdating] = useState(false);
   /** deferSave only: a failed "Opdater" batch write's error message — shown once, near the buttons, rather than per-field, since a single batched upsert either succeeds or fails as a whole (no per-row granularity to attribute the failure to one specific setting). */
   const [updateError, setUpdateError] = useState<string | null>(null);
-  /** deferSave only: true while the "Er du sikker på, at du vil opdatere?" ConfirmDialog is open — clicking "Opdater" no longer commits immediately, it opens this instead; handleUpdateAll itself only runs once that dialog's own "Opdater" is confirmed. */
-  const [pendingUpdate, setPendingUpdate] = useState(false);
   /** deferSave only: true while the "Er du sikker på, at du vil fortryde?" ConfirmDialog (Ja/Nej) is open — clicking "Fortryd" no longer discards immediately, it opens this instead; handleRevertAll itself only runs once that dialog's own "Ja" is confirmed. */
   const [pendingRevert, setPendingRevert] = useState(false);
   /** Which (if any) row's "?" info popover is open — plain toggle state, not useTimedFlag, so it stays open for as long as the admin needs to read it rather than auto-closing after a few seconds (same pattern as UserDetailsPage's Afdeling(er)/Hjemmeafdeling popovers). Closes on toggling the same one again, opening a different row's, or clicking anywhere outside (see the fixed inset-0 overlay rendered alongside each). */
@@ -337,6 +338,11 @@ export function StandardSettings({
     const saved = savedValues[s.name] ?? s.defaultValue;
     return current !== saved;
   });
+  /** Everything unsaved together (see onDirtyChange). */
+  const anyDirty = deferSave && (dirtySettings.length > 0 || extraDirty);
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+  }, [anyDirty, onDirtyChange]);
 
   /** deferSave only: writes every dirty setting in one batched upsert (mixed value_text/value_bool rows are fine in the same call — Postgrest just writes whichever columns each object provides), advances `savedValues` to match on success, THEN commits whatever extraDirty was tracking (see onExtraCommit's own doc comment) — either half failing surfaces via the same updateError and leaves the OTHER half already committed (no rollback; matches this component's general no-distributed-transaction style elsewhere, e.g. UserDetailsPage's own user_departments reconciliation). */
   const handleUpdateAll = async () => {
@@ -377,7 +383,6 @@ export function StandardSettings({
     }
 
     setIsUpdating(false);
-    setPendingUpdate(false);
   };
 
   /** deferSave only: discards every unsaved edit, reverting the draft back to the last-saved snapshot — the exact inverse of handleUpdateAll, no network call needed. Also reverts whatever extraDirty was tracking (see onExtraRevert's own doc comment). Called from the "Er du sikker på, at du vil fortryde?" ConfirmDialog's own "Ja", not directly off the "Fortryd" button. */
@@ -496,15 +501,18 @@ export function StandardSettings({
       );
     });
 
-  /** deferSave only: the Fortryd · Opdater pair (under the card, or in actionsContainer). */
+  /** deferSave only: the Fortryd · Opdater pair (under the card, or in actionsContainer). Opdater saves at once: saving isn't destructive, so no ConfirmDialog (UI rules; code review 2026-12-27). Fortryd still asks, since it throws the edits away. A failed save shows its error above the pair. */
   const actions = (
-    <div className="grid grid-cols-2 gap-[10px]">
-      <Button pill type="button" onClick={() => setPendingRevert(true)} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
-        Fortryd
-      </Button>
-      <Button pill variant="primary" type="button" onClick={() => setPendingUpdate(true)} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
-        Opdater
-      </Button>
+    <div className="flex flex-col gap-2">
+      {updateError && <p className="text-sm text-red-700">{updateError}</p>}
+      <div className="grid grid-cols-2 gap-[10px]">
+        <Button pill type="button" onClick={() => setPendingRevert(true)} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
+          Fortryd
+        </Button>
+        <Button pill variant="primary" type="button" onClick={() => void handleUpdateAll()} disabled={(dirtySettings.length === 0 && !extraDirty) || isUpdating}>
+          {isUpdating ? "Opdaterer…" : "Opdater"}
+        </Button>
+      </div>
     </div>
   );
 
@@ -523,7 +531,7 @@ export function StandardSettings({
           {!loading && !loadError && rows}
         </ul>
       </section>
-      {/* deferSave only. Disabled with nothing to do (no dirty rows, or a save already in flight) rather than hidden, so the row doesn't jump around as edits are made/reverted. Neither button acts directly anymore — each opens its own ConfirmDialog below instead (guarding both the discard and the actual write behind an explicit "Er du sikker?" step, same as every other confirmable action in this app). */}
+      {/* deferSave only. Disabled with nothing to do (no dirty rows, or a save already in flight) rather than hidden, so the row doesn't jump around as edits are made/reverted. Fortryd opens the ConfirmDialog below first (it discards edits); Opdater saves directly (see actions). */}
       {deferSave && !readOnly && !loading && !loadError && (actionsContainer === undefined ? actions : actionsContainer && createPortal(actions, actionsContainer))}
 
       {pendingRevert && (
@@ -536,18 +544,6 @@ export function StandardSettings({
         />
       )}
 
-      {pendingUpdate && (
-        <ConfirmDialog
-          message="Er du sikker på, at du vil opdatere indstillingerne?"
-          error={updateError}
-          onCancel={() => setPendingUpdate(false)}
-          onConfirm={() => void handleUpdateAll()}
-          isPending={isUpdating}
-          cancelLabel="Fortryd"
-          confirmLabel="Opdater"
-          confirmPendingLabel="Opdaterer…"
-        />
-      )}
     </div>
   );
 }

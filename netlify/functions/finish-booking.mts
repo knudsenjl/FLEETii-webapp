@@ -20,7 +20,7 @@
 // And in every case the booking must be running right now (started, not yet
 // ended) — the same window useBookingLifecycle's canFinishBooking enables
 // the button for.
-import { asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 import { nowUtcIso, toUtcMs } from "../../src/lib/time.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isReceptionistRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
@@ -45,7 +45,7 @@ const functionHandler = async (req: Request) => {
   } catch {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
-  const bookingId = asTrimmedString(body.bookingId);
+  const bookingId = asUuid(body.bookingId);
   if (!bookingId) return json({ error: "bookingId er påkrævet." }, 400);
 
   const [{ data: caller, error: callerError }, { data: booking, error: bookingError }] = await Promise.all([
@@ -77,7 +77,14 @@ const functionHandler = async (req: Request) => {
   const sameCostumer = Boolean(caller.costumer_id) && caller.costumer_id === vehicleCostumerId;
   let allowed: boolean;
   if (isSysadmRole(caller.role)) allowed = true;
-  else if (isAnyAdminRole(caller.role)) allowed = sameCostumer;
+  // A regular admin: only bookings in their own departments (Hjemmeafdeling
+  // + grants), the same rule as RLS's can_access_department (code review
+  // 2026-12-27, M1) — not every booking of the costumer.
+  else if (isAnyAdminRole(caller.role)) {
+    allowed =
+      sameCostumer &&
+      (await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id })).has(booking.department_id);
+  }
   else if (isReceptionistRole(caller.role)) {
     allowed =
       sameCostumer &&

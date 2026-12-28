@@ -18,25 +18,13 @@ import {
   bookingPeriodLines,
   formatVehicleIdentLabel,
   mapBookingRow,
+  type MappedBooking,
   type BookingRow,
 } from "../lib/bookings";
 import { nowUtcIso, toUtcMs } from "../lib/time";
 
-/** A booking as rendered on this page (see MappedBooking in lib/bookings.ts, which this mirrors). startIso/endIso are kept (unlike the original table-only version of this type) to drive the "Aktiv nu" badge below (UTC instants, compared numerically — see lib/time.ts). */
-type Booking = {
-  id: string;
-  vehicle: string;
-  startDate: string;
-  start: string;
-  endDate: string | null;
-  end: string | null;
-  startIso: string;
-  endIso: string | null;
-  use: string;
-  userId: string | null;
-  userEmail: string | null;
-  departmentId: string | null;
-};
+/** A booking as rendered on this page: lib/bookings.ts' MappedBooking (code review 2026-12-27, L23: was a hand-copied subset of it). */
+type Booking = MappedBooking;
 
 /**
  * "My reservations" page ("/bookings", route-gated to role "user" via
@@ -125,7 +113,7 @@ export function BookingsPage() {
   return (
     <PageShell allowWide={false}>
       {/* The department name is in the top title now (pageTitle), not in a second heading (user request 2026-12-23). */}
-      <PageHeader compact title="Alle dine reservationer" />
+      <PageHeader title="Alle dine reservationer" />
 
       {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with "Opret ny" (was "Opret reservation", user request 2026-12-23) pinned at the bottom (when the department allows it), and the reservations in the same card list as /allbookings — no card title (the page title says it); line 1 Køretøj (+ "Aktiv nu"), line 2 Model, the period at the right. */}
       <SheetPanel

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { bookingsListPathForRole } from "../lib/roles";
 import { PageHeader } from "../components/PageHeader";
@@ -15,13 +15,17 @@ import {
   DEPARTMENT_COLUMN,
   USER_ID_COLUMN,
   VEHICLE_ID_COLUMN,
+  formatVehicleIdentLabel,
   isVehicleAvailable,
   type BookingWindow,
 } from "../lib/bookings";
+import { useIdentSettings } from "../hooks/useIdentSettings";
+import { useVehicleIdentLookup } from "../hooks/useVehicleIdentLookup";
 import { fetchVehicleConflictWindows } from "../lib/bookingWindows";
 import { formatDanishDateTimeShort, nowUtcIso } from "../lib/time";
-import type { DropInGuest } from "../lib/dropIn";
+import { forgetDropInGuest, isLostDropInFlow, readDropInGuest } from "../lib/dropIn";
 import { callFunction } from "../lib/callFunction";
+import { isReservationFlowDone, markReservationFlowDone, reservationFlowIdOf } from "../lib/reservationFlow";
 
 /** The selected vehicle, as passed in via router state from AvailablePage. */
 type ReservationVehicle = {
@@ -77,7 +81,8 @@ export function ConfirmPage() {
         departmentId?: string | null;
         /** Display-ready counterpart to departmentId (ReservationPage's own resolved "Kunde/afdeling" label) — shown as the first summary row below, a final read-only "security check" before the booking is actually written. */
         departmentLabel?: string;
-        dropInGuest?: DropInGuest;
+        /** Drop-in mode: the key of the guest in lib/dropIn.ts's in-memory store (code review M22). */
+        dropInGuestKey?: string;
         /** Editing a drop-in booking (see ReservationPage's dropInBrugerLabel): user_id must stay NULL — bookings_guest_has_no_user would reject anything else. */
         editingIsGuest?: boolean;
       }
@@ -94,9 +99,12 @@ export function ConfirmPage() {
   const reservationEnd = state?.end ?? null;
   const editingBookingId = state?.editingBookingId;
   /** Only for a NEW drop-in — see this component's doc comment. */
-  const dropInGuest = editingBookingId ? undefined : state?.dropInGuest;
+  const dropInGuest = editingBookingId ? undefined : (readDropInGuest(state) ?? undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The Køretøj row follows the booking department's Køretøj-ID setting, like every other vehicle label (code review 2026-12-27: vehicle.plate is an ungated ident-or-plate fallback). */
+  const { useVehicleIdent } = useIdentSettings(state?.departmentId ?? null);
+  const identByVehicleId = useVehicleIdentLookup(vehicle ? [vehicle.id] : []);
 
   useEffect(() => {
     if (!vehicle) {
@@ -104,8 +112,19 @@ export function ConfirmPage() {
     }
   }, [vehicle, navigate]);
 
+  // A drop-in flow whose guest details are gone from memory (the page was
+  // reloaded — they are never kept in history, code review M22) starts over
+  // on the guest form rather than carrying on as an ordinary booking.
+  if (!editingBookingId && isLostDropInFlow(location.state)) {
+    return <Navigate to="/drop-in" replace />;
+  }
   if (!vehicle) {
     return null;
+  }
+  // Already saved in this pass through the flow (e.g. Back after Bekræft) —
+  // a second Bekræft would make a duplicate (code review L8).
+  if (isReservationFlowDone(reservationFlowIdOf(location.state))) {
+    return <Navigate to={bookingsListPathForRole(profile?.role)} replace />;
   }
 
   /**
@@ -225,7 +244,20 @@ export function ConfirmPage() {
         // Ignored — see this block's own doc comment above.
       });
     }
+    // An edited DROP-IN booking: the guest's email still showed the old car
+    // and times (code review M18). Re-send their link, the same action as
+    // BookingDetailsPage's "Send link igen" (a fresh link with the current
+    // booking; the old link stops working). Best-effort, like the
+    // confirmation above: the edit itself is saved, and the server refuses
+    // quietly (409) for a revoked or expired link; a mail failure is
+    // reported to support by guest-access-admin itself.
+    if (editingBookingId && state.editingIsGuest) {
+      void callFunction("guest-access-admin", { body: { bookingId: editingBookingId, action: "resend" } }).catch(() => {
+        // Ignored — see above.
+      });
+    }
 
+    markReservationFlowDone(reservationFlowIdOf(location.state));
     navigate(bookingsListPathForRole(profile?.role), { replace: true });
   };
 
@@ -260,6 +292,9 @@ export function ConfirmPage() {
       setIsSubmitting(false);
       return;
     }
+    // The booking is made: forget the guest's details (code review M22).
+    forgetDropInGuest(state?.dropInGuestKey ?? null);
+    markReservationFlowDone(reservationFlowIdOf(location.state));
     navigate(`/booking-details/${result.bookingId}`, { replace: true });
   };
 
@@ -295,7 +330,11 @@ export function ConfirmPage() {
 
         <TileCard title="Køretøj" icon={<CarIcon />}>
           <div className="flex flex-col gap-2">
-            <DetailRow label="Køretøj">{vehicle.plate}</DetailRow>
+            <DetailRow label="Køretøj">
+              {identByVehicleId[vehicle.id]
+                ? formatVehicleIdentLabel(identByVehicleId[vehicle.id].vehicleIdent, identByVehicleId[vehicle.id].numberPlate, useVehicleIdent)
+                : vehicle.plate}
+            </DetailRow>
             <DetailRow label="Model">{vehicle.vehicle || "—"}</DetailRow>
           </div>
         </TileCard>

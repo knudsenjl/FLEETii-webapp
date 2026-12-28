@@ -9,12 +9,7 @@
 // behavior without each duplicating the sessionStorage/isPageReload
 // plumbing.
 import { useEffect, useState } from "react";
-
-/** True exactly when this page load is a genuine browser refresh (F5/reload button) rather than an in-app navigation — see useMapViewSnapshot.ts's own copy of this check for why it's needed at all. */
-function isPageReload(): boolean {
-  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  return entry?.type === "reload";
-}
+import { isPageReload } from "../lib/pageReload";
 
 /** Reads the sessionStorage snapshot at `storageKey` — null on any access/parse failure or if nothing's been saved yet, never thrown. */
 function readStoredValue(storageKey: string): boolean | null {

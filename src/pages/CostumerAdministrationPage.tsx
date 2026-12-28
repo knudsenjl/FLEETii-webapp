@@ -12,7 +12,7 @@ import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { BlockedBadge } from "../components/BlockedBadge";
 import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
-import { useScopeSwitch } from "../hooks/useScopeSwitch";
+import { useOpenInScope } from "../hooks/useOpenInScope";
 import { supabase } from "../lib/supabase";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { showsMissingTwoHireBadge } from "../lib/environment";
@@ -41,7 +41,7 @@ export function CostumerAdministrationPage() {
   const wide = useWideLayoutActive();
   const navigate = useNavigate();
   /** The Afdeling quick-jump below opens DepartmentDetailsPage already working in the picked department (its scope travels in the new page's history entry, see lib/pageScope.ts). A sysadm opening this page starts on "Alle", so the Afdeling quick-jump lists every department. */
-  const afdelingSwitch = useScopeSwitch();
+  const openInScope = useOpenInScope();
 
   const [costumers, setCostumers] = useState<Costumer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,10 +79,7 @@ export function CostumerAdministrationPage() {
             titleAside={<ListCardAddButton label="Opret kunde" onClick={() => navigate("/costumer-new")} />}
             kundeNavigate={{ onSelect: (id) => navigate(`/costumer-details/${id}`) }}
             afdelingNavigate={{
-              onSelect: (department) =>
-                void afdelingSwitch.switchAndNavigate(department.department_id, department.costumerId, "/department-details"),
-              disabled: afdelingSwitch.isSwitching,
-              error: afdelingSwitch.error,
+              onSelect: (department) => openInScope(department.department_id, department.costumerId, "/department-details"),
             }}
           />
 

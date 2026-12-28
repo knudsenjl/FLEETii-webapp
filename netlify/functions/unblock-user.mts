@@ -18,6 +18,7 @@ import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 type UnblockUserBody = { userId?: string };
 
@@ -44,7 +45,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const targetUserId = body.userId;
+  const targetUserId = asUuid(body.userId);
   if (!targetUserId) {
     return json({ error: "userId er påkrævet." }, 400);
   }
@@ -69,9 +70,8 @@ const functionHandler = async (req: Request) => {
   const callerIsSysadm = isSysadmRole(caller?.role);
   // A regular admin must never be able to act on a sysadm's account
   // — same reasoning as delete-user.mts (this endpoint's exact reverse):
-  // department_id can temporarily coincide with a regular admin's own while
-  // that sysadm has switched into their department via
-  // switch-department.mts, which would otherwise let the department-match
+  // department_id can coincide with a regular admin's own through a
+  // leftover scope pointer from the retired Data Filter, which would otherwise let the department-match
   // check below pass. Checked before any mutation.
   if (!callerIsSysadm && isSysadmRole(target.role)) {
     return json({ error: "Du kan ikke genetablere en sysadm." }, 403);

@@ -49,6 +49,10 @@ export function useReverseGeocode(
   useEffect(() => {
     if (!enabled || !position || !vehicleId) {
       setAddress(null);
+      // A lookup cancelled by this re-run never clears its own loading flag
+      // (its finally sees cancelled), so clear it here (code review
+      // 2026-12-27, L22: the address could stay "Henter…" for good).
+      setAddressLoading(false);
       return;
     }
 

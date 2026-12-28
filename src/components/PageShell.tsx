@@ -1,7 +1,5 @@
 import { createContext, useContext } from "react";
-import { motion } from "framer-motion";
 import type { ReactNode } from "react";
-import { fadeInUp } from "../lib/motionVariants";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
 import { useIsDesktop } from "../hooks/useMediaQuery";
 
@@ -104,9 +102,9 @@ export function PageShell({ children, minWidth0 = false, allowWide = true }: Pag
       />
       {/* Wide format uses the whole window width (user request 2026-12-23: administrators on PCs want big maps); the phone layout stays a phone-width column. */}
       <div className={`mx-auto flex ${minW0}min-h-0 w-full ${narrow ? "max-w-md" : ""} flex-1 flex-col gap-6`}>
-        <motion.main {...fadeInUp} className={`flex ${minW0}min-h-0 flex-1 flex-col`}>
+        <main className={`animate-page-in flex ${minW0}min-h-0 flex-1 flex-col`}>
           {children}
-        </motion.main>
+        </main>
       </div>
     </div>
   );

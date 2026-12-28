@@ -76,7 +76,7 @@ export function BulkImportPage({
   introExtra,
   formatResultNoun,
 }: BulkImportPageProps) {
-  const { profile, costumerId } = useAuth();
+  const { profile, costumerId, afdelingId } = useAuth();
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
@@ -85,7 +85,12 @@ export function BulkImportPage({
 
   /** A sysadm has no costumerId of their own (platform-wide role) — the target function requires one to be chosen explicitly for them. Not shown for a regular admin, who always imports into their own costumerId. */
   const isSysadm = isSysadmRole(profile?.role);
-  const [filterCostumerId, setFilterCostumerId] = useState("");
+  const [filterCostumerId, setFilterCostumerId] = useState(costumerId ?? "");
+
+  /** A sysadm's Kunde starts as the Kunde the page was opened in (code review 2026-12-27, L14); the scope can resolve a moment after the first render, so it's taken over once while nothing is picked yet. */
+  useEffect(() => {
+    if (isSysadm && costumerId) setFilterCostumerId((current) => current || costumerId);
+  }, [isSysadm, costumerId]);
   const [costumerOptions, setCostumerOptions] = useState<{ costumer_id: string; name: string }[]>([]);
 
   /** Loads every costumer for the Kunde picker — sysadm only. */
@@ -102,6 +107,9 @@ export function BulkImportPage({
   /** The costumer this import actually targets — the chosen Kunde for a sysadm (null until one's picked), otherwise the viewing admin's own costumerId. */
   const targetCostumerId = isSysadm ? filterCostumerId || null : costumerId;
 
+  /** Where rows with a blank Afdeling go: the department this page was opened in, as long as it belongs to the costumer being imported into (a sysadm may have picked another Kunde). The server checks it again. */
+  const defaultDepartmentId = afdelingId && (!isSysadm || filterCostumerId === costumerId) ? afdelingId : undefined;
+
   /**
    * Reads `file` and POSTs it to `endpoint`. costumerId is only consulted
    * server-side for a "sysadm" caller (a regular admin always
@@ -115,7 +123,7 @@ export function BulkImportPage({
     try {
       const fileContent = await file.text();
       const response = await callFunction<ImportSummary>(endpoint, {
-        body: { format, fileContent, costumerId: targetCostumerId ?? undefined },
+        body: { format, fileContent, costumerId: targetCostumerId ?? undefined, defaultDepartmentId },
       });
 
       const result = response.data;

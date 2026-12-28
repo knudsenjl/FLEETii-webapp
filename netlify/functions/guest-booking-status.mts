@@ -48,15 +48,24 @@ const functionHandler = async (req: Request) => {
   let lock: { lockEnabled: boolean; unlockEnabled: boolean } | null = null;
   let locked: boolean | null = null;
   let position: { lat: number; lng: number; updatedAt: string | null } | null = null;
+  /** The vehicle's connection, for the page's offline notice and data ages (code review 2026-12-27, UI rules): online null = it never reported. */
+  let connection: { online: boolean | null; updatedAt: string | null; offlineSince: string | null } | null = null;
   if (access === "active") {
     try {
       const [context, { data: signal }] = await Promise.all([
         loadLockContext(admin, booking.vehicle_id),
         admin
           .from("vehicle_signals")
-          .select("lat, lng, position_updated_at")
+          .select("lat, lng, position_updated_at, online, online_updated_at, online_false_since")
           .eq("vehicle_id", booking.vehicle_id)
-          .maybeSingle<{ lat: number | null; lng: number | null; position_updated_at: string | null }>(),
+          .maybeSingle<{
+            lat: number | null;
+            lng: number | null;
+            position_updated_at: string | null;
+            online: boolean | null;
+            online_updated_at: string | null;
+            online_false_since: string | null;
+          }>(),
       ]);
       const own = context.bookings.find((b) => b.booking_id === booking.booking_id);
       lock = own ? lockStateForBooking(context, own) : { lockEnabled: false, unlockEnabled: false };
@@ -64,6 +73,11 @@ const functionHandler = async (req: Request) => {
       if (signal?.lat != null && signal.lng != null) {
         position = { lat: signal.lat, lng: signal.lng, updatedAt: signal.position_updated_at };
       }
+      connection = {
+        online: signal?.online_updated_at ? signal.online === true : null,
+        updatedAt: signal?.online_updated_at ?? null,
+        offlineSince: signal?.online_false_since ?? null,
+      };
     } catch (error) {
       console.error("[guest-booking-status]", error);
       return json({ error: "Der opstod en fejl. Prøv igen om lidt." }, 500);
@@ -105,6 +119,7 @@ const functionHandler = async (req: Request) => {
       serverNow: nowUtcIso(),
       lock,
       locked,
+      connection,
     },
     200,
   );

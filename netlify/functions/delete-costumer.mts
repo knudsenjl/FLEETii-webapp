@@ -17,8 +17,8 @@
 //     truly irreversible action in the whole app, unlike archiving a user
 //     (data survives) or deactivating a costumer (reversible).
 //
-// Sysadms are never purged: their costumer_id is only a Data Filter scope
-// pointer, not a membership. purge_costumer resets any sysadm pointing at
+// Sysadms are never purged: their costumer_id is only a leftover scope
+// pointer from the retired Data Filter, not a membership. purge_costumer resets any sysadm pointing at
 // this costumer to "Alle" instead (see purge_costumer_spare_sysadm.sql), and
 // they're left out of the logged e-mail list below for the same reason.
 //
@@ -33,8 +33,12 @@ import { getAdminClient } from "./_shared/adminClient.js";
 import { requireSysadm } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { mapWithConcurrency } from "./_shared/concurrency.js";
 
 type DeleteCostumerBody = { costumerId?: string; confirmName?: string };
+
+/** Auth users deleted at the same time after the purge. */
+const AUTH_DELETE_CONCURRENCY = 5;
 
 const functionHandler = async (req: Request) => {
   if (req.method !== "POST") {
@@ -117,14 +121,16 @@ const functionHandler = async (req: Request) => {
 
   const purgedUserIds = ((purgedRows ?? []) as { purged_user_id: string }[]).map((row) => row.purged_user_id);
 
-  const authDeletionErrors: string[] = [];
-  for (const userId of purgedUserIds) {
+  // A few auth deletions at a time (code review 2026-12-27, L22): one after
+  // the other, a costumer with many users could run past Netlify's Function
+  // time limit after the purge had already happened.
+  const deletionResults = await mapWithConcurrency(purgedUserIds, AUTH_DELETE_CONCURRENCY, async (userId) => {
     const { error: deleteAuthError } = await admin.auth.admin.deleteUser(userId);
-    if (deleteAuthError) {
-      console.error(`[delete-costumer] failed to delete auth user ${userId} after a successful purge:`, deleteAuthError);
-      authDeletionErrors.push(deleteAuthError.message);
-    }
-  }
+    if (!deleteAuthError) return null;
+    console.error(`[delete-costumer] failed to delete auth user ${userId} after a successful purge:`, deleteAuthError);
+    return deleteAuthError.message;
+  });
+  const authDeletionErrors = deletionResults.filter((message): message is string => message !== null);
 
   return new Response(
     JSON.stringify({ ok: true, purgedUserCount: purgedUserIds.length, authDeletionErrors }),

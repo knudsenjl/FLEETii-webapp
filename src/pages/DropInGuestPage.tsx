@@ -7,7 +7,7 @@ import { MailIcon, UserIcon } from "../components/LineIcons";
 import { SheetPanel } from "../components/SheetPanel";
 import { StackedField, TileCard } from "../components/TileCard";
 import { STACKED_INPUT_CLASS } from "../lib/formStyles";
-import { isDropInGuestComplete, readDropInGuest, type DropInGuest } from "../lib/dropIn";
+import { dropInGuestKeyOf, forgetDropInGuest, isDropInGuestComplete, readDropInGuest, rememberDropInGuest, type DropInGuest } from "../lib/dropIn";
 import { homePathForRole } from "../lib/roles";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -59,11 +59,13 @@ export function DropInGuestPage() {
       licenseNo: guest.licenseNo.trim(),
       idChecked: guest.idChecked,
     };
-    // Keep what was typed on this page's own history entry, so a browser
-    // back-navigation from ReservationPage finds it again.
-    navigate(location.pathname, { replace: true, state: { ...(location.state as Record<string, unknown> | null), dropInGuest: trimmed } });
+    // The guest goes into the in-memory store, never into history state
+    // (code review M22, see lib/dropIn.ts); only its key is kept here, so a
+    // browser back-navigation from ReservationPage finds it again.
+    const dropInGuestKey = rememberDropInGuest(trimmed, dropInGuestKeyOf(location.state));
+    navigate(location.pathname, { replace: true, state: { ...(location.state as Record<string, unknown> | null), dropInGuestKey } });
     // The department picked on this page carries on to Opret reservation.
-    navigate("/reservation", { state: withCurrentScope({ dropInGuest: trimmed }) });
+    navigate("/reservation", { state: withCurrentScope({ dropInGuestKey }) });
   };
 
   return (
@@ -75,7 +77,15 @@ export function DropInGuestPage() {
         footer={
           // Two equal columns; Fortsæt is the filled main action (like Lås), enabled once every field and the checkbox are done.
           <div className="grid grid-cols-2 gap-[10px]">
-            <Button pill type="button" onClick={() => navigate(homePathForRole(profile?.role))}>
+            <Button
+              pill
+              type="button"
+              onClick={() => {
+                // Fortryd forgets this guest too (code review M22).
+                forgetDropInGuest(dropInGuestKeyOf(location.state));
+                navigate(homePathForRole(profile?.role));
+              }}
+            >
               Fortryd
             </Button>
             <Button pill variant="primary" type="button" onClick={handleContinue} disabled={!isDropInGuestComplete(guest)}>

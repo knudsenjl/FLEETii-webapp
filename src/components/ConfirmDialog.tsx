@@ -37,7 +37,8 @@ export function ConfirmDialog({
   confirmDisabled = false,
 }: ConfirmDialogProps) {
   return (
-    <Modal>
+    // Escape = Fortryd, except while the request is in flight.
+    <Modal onDismiss={isPending ? undefined : onCancel}>
       {/* A div, not a <p>: a message may hold block content (e.g. NewVehiclePage's contact details). */}
       <div className="text-sm font-medium text-brand-800">{message}</div>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}

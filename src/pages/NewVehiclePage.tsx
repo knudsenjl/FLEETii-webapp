@@ -14,7 +14,6 @@ import { CarIcon } from "../components/LineIcons";
 import { Modal } from "../components/Modal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useIdentSettings } from "../hooks/useIdentSettings";
-import { supabase } from "../lib/supabase";
 import { DRIVMIDDEL_OPTIONS } from "../lib/bookings";
 import { motorApiDrivmiddel, motorApiVehicleField } from "../lib/motorApi";
 import { EMAIL_PATTERN, PHONE_PATTERN } from "../lib/validation";
@@ -33,8 +32,8 @@ import { MotorApiLookupButton } from "../components/MotorApiLookupButton";
  * vehicle and arrange device installation manually.
  *
  * A sysadm has no costumer/department of their own — for them,
- * selectedCostumerId comes straight from the global header's own
- * costumerId (useAuth() — see "Data Filter", PageHeader.tsx), shown as a
+ * selectedCostumerId comes straight from the page's own
+ * costumerId (useAuth() — see lib/pageScope.ts), shown as a
  * read-only "Kunde" row rather than a picker; reaching this page with the
  * header fully unscoped ("Alle") redirects to "/admin". Afdeling stays a
  * real picker underneath that fixed Kunde, since which department within
@@ -115,7 +114,7 @@ export function NewVehiclePage() {
   /** "Send bestilling til FLEETii" first opens a confirmation with what happens next and FLEETii's direct contact details (user request 2026-12-23); "Afsend" there sends. */
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
 
-  /** Pre-fills Kontaktperson/Kontakt e-mail/Kontakt tlf. from the logged-in user's own profile once it's loaded (profile is null until AuthContext's async fetch resolves) — seeded once via this ref rather than on every profile change, so it doesn't clobber anything the user has already typed/edited (e.g. after a "Data Filter" refresh). */
+  /** Pre-fills Kontaktperson/Kontakt e-mail/Kontakt tlf. from the logged-in user's own profile once it's loaded (profile is null until AuthContext's async fetch resolves) — seeded once via this ref rather than on every profile change, so it doesn't clobber anything the user has already typed/edited (e.g. after a profile refresh). */
   const contactSeededRef = useRef(false);
   useEffect(() => {
     if (contactSeededRef.current || !profile) return;
@@ -170,32 +169,11 @@ export function NewVehiclePage() {
     (!isSysadm || (selectedCostumerId.length > 0 && selectedDepartmentId.length > 0)) &&
     !isSending;
 
-  /** Posts the vehicle-request form to send-vehicle-request, authenticated with the current session's access token. Shows a server-supplied error message (or a generic connection-failure one) inline on failure. First checks vehicle_profiles for a vehicle already registered under this Nummerplade (RLS-scoped to the caller's own costumer, or every costumer for a sysadm — see vehicle_profiles_signals_departments_scope_costumer.sql) — a typo'd plate re-submitted as a "new" vehicle would otherwise silently create a duplicate order for an already-provisioned vehicle. Compared with stripNumberSpacing+uppercase on both sides, since a plate can be typed/stored with different spacing/casing. */
+  /** Posts the vehicle-request form to send-vehicle-request, authenticated with the current session's access token. Shows a server-supplied error message (or a generic connection-failure one) inline on failure. The Function refuses a Nummerplade already registered in FLEETii (any costumer, spaces/case ignored) with a 409 "duplicate_plate", which opens the "allerede registreret" popup — checked server-side since code review 2026-12-27 (L1), not over every plate in the browser. */
   const handleSend = async () => {
     setIsSending(true);
     setSendError(null);
     setSent(false);
-
-    const normalizedPlate = stripNumberSpacing(nummerplade).toUpperCase();
-    const { data: existingVehicles, error: duplicateCheckError } = await supabase
-      .from("vehicle_profiles")
-      .select("number_plate")
-      .not("number_plate", "is", null);
-
-    if (duplicateCheckError) {
-      setSendError(duplicateCheckError.message);
-      setIsSending(false);
-      return;
-    }
-
-    const isDuplicatePlate = (existingVehicles ?? []).some(
-      (vehicle) => stripNumberSpacing(vehicle.number_plate ?? "").toUpperCase() === normalizedPlate,
-    );
-    if (isDuplicatePlate) {
-      setIsSending(false);
-      setDuplicatePlateOpen(true);
-      return;
-    }
 
     try {
       const response = await callFunction("send-vehicle-request", {
@@ -225,8 +203,13 @@ export function NewVehiclePage() {
         },
       });
 
-      const result = response.data as { ok?: boolean; error?: string };
+      const result = response.data as { ok?: boolean; error?: string; code?: string };
 
+      if (result.code === "duplicate_plate") {
+        setIsSending(false);
+        setDuplicatePlateOpen(true);
+        return;
+      }
       if (!response.ok) {
         setSendError(result.error ?? "Kunne ikke sende bestillingen.");
         setIsSending(false);
@@ -487,7 +470,7 @@ export function NewVehiclePage() {
       )}
 
       {duplicatePlateOpen && (
-        <Modal>
+        <Modal onDismiss={() => setDuplicatePlateOpen(false)}>
           <p className="text-sm font-semibold text-red-700">Dette køretøj er allerede registreret i FLEETii - check om nummerpladen er angivet korrekt</p>
           <Button pill type="button" onClick={() => setDuplicatePlateOpen(false)} className="mt-4 w-full">
             OK

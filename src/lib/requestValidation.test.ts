@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asNormalizedNumberString, asTrimmedString } from "./requestValidation";
+import { asNormalizedNumberString, asTrimmedString, asUuid, isUuid } from "./requestValidation";
 
 describe("asTrimmedString", () => {
   it("trims a valid string", () => {
@@ -40,5 +40,26 @@ describe("asNormalizedNumberString", () => {
 
   it("returns undefined for a non-string instead of throwing", () => {
     expect(asNormalizedNumberString(12345)).toBeUndefined();
+  });
+});
+
+describe("isUuid / asUuid", () => {
+  it("accepts a UUID in either case", () => {
+    expect(isUuid("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(true);
+    expect(isUuid("0F8FAD5B-D9CB-469F-A165-70867728950E")).toBe(true);
+  });
+
+  it("rejects anything Postgres would refuse as a uuid", () => {
+    expect(isUuid("abc")).toBe(false);
+    expect(isUuid("")).toBe(false);
+    expect(isUuid("0f8fad5b-d9cb-469f-a165-70867728950e'; drop")).toBe(false);
+    expect(isUuid(42)).toBe(false);
+    expect(isUuid(null)).toBe(false);
+  });
+
+  it("asUuid trims, and gives undefined for a non-UUID", () => {
+    expect(asUuid("  0f8fad5b-d9cb-469f-a165-70867728950e ")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(asUuid("nope")).toBeUndefined();
+    expect(asUuid({})).toBeUndefined();
   });
 });

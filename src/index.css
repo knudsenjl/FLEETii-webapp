@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   /* Brand navy — derived from the FLEETii logo (#18385B) */
   --color-brand-50: #f3f5f7;
@@ -33,6 +33,14 @@
   --animate-scale-in: scale-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-pulse-slow: pulse-slow 3.5s ease-in-out infinite;
   --animate-blink: blink 1s step-end infinite;
+  /* Page and login entry animations (replaced framer-motion, code review
+     2026-12-27, L17). Fill mode "backwards", not "both": once finished, no
+     transform stays on the element — a leftover transform would become the
+     containing block of every position:fixed dialog inside the page. */
+  --animate-page-in: rise-in-10 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-login-head-in: drop-in-12 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-login-panel-in: rise-in-16 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards;
+  --animate-step-in: slide-in-24 0.3s ease-out backwards;
 
   @keyframes fade-in {
     from {
@@ -69,6 +77,30 @@
     }
     50% {
       opacity: 0.6;
+    }
+  }
+  @keyframes rise-in-10 {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  @keyframes rise-in-16 {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @keyframes drop-in-12 {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+  @keyframes slide-in-24 {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
     }
   }
   @keyframes blink {

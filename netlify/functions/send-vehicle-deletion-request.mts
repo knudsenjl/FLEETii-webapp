@@ -19,10 +19,12 @@
 // request body.
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
+import { OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds, isVehicleInDepartments } from "./_shared/departmentLookup.js";
 import { escapeHtml, sendMail } from "./_shared/mailer.js";
 import { json } from "./_shared/http.js";
 import { siteBaseUrl } from "./_shared/siteUrl.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 type SendVehicleDeletionRequestBody = { vehicleId?: string };
 
@@ -111,7 +113,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const vehicleId = body.vehicleId?.trim();
+  const vehicleId = asUuid(body.vehicleId);
   if (!vehicleId) {
     return json({ error: "vehicleId er påkrævet." }, 400);
   }
@@ -175,6 +177,16 @@ const functionHandler = async (req: Request) => {
         JSON.stringify({ error: "Du kan kun anmode om sletning af køretøjer i din egen flåde." }),
         { status: 403 },
       );
+    }
+    // And only a vehicle of their own departments (Hjemmeafdeling + grants),
+    // the same rule as RLS's can_access_department (code review 2026-12-27, M1).
+    try {
+      const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+      if (!(await isVehicleInDepartments(admin, vehicleId, ownDepartments))) {
+        return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+      }
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "Ukendt fejl." }, 500);
     }
   }
   if (!vehicle.costumer_id) {

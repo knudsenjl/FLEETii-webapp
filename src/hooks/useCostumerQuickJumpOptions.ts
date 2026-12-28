@@ -10,8 +10,8 @@ export type QuickJumpOption = { value: string; label: string };
  * `departmentId`, see below), labeled with a "(Blokeret)" suffix for any
  * administratively blocked one so it's still reachable to unblock (not
  * filtered out — blocking is reversible). Users exclude role=sysadm — that
- * role's own department_id/costumer_id is just a Data Filter scope
- * pointer, not real membership, same exclusion/reasoning as
+ * role's own department_id/costumer_id is at most a leftover scope pointer
+ * from the retired Data Filter, not real membership, same exclusion/reasoning as
  * DepartmentPage.tsx's own Brugere query. Shared by AdminFrontpage.tsx/
  * CostumerDetailsPage.tsx (whole-costumer, no departmentId — those pages
  * have no single department in scope) and DepartmentDetailsPage.tsx
@@ -32,7 +32,7 @@ export type QuickJumpOption = { value: string; label: string };
  * department, no bridge table involved), same column DepartmentPage.tsx's
  * own Afdeling filter matches against.
  *
- * `enabled` gates BOTH queries at once — pass whether the Data Filter
+ * `enabled` gates BOTH queries at once — pass whether the title-bar filter
  * popup has ever been opened (see PageHeader's own onSwitcherOpenChange
  * prop) rather than true unconditionally, so visiting a page that OFFERS
  * this quick-jump doesn't eagerly pull two full-table queries on every

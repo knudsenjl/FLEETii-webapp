@@ -7,7 +7,6 @@
 // redirects once the profile has loaded too, avoiding a flash to the wrong
 // page.
 import { useEffect, useState, type FormEvent } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import { setRememberMe, supabase } from "../lib/supabase";
 import { fetchCostumerDeactivatedAt, useAuth } from "../contexts/AuthContext";
@@ -18,7 +17,6 @@ import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
 import { Button } from "../components/Button";
 import { STACKED_INPUT_CLASS } from "../lib/formStyles";
 import { ANTI_CLONING_NOTICE } from "../lib/legal";
-import { isSysadm } from "../lib/roles";
 import { reportClientError } from "../lib/reportClientError";
 
 /** Placeholder for a possible future multi-step login flow; today there's only one step. */
@@ -45,72 +43,14 @@ function describeResetError(error: { message?: string; status?: number }): strin
   return `Kunne ikke sende nulstillingsmail: ${raw}`;
 }
 
-const stepVariants = {
-  initial: { opacity: 0, x: 24 },
-  animate: { opacity: 1, x: 0 },
-  exit: { opacity: 0, x: -24 },
-};
-
-/**
- * Every explicit login starts in the user's default Data Filter scope, instead of silently resuming whatever was last selected (possibly by
- * someone else sharing the account), which made data look missing or put an admin in charge of a department they didn't expect:
- *   - a sysadm starts on "Alle": their scope pointer (department_id/costumer_id) is cleared via switch-department.mts;
- *   - an admin/user starts in their Hjemmeafdeling: active_department_id is cleared (see user_profiles_add_active_department_id.sql).
- * Runs from the login button only — never on a page reload or token refresh — so switching scope and reloading still keeps the chosen scope.
- * Returns true if anything was reset (the caller then reloads the profile). Best effort: any failure is logged and the login simply continues
- * with the stored scope.
- */
-async function resetScopeOnLogin(userId: string, accessToken: string): Promise<boolean> {
-  const { data, error } = await supabase
-    .from("user_profiles")
-    .select("role, department_id, active_department_id, costumer_id")
-    .eq("user_id", userId)
-    .maybeSingle<{ role: string; department_id: string | null; active_department_id: string | null; costumer_id: string | null }>();
-  if (error || !data) {
-    if (error) console.error("[login] could not read profile for scope reset:", error);
-    return false;
-  }
-
-  if (!isSysadm(data.role)) {
-    if (!data.active_department_id) return false;
-    const { error: resetError } = await supabase.from("user_profiles").update({ active_department_id: null }).eq("user_id", userId);
-    if (resetError) {
-      console.error("[login] active department reset failed:", resetError);
-      return false;
-    }
-    return true;
-  }
-
-  if (!data.department_id && !data.costumer_id) return false;
-  try {
-    // Deliberately NOT callFunction (lib/callFunction.ts): this runs in the
-    // middle of signing in, with the access token signIn just returned, and
-    // shouldn't depend on the Supabase client's session storage having
-    // settled yet.
-    const response = await fetch("/.netlify/functions/switch-department", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ departmentId: null }),
-    });
-    if (!response.ok) {
-      console.error("[login] sysadm scope reset failed:", response.status);
-      return false;
-    }
-    return true;
-  } catch (resetError) {
-    console.error("[login] sysadm scope reset failed:", resetError);
-    return false;
-  }
-}
-
 /** The login form. Renders unauthenticated at "/" (see RootRoute) and also reachable, unauthenticated, via LoginPage's own "i" about-button linking to /about. */
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  /** Present only when this page was reached via a browser back-navigation from AboutPage (the "i" button below) — see its own comment. Wins over the remembered-username effect just below, so credentials just typed aren't clobbered by whatever's in localStorage. */
-  const formSnapshot = (location.state as { formSnapshot?: { username: string; password: string } } | null)?.formSnapshot ?? null;
-  // `loading`: true until AuthContext's own initial supabase.auth.getSession()
-  // call (fired on mount, see AuthContext.tsx) resolves, AND while either of
+  /** Present only when this page was reached via a browser back-navigation from AboutPage (the "i" button below) — see its own comment. Wins over the remembered-username effect just below, so a username just typed isn't clobbered by whatever's in localStorage. Holds the username ONLY: history state is kept by the browser across reloads and in session restore (on disk) and is readable by any script on the page, so a password must never be put there (code review 2026-12-27, H6). `password` is only read to detect, and wipe, an entry left by an older app version. */
+  const formSnapshot = (location.state as { formSnapshot?: { username: string; password?: string } } | null)?.formSnapshot ?? null;
+  // `loading`: true until AuthContext has applied its first auth state
+  // (supabase-js's INITIAL_SESSION on mount, see AuthContext.tsx), AND while either of
   // AuthContext's forced-sign-out paths (idle timeout, deactivated costumer)
   // has its own supabase.auth.signOut() in flight. Supabase-js serializes
   // ALL auth calls (getSession, signInWithPassword, signOut, token refresh)
@@ -122,10 +62,10 @@ export function LoginPage() {
   // / after an idle-timeout sometimes wrongly fails, retry immediately
   // succeeds" investigation). Disabling submit until loading is false closes
   // that race outright instead of working around its symptom.
-  const { deactivationMessage, clearDeactivationMessage, idleTimeoutMessage, clearIdleTimeoutMessage, loading, refreshProfile } = useAuth();
+  const { deactivationMessage, clearDeactivationMessage, idleTimeoutMessage, clearIdleTimeoutMessage, loading } = useAuth();
   const [step] = useState<Step>({ name: "credentials" });
   const [username, setUsername] = useState(formSnapshot?.username ?? "");
-  const [password, setPassword] = useState(formSnapshot?.password ?? "");
+  const [password, setPassword] = useState("");
   const [rememberMe, setRememberMeState] = useState(true);
   /** Toggles the anti-cloning clause popup below the copyright line — see ANTI_CLONING_NOTICE's own comment for why this same clause is shared with AboutPage.tsx's identical copyright line. */
   const [showCopyrightNotice, setShowCopyrightNotice] = useState(false);
@@ -135,6 +75,14 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [resetSubmitting, setResetSubmitting] = useState(false);
+
+  /** Wipes a password an older app version stored in this history entry (see formSnapshot), keeping just the username. Runs once on mount. */
+  useEffect(() => {
+    if (formSnapshot && "password" in formSnapshot) {
+      navigate(location.pathname, { replace: true, state: { formSnapshot: { username: formSnapshot.username } } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on mount, on purpose
+  }, []);
 
   useEffect(() => {
     // Skipped when restoring from formSnapshot — the just-typed username
@@ -234,16 +182,15 @@ export function LoginPage() {
       // kicked back out.
       const deactivatedAt = await fetchCostumerDeactivatedAt(signInData.user.id);
       if (deactivatedAt) {
-        await supabase.auth.signOut();
+        // This device only — see AuthContext's signOut.
+        await supabase.auth.signOut({ scope: "local" });
         setError("Din virksomheds adgang er blokeret. Kontakt FLEETii for detaljer.");
         setSubmitting(false);
         return;
       }
 
-      // Start in the default scope: "Alle" for a sysadm, the Hjemmeafdeling for everyone else — see resetScopeOnLogin.
-      if (await resetScopeOnLogin(signInData.user.id, signInData.session.access_token)) {
-        await refreshProfile();
-      }
+      // No department to reset any more: every page starts in the
+      // Hjemmeafdeling (a sysadm: "Alle") by itself — see lib/pageScope.ts.
 
       // AuthProvider's onAuthStateChange listener picks up the new session,
       // loads the profile, and RootRoute redirects once both are ready —
@@ -301,11 +248,8 @@ export function LoginPage() {
         aria-hidden="true"
       />
 
-      <motion.div
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-8 flex flex-col items-center gap-3 sm:mb-10"
+      <div
+        className="animate-login-head-in mb-8 flex flex-col items-center gap-3 sm:mb-10"
       >
         <FleetiiLogo className="h-14 w-auto sm:h-16" />
         <TypingHeader
@@ -313,25 +257,23 @@ export function LoginPage() {
           text="Velkommen til FLEETii"
           className="text-center text-xl font-semibold text-brand-800 sm:text-2xl"
         />
-      </motion.div>
+      </div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+      <div
         // Reservationsdetaljer look (user request 2026-12-23): the white panel's 24 px radius and soft shadow, stacked fields, a filled pill "Log ind".
-        className="w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
+        className="animate-login-panel-in w-full max-w-sm shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_24px_rgba(12,29,47,0.10)]"
       >
         <div className="relative px-5 pt-4 pb-5">
           <button
             type="button"
             onClick={() => {
-              // Snapshot whatever's typed onto THIS page's own history entry
-              // (replace, not push) right before navigating away — same fix
-              // as ReservationPage's formSnapshot, so a browser
+              // Snapshot the typed username onto THIS page's own history
+              // entry (replace, not push) right before navigating away — same
+              // fix as ReservationPage's formSnapshot, so a browser
               // back-navigation from AboutPage doesn't lose it (AboutPage
-              // has no back button of its own, only the browser's).
-              navigate(location.pathname, { replace: true, state: { formSnapshot: { username, password } } });
+              // has no back button of its own, only the browser's). Never
+              // the password: see formSnapshot's comment.
+              navigate(location.pathname, { replace: true, state: { formSnapshot: { username } } });
               navigate("/about");
             }}
             aria-label="Om FLEETii"
@@ -340,17 +282,11 @@ export function LoginPage() {
             i
           </button>
 
-          <AnimatePresence mode="wait">
             {step.name === "credentials" && (
-              <motion.form
+              <form
                 key="credentials"
-                variants={stepVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                transition={{ duration: 0.3, ease: "easeOut" }}
                 onSubmit={handleCredentialsSubmit}
-                className="flex flex-col gap-3"
+                className="animate-step-in flex flex-col gap-3"
               >
                 <h2 className="flex min-h-8 items-center text-base font-semibold text-brand-900">Log ind</h2>
 
@@ -444,12 +380,11 @@ export function LoginPage() {
                 >
                   {resetSubmitting ? "Sender…" : "Skift adgangskode"}
                 </button>
-              </motion.form>
+              </form>
             )}
 
-          </AnimatePresence>
         </div>
-      </motion.div>
+      </div>
 
       <div className="mt-6 flex justify-center">
         <div className="relative">

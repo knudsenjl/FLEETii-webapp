@@ -55,6 +55,13 @@ const functionHandler = async (req: Request) => {
     return json({ error: message }, 403);
   }
 
+  // A blocked vehicle stays immobilized: "start" (Lås op) would switch the
+  // startspærre off, so a guest may still lock it but never unlock it.
+  if (!locked && booking.vehicle?.blocked_at) {
+    await logGuestAccess(admin, booking.booking_id, "denied", ip);
+    return json({ error: "Køretøjet er blokeret og kan ikke låses op. Kontakt personalet." }, 403);
+  }
+
   let authorized: boolean;
   try {
     const context = await loadLockContext(admin, booking.vehicle_id);

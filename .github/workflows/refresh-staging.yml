@@ -29,6 +29,16 @@ permissions:
 
 jobs:
   refresh:
+    # Code review 2026-12-27, L20: runs only from main (a workflow started on
+    # another branch would run that branch's copy of the script against
+    # production's data), and only through the "staging-refresh" GitHub
+    # Environment. Add required reviewers to that environment (repo Settings
+    # -> Environments) so a run waits for an approval; GitHub creates the
+    # environment, without reviewers, on the first run if it doesn't exist.
+    # The copy puts real personal data from production (names, e-mails,
+    # phone numbers, positions) on staging: keep that in the GDPR records.
+    if: github.ref == 'refs/heads/main'
+    environment: staging-refresh
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

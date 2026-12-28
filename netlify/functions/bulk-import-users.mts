@@ -24,7 +24,7 @@ import { parseImportFile, type ImportRow } from "../../src/lib/bulkImportParsing
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { sendMail } from "./_shared/mailer.js";
-import { resolveDepartmentNames, type DepartmentResolution } from "./_shared/departmentLookup.js";
+import { buildImportDepartmentScope, resolveDepartmentNames, scopeImportDepartment, type DepartmentResolution, type ImportDepartmentScope } from "./_shared/departmentLookup.js";
 import { mapWithConcurrency } from "./_shared/concurrency.js";
 import { buildWelcomeEmailHtml, createAuthUserWithRetry, generateTemporaryPassword, welcomeManualLinks, type Role } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
@@ -36,6 +36,8 @@ type BulkImportUsersBody = {
   fileContent?: string;
   /** Only consulted for a caller with role "sysadm" — a regular admin always imports into their own costumer (see below), same anti-tampering reasoning as create-user.mts's department check. */
   costumerId?: string;
+  /** The department the import page was working in: rows with a blank Afdeling go there. Checked against the caller's departments (sysadm: the costumer's). */
+  defaultDepartmentId?: string;
 };
 
 type RowResult = { row: number; success: boolean; userId?: string; error?: string };
@@ -115,9 +117,9 @@ const functionHandler = async (req: Request) => {
 
   const { data: caller } = await admin
     .from("user_profiles")
-    .select("costumer_id, role")
+    .select("costumer_id, department_id, role")
     .eq("user_id", authResult.userId)
-    .maybeSingle<{ costumer_id: string | null; role: string }>();
+    .maybeSingle<{ costumer_id: string | null; department_id: string | null; role: string }>();
 
   const isSysadm = isSysadmRole(caller?.role);
   let costumerId: string;
@@ -160,9 +162,23 @@ const functionHandler = async (req: Request) => {
     { allowCreate: isSysadm },
   );
 
+  // A regular admin imports only into their own departments (Hjemmeafdeling
+  // + grants); a sysadm is unrestricted within the costumer. A blank
+  // Afdeling means the department the import page was opened in, else the
+  // admin's Hjemmeafdeling (see scopeImportDepartment).
+  const scopeResult = await buildImportDepartmentScope(admin, {
+    isSysadm,
+    userId: authResult.userId,
+    callerDepartmentId: caller?.department_id ?? null,
+    costumerId,
+    requestedDefault: asTrimmedString(body.defaultDepartmentId) || null,
+  });
+  if ("error" in scopeResult) return json({ error: scopeResult.error }, 403);
+  const departmentScope: ImportDepartmentScope = scopeResult;
+
   const results: RowResult[] = await mapWithConcurrency(rows, IMPORT_CONCURRENCY, async (row, i) => ({
     row: i + 1,
-    ...(await importUserRow(admin, row, { costumerId, departments, loginUrl })),
+    ...(await importUserRow(admin, row, { costumerId, departments, departmentScope, loginUrl })),
   }));
 
   const successCount = results.filter((r) => r.success).length;
@@ -175,7 +191,7 @@ const functionHandler = async (req: Request) => {
 async function importUserRow(
   admin: SupabaseClient,
   row: ImportRow,
-  ctx: { costumerId: string; departments: Map<string, DepartmentResolution>; loginUrl: string | null },
+  ctx: { costumerId: string; departments: Map<string, DepartmentResolution>; departmentScope: ImportDepartmentScope; loginUrl: string | null },
 ): Promise<Omit<RowResult, "row">> {
   const email = asTrimmedString(row.Email);
   if (!email) {
@@ -198,6 +214,9 @@ async function importUserRow(
     }
     departmentId = resolved.departmentId;
   }
+  const scoped = scopeImportDepartment(departmentId, departmentName || null, ctx.departmentScope);
+  if ("error" in scoped) return { success: false, error: scoped.error };
+  departmentId = scoped.departmentId;
 
   // Per-row random password — never shared between accounts (see
   // generateTemporaryPassword's doc comment).

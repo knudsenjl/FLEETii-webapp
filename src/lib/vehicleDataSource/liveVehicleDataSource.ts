@@ -1,4 +1,5 @@
 import { supabase } from "../supabase";
+import { fetchAllPages } from "../bookingWindows";
 import type { Vehicle2Hire, VehicleDataSource, VehicleGPS2Hire } from "./types";
 import { utcToDanishParts } from "../time";
 
@@ -160,61 +161,106 @@ function toVehicle2Hire(
   };
 }
 
-/** VehicleDataSource backed by the real vehicle_profiles/vehicle_signals Supabase tables. */
+/** Runs a paged read (fetchAllPages), turning its failure into `label`'s Danish error. */
+async function readAll<T>(label: string, fetchPage: Parameters<typeof fetchAllPages<T>>[0]): Promise<T[]> {
+  try {
+    return await fetchAllPages(fetchPage);
+  } catch (error) {
+    throw new Error(`Kunne ikke hente ${label}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+const SIGNAL_COLUMNS =
+  "vehicle_id, online, online_updated_at, autonomy_percentage, autonomy_percentage_updated_at, distance_covered_meters, distance_covered_updated_at, trip_detected, trip_detected_updated_at, last_trip_start_at, last_trip_end_at, online_false_since, external_voltage, external_voltage_updated_at, autonomy_meters, autonomy_meters_updated_at, immobilizer_active, immobilizer_updated_at";
+
+/**
+ * VehicleDataSource backed by the real vehicle_profiles/vehicle_signals
+ * Supabase tables. Every read is ordered and paged (fetchAllPages), since
+ * PostgREST silently stops at 1000 rows: a fleet past that would otherwise
+ * lose vehicles, signals or department links (code review 2026-12-27, L2).
+ */
 export const liveVehicleDataSource: VehicleDataSource = {
   async getVehicles(): Promise<Vehicle2Hire[]> {
-    const [profilesResult, signalsResult, departmentsResult] = await Promise.all([
-      supabase
-        .from("vehicle_profiles")
-        .select("vehicle_id, number_plate, vehicle_ident, iot_id, brand, model, model_year")
-        .returns<VehicleProfileRow[]>(),
-      supabase
-        .from("vehicle_signals")
-        .select(
-          "vehicle_id, online, online_updated_at, autonomy_percentage, autonomy_percentage_updated_at, distance_covered_meters, distance_covered_updated_at, trip_detected, trip_detected_updated_at, last_trip_start_at, last_trip_end_at, online_false_since, external_voltage, external_voltage_updated_at, autonomy_meters, autonomy_meters_updated_at, immobilizer_active, immobilizer_updated_at",
-        )
-        .returns<VehicleSignalRow[]>(),
-      supabase.from("vehicle_departments").select("vehicle_id, department_id").returns<VehicleDepartmentRow[]>(),
+    const [profiles, signals, departments] = await Promise.all([
+      readAll<VehicleProfileRow>("køretøjsprofiler", (from, to) =>
+        supabase
+          .from("vehicle_profiles")
+          .select("vehicle_id, number_plate, vehicle_ident, iot_id, brand, model, model_year")
+          .order("vehicle_id")
+          .range(from, to)
+          .returns<VehicleProfileRow[]>(),
+      ),
+      readAll<VehicleSignalRow>("køretøjssignaler", (from, to) =>
+        supabase.from("vehicle_signals").select(SIGNAL_COLUMNS).order("vehicle_id").range(from, to).returns<VehicleSignalRow[]>(),
+      ),
+      readAll<VehicleDepartmentRow>("køretøjsafdelinger", (from, to) =>
+        supabase
+          .from("vehicle_departments")
+          .select("vehicle_id, department_id")
+          .order("vehicle_id")
+          .order("department_id")
+          .range(from, to)
+          .returns<VehicleDepartmentRow[]>(),
+      ),
     ]);
 
-    if (profilesResult.error) {
-      throw new Error(`Kunne ikke hente køretøjsprofiler: ${profilesResult.error.message}`);
-    }
-    if (signalsResult.error) {
-      throw new Error(`Kunne ikke hente køretøjssignaler: ${signalsResult.error.message}`);
-    }
-    if (departmentsResult.error) {
-      throw new Error(`Kunne ikke hente køretøjsafdelinger: ${departmentsResult.error.message}`);
-    }
-
-    const signalsByVehicleId = new Map((signalsResult.data ?? []).map((s) => [s.vehicle_id, s]));
+    const signalsByVehicleId = new Map(signals.map((s) => [s.vehicle_id, s]));
     const departmentIdsByVehicleId = new Map<string, string[]>();
-    for (const row of departmentsResult.data ?? []) {
+    for (const row of departments) {
       const existing = departmentIdsByVehicleId.get(row.vehicle_id);
       if (existing) existing.push(row.department_id);
       else departmentIdsByVehicleId.set(row.vehicle_id, [row.department_id]);
     }
 
-    return (profilesResult.data ?? []).map((profile) =>
+    return profiles.map((profile) =>
       toVehicle2Hire(profile, signalsByVehicleId.get(profile.vehicle_id), departmentIdsByVehicleId.get(profile.vehicle_id) ?? []),
     );
   },
   async getGpsPositions(): Promise<VehicleGPS2Hire[]> {
-    const { data, error } = await supabase
-      .from("vehicle_signals")
-      .select("vehicle_id, lat, lng, position_updated_at")
-      .not("lat", "is", null)
-      .not("lng", "is", null);
+    type PositionRow = { vehicle_id: string; lat: number | null; lng: number | null; position_updated_at: string | null };
+    const data = await readAll<PositionRow>("2hire GPS-positioner", (from, to) =>
+      supabase
+        .from("vehicle_signals")
+        .select("vehicle_id, lat, lng, position_updated_at")
+        .not("lat", "is", null)
+        .not("lng", "is", null)
+        .order("vehicle_id")
+        .range(from, to)
+        .returns<PositionRow[]>(),
+    );
 
-    if (error) {
-      throw new Error(`Kunne ikke hente 2hire GPS-positioner: ${error.message}`);
-    }
-
-    return (data ?? []).map((row) => ({
+    return data.map((row) => ({
       vehicleId: row.vehicle_id as string,
       lat: row.lat as number,
       lng: row.lng as number,
       updatedAtIso: (row.position_updated_at as string | null) ?? null,
     }));
+  },
+  async getVehicle(vehicleId: string) {
+    const [profileResult, signalResult, departmentsResult] = await Promise.all([
+      supabase
+        .from("vehicle_profiles")
+        .select("vehicle_id, number_plate, vehicle_ident, iot_id, brand, model, model_year")
+        .eq("vehicle_id", vehicleId)
+        .maybeSingle<VehicleProfileRow>(),
+      supabase
+        .from("vehicle_signals")
+        .select(`${SIGNAL_COLUMNS}, lat, lng, position_updated_at`)
+        .eq("vehicle_id", vehicleId)
+        .maybeSingle<VehicleSignalRow & { lat: number | null; lng: number | null; position_updated_at: string | null }>(),
+      supabase.from("vehicle_departments").select("vehicle_id, department_id").eq("vehicle_id", vehicleId).returns<VehicleDepartmentRow[]>(),
+    ]);
+    if (profileResult.error) throw new Error(`Kunne ikke hente køretøjsprofil: ${profileResult.error.message}`);
+    if (signalResult.error) throw new Error(`Kunne ikke hente køretøjssignaler: ${signalResult.error.message}`);
+    if (departmentsResult.error) throw new Error(`Kunne ikke hente køretøjsafdelinger: ${departmentsResult.error.message}`);
+
+    const profile = profileResult.data;
+    const signal = signalResult.data ?? undefined;
+    const vehicle = profile ? toVehicle2Hire(profile, signal, (departmentsResult.data ?? []).map((row) => row.department_id)) : null;
+    const gps =
+      profile && signal && signal.lat !== null && signal.lng !== null
+        ? { vehicleId, lat: signal.lat, lng: signal.lng, updatedAtIso: signal.position_updated_at ?? null }
+        : null;
+    return { vehicle, gps };
   },
 };

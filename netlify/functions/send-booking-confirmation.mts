@@ -18,12 +18,13 @@
 // error response, but never something the caller need roll the booking back
 // over — see ConfirmPage.tsx's own fire-and-forget call site.
 import { getAdminClient } from "./_shared/adminClient.js";
-import { asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.js";
 import { escapeHtml, sendMail } from "./_shared/mailer.js";
 import { json } from "./_shared/http.js";
 import { formatDanishDateTime } from "../../src/lib/time.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 
 type SendBookingConfirmationBody = {
   bookingId?: string;
@@ -36,7 +37,8 @@ type BookingQueryRow = {
   end: string | null;
   usage: string;
   user_id: string | null;
-  user_profiles: { email: string | null; full_name: string | null } | null;
+  department_id: string | null;
+  user_profiles: { email: string | null; full_name: string | null; costumer_id: string | null } | null;
   departments: { name: string; costumers: { name: string | null } | null } | null;
 };
 
@@ -95,7 +97,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const bookingId = asTrimmedString(body.bookingId);
+  const bookingId = asUuid(body.bookingId);
   if (!bookingId) {
     return json({ error: "bookingId er påkrævet." }, 400);
   }
@@ -109,14 +111,16 @@ const functionHandler = async (req: Request) => {
   const [{ data: booking, error: bookingError }, { data: callerProfile }] = await Promise.all([
     admin
       .from("bookings")
-      .select("booking_id, vehicle_id, start, end, usage, user_id, user_profiles(email, full_name), departments(name, costumers(name))")
+      .select(
+        "booking_id, vehicle_id, start, end, usage, user_id, department_id, user_profiles(email, full_name, costumer_id), departments(name, costumers(name))",
+      )
       .eq("booking_id", bookingId)
       .maybeSingle<BookingQueryRow>(),
     admin
       .from("user_profiles")
-      .select("full_name, email, role, costumer_id")
+      .select("full_name, email, role, costumer_id, department_id")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ full_name: string | null; email: string | null; role: string; costumer_id: string | null }>(),
+      .maybeSingle<{ full_name: string | null; email: string | null; role: string; costumer_id: string | null; department_id: string | null }>(),
   ]);
 
   if (bookingError || !booking) {
@@ -149,6 +153,23 @@ const functionHandler = async (req: Request) => {
   if (!mayNotify) {
     return json({ error: "Du har ikke adgang til denne reservation." }, 403);
   }
+  const isSelfBooking = authResult.userId === booking.user_id;
+  if (!isSelfBooking) {
+    // Code review 2026-12-27, L5: the booked user must belong to the
+    // vehicle's own costumer — otherwise a booking made for a user of
+    // another costumer would email a stranger about this costumer's car.
+    if (!vehicle?.costumer_id || booking.user_profiles?.costumer_id !== vehicle.costumer_id) {
+      return json({ error: "Brugeren hører ikke til køretøjets kunde." }, 403);
+    }
+    // And a regular admin only for bookings in their own departments
+    // (Hjemmeafdeling + grants), the same rule as everywhere else (M1).
+    if (!isSysadmRole(callerProfile?.role)) {
+      const own = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: callerProfile?.department_id ?? null });
+      if (!booking.department_id || !own.has(booking.department_id)) {
+        return json({ error: "Du har ikke adgang til denne reservation." }, 403);
+      }
+    }
+  }
 
   const recipientEmail = booking.user_profiles?.email;
   if (!recipientEmail) {
@@ -166,7 +187,7 @@ const functionHandler = async (req: Request) => {
       : booking.departments.name
     : "—";
 
-  const isSelf = authResult.userId === booking.user_id;
+  const isSelf = isSelfBooking;
   const callerName = callerProfile?.full_name?.trim() || callerProfile?.email || "En bruger";
   const headerLine = isSelf ? "Du har oprettet følgende reservation:" : `${callerName} har oprettet en reservation til dig:`;
 

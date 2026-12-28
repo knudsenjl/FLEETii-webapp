@@ -449,6 +449,13 @@ export function findAdjacentBookings(
   return { previous: sorted[index - 1] ?? null, next: sorted[index + 1] ?? null };
 }
 
+/**
+ * How long after Slut the former booking holder may still Lås (and Blink)
+ * the car when no next reservation has begun: 30 minutes. Without a cap the
+ * last booking holder kept lock control forever (code review M7).
+ */
+export const LOCK_AFTER_END_GRACE_MS = 30 * 60_000;
+
 /** Whether the Lås/Lås op buttons should be enabled, per computeLockButtonState. */
 export type LockButtonState = { lockEnabled: boolean; unlockEnabled: boolean };
 
@@ -465,11 +472,13 @@ export type LockButtonState = { lockEnabled: boolean; unlockEnabled: boolean };
  *    expired, unlock turns off immediately regardless of whether a next
  *    reservation has begun yet, so a former booking holder can't reclaim
  *    (unlock/locate) the vehicle after their own window closes,
- * 3) lock stops being active once this reservation has expired AND the next
- *    reservation (if any) has begun — deliberately more lenient than
- *    unlock's own expiry cutoff, since securing an available vehicle after
- *    your booking ends (before the next renter's window opens) isn't a
- *    security concern the way unlocking one is.
+ * 3) lock stays active after this reservation has expired until the next
+ *    reservation (if any) begins, or LOCK_AFTER_END_GRACE_MS (30 min) after
+ *    Slut, whichever comes first — deliberately more lenient than unlock's
+ *    own expiry cutoff, since securing an available vehicle after your
+ *    booking ends isn't a security concern the way unlocking one is, but
+ *    capped so a former booking holder can't use the startspærre or Blink
+ *    on the car indefinitely.
  * `now` and every booking bound are UTC ISO timestamps (see time.ts's
  * nowUtcIso), compared as real instants. An open-ended `booking` (end:
  * null) never expires, so rules 2/3 can never disable Unlock/Lock. An
@@ -489,11 +498,37 @@ export function computeLockButtonState(
   const expired = booking.end !== null && nowMs >= toUtcMs(booking.end);
   const previousExpired = !previous || (previous.end !== null && nowMs >= toUtcMs(previous.end));
   const nextBegun = Boolean(next && nowMs >= toUtcMs(next.start));
+  const graceOver = booking.end !== null && nowMs >= toUtcMs(booking.end) + LOCK_AFTER_END_GRACE_MS;
 
   return {
-    lockEnabled: started && !(expired && nextBegun),
+    lockEnabled: started && !(expired && (nextBegun || graceOver)),
     unlockEnabled: started && !expired && previousExpired,
   };
+}
+
+/**
+ * The next instant (epoch ms) after `now` at which computeLockButtonState's
+ * answer can change on its own: this booking's start, its Slut, Slut + the
+ * lock grace, the previous booking's end, or the next booking's start —
+ * whichever comes first. null when none lies ahead (the state is final).
+ * Lets a page re-run the rules exactly then, so Lås/Lås op follow the clock
+ * instead of waiting for a reload (code review M10).
+ */
+export function nextLockBoundaryMs(
+  now: string,
+  booking: { start: string; end: string | null },
+  previous: { end: string | null } | null,
+  next: { start: string } | null,
+): number | null {
+  const nowMs = toUtcMs(now);
+  const candidates = [
+    toUtcMs(booking.start),
+    booking.end !== null ? toUtcMs(booking.end) : null,
+    booking.end !== null ? toUtcMs(booking.end) + LOCK_AFTER_END_GRACE_MS : null,
+    previous?.end ? toUtcMs(previous.end) : null,
+    next ? toUtcMs(next.start) : null,
+  ].filter((ms): ms is number => ms !== null && Number.isFinite(ms) && ms > nowMs);
+  return candidates.length > 0 ? Math.min(...candidates) : null;
 }
 
 /** isMapVisible's margin either side of the booking: 15 minutes. */

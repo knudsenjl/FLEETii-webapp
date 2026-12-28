@@ -32,6 +32,7 @@ import { findOwnDepartmentIds } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 type DeleteUserBody = { userId?: string };
 
@@ -58,7 +59,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const targetUserId = body.userId;
+  const targetUserId = asUuid(body.userId);
   if (!targetUserId) {
     return json({ error: "userId er påkrævet." }, 400);
   }
@@ -84,10 +85,9 @@ const functionHandler = async (req: Request) => {
   // A regular admin must never be able to archive a sysadm's
   // account — regardless of whether the department-match check below would
   // otherwise pass. It normally wouldn't (a sysadm has no
-  // department of their own), EXCEPT while that sysadm has switched
-  // their own active department via switch-department.mts to browse a
-  // specific department — at that moment their department_id temporarily
-  // equals a regular admin's own, which would otherwise let that admin ban
+  // department of their own), EXCEPT if a leftover scope pointer from
+  // the retired Data Filter still sets their department_id to a regular
+  // admin's own, which would otherwise let that admin ban
   // the platform admin's login and archive their profile. Checked before
   // any mutation.
   if (!callerIsSysadm && isSysadmRole(target.role)) {

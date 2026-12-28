@@ -2,9 +2,15 @@
 // inside a BrowserRouter (so client-side routing works — see App.tsx for the
 // route table) and React's StrictMode (dev-only double-invoking of
 // effects/render to help surface side-effect bugs early).
+// First, before the router can push a history entry (see lib/pageReload.ts).
+import './lib/pageReload'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+// Inter, self-hosted (code review 2026-12-27, L19; was Google Fonts): the
+// variable font with its optical-size axis, upright and italic.
+import '@fontsource-variable/inter/opsz.css'
+import '@fontsource-variable/inter/opsz-italic.css'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary'

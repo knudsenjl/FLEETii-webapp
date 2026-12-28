@@ -21,7 +21,7 @@
 //      best-effort and kept). ConfirmPage stays filled in, so "Bekræft" can
 //      simply be pressed again.
 // The raw token only ever exists in this request and in the email.
-import { asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asTrimmedString, asUuid } from "../../src/lib/requestValidation.js";
 import { toUtcMs } from "../../src/lib/time.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isAnyAdminRole, isReceptionistRole, requireUser } from "./_shared/serverAuth.js";
@@ -78,7 +78,7 @@ const functionHandler = async (req: Request) => {
     .maybeSingle<{ role: string; deleted_at: string | null }>();
   if (callerError) return json({ error: `Kunne ikke slå brugeren op: ${callerError.message}` }, 500);
   // The receptionist's department scoping is left to step 1's RLS insert
-  // (department_id = current_department_id(), drop-in only) — same as admins.
+  // (can_access_department(department_id), drop-in only) — same as admins.
   if (!caller || caller.deleted_at || !(isAnyAdminRole(caller.role) || isReceptionistRole(caller.role))) {
     return json({ error: "Kun administratorer og receptionister kan oprette drop-in reservationer." }, 403);
   }
@@ -90,8 +90,8 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const vehicleId = asTrimmedString(body.vehicleId);
-  const departmentId = asTrimmedString(body.departmentId);
+  const vehicleId = asUuid(body.vehicleId);
+  const departmentId = asUuid(body.departmentId);
   const start = asTrimmedString(body.start);
   const end = asTrimmedString(body.end);
   const usage = asTrimmedString(body.usage);

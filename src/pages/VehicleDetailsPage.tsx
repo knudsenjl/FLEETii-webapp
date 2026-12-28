@@ -152,8 +152,15 @@ export function VehicleDetailsPage() {
   // inline derivation would hand a fresh `vehicle` reference to every effect
   // below on every single render, re-triggering the vehicleDepartments fetch
   // effect (which depends on [vehicle, isAdmin]) in an unnecessary loop.
-  const [fetchedVehicle, setFetchedVehicle] = useState<Vehicle | null>(null);
-  const vehicle = stateVehicle ?? fetchedVehicle;
+  /** The vehicle as found in the fleet list: undefined until looked up, null if not there. */
+  const [fetchedVehicle, setFetchedVehicle] = useState<Vehicle | null | undefined>(undefined);
+  /**
+   * The fleet-list entry wins over the router state once it has been looked
+   * up after this page's own forced refetch (code review M17): the state is a
+   * snapshot from the page we came from, possibly stale after a refresh or a
+   * back-navigation. The state only fills the gap until then.
+   */
+  const vehicle = fetchedVehicle !== undefined ? fetchedVehicle : stateVehicle;
   /**
    * The freshest data VehicleContext currently has for this vehicle — unlike
    * `vehicle` above, which is either a router-state snapshot frozen at
@@ -212,7 +219,7 @@ export function VehicleDetailsPage() {
   useEffect(() => {
     setVehiclesRefreshed(false);
     let cancelled = false;
-    void refreshVehicles().then(() => {
+    void refreshVehicles(vehicleId).then(() => {
       if (!cancelled) setVehiclesRefreshed(true);
     });
     return () => {
@@ -221,9 +228,9 @@ export function VehicleDetailsPage() {
   }, [vehicleId, refreshVehicles]);
   useEffect(() => {
     setLiveTracking(liveEnabled);
-    if (liveEnabled) void refreshVehicles();
+    if (liveEnabled) void refreshVehicles(vehicleId);
     return () => setLiveTracking(false);
-  }, [liveEnabled, setLiveTracking, refreshVehicles]);
+  }, [liveEnabled, setLiveTracking, refreshVehicles, vehicleId]);
   /**
    * Auto-stops the Live toggle the instant this vehicle's trip actually
    * ENDS (trip_detected TRUE -> FALSE) while Live is on — now driven by a
@@ -297,12 +304,19 @@ export function VehicleDetailsPage() {
   /** Which lock command is in flight ("Låser…"/"Låser op…" on that button; both ignore taps meanwhile). */
   const [lockBusy, setLockBusy] = useState<"lock" | "unlock" | null>(null);
 
-  /** Fetch-by-id fallback for a direct URL/refresh/bookmark/quick-jump (no router state) — looks the :vehicleId up in VehicleContext's fleet list rather than issuing its own separate query (see useVehiclesLoading's doc comment for why vehiclesLoading matters here: allVehicles starts empty and this effect would otherwise resolve to "not found" before the context's own initial fetch has even finished). Re-runs as allVehicles updates, so once the mount effect above's own forced refetch resolves, a vehicle absent from the ORIGINAL (possibly stale) snapshot is picked up here automatically — the "not found" redirect effect below is what actually waits for that refetch (vehiclesRefreshed) before trusting a still-null result here as final. Skipped entirely when stateVehicle is already present. */
+  /** Fetch-by-id fallback for a direct URL/refresh/bookmark/quick-jump (no router state) — looks the :vehicleId up in VehicleContext's fleet list rather than issuing its own separate query (see useVehiclesLoading's doc comment for why vehiclesLoading matters here: allVehicles starts empty and this effect would otherwise resolve to "not found" before the context's own initial fetch has even finished). Re-runs as allVehicles updates, so once the mount effect above's own forced refetch resolves, a vehicle absent from the ORIGINAL (possibly stale) snapshot is picked up here automatically — the "not found" redirect effect below is what actually waits for that refetch (vehiclesRefreshed) before trusting a still-null result here as final. With router state (code review M17), the state is shown until that refetch has resolved, and then replaced ONCE by the refreshed entry (null = gone, which redirects); later live updates reach the page through liveVehicle instead, so `vehicle` doesn't change reference on every broadcast. */
+  const settledVehicleIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (stateVehicle || !vehicleId || vehiclesLoading) return;
+    if (!vehicleId || vehiclesLoading) return;
+    if (vehiclesRefreshed) {
+      if (stateVehicle && settledVehicleIdRef.current === vehicleId) return;
+      settledVehicleIdRef.current = vehicleId;
+    } else if (stateVehicle) {
+      return;
+    }
     const twoHireVehicle = allVehicles.find((v) => v.vehicleId === vehicleId);
     setFetchedVehicle(twoHireVehicle ? toDisplayVehicle(twoHireVehicle) : null);
-  }, [stateVehicle, vehicleId, vehiclesLoading, allVehicles]);
+  }, [stateVehicle, vehicleId, vehiclesLoading, allVehicles, vehiclesRefreshed]);
 
   useEffect(() => {
     if (!vehicle && !vehiclesLoading && vehiclesRefreshed) {
@@ -553,7 +567,7 @@ export function VehicleDetailsPage() {
     if (success) {
       triggerLockConfirmation(nextLocked ? "locked" : "unlocked");
       // Re-read the vehicle data, so the Startspærre icon in the header shows the new state.
-      void refreshVehicles();
+      void refreshVehicles(vehicleId);
     }
   };
 

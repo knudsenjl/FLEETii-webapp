@@ -7,9 +7,9 @@
 // policy, deliberately, matching create-user.mts/delete-user.mts's approach
 // of doing all writes server-side — so requireAdmin() plus the costumer
 // check below is this function's actual authorization boundary.
-import { asNormalizedNumberString, asTrimmedString } from "../../src/lib/requestValidation.js";
+import { asNormalizedNumberString, asTrimmedString, asUuid } from "../../src/lib/requestValidation.js";
 import { getAdminClient } from "./_shared/adminClient.js";
-import { findRequestedDepartment } from "./_shared/departmentLookup.js";
+import { OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds, findRequestedDepartment } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { isAllowedRole } from "./_shared/userAccount.js";
 import { json } from "./_shared/http.js";
@@ -63,7 +63,7 @@ const functionHandler = async (req: Request) => {
     return json({ error: "Ugyldig anmodning." }, 400);
   }
 
-  const targetUserId = asTrimmedString(body.userId);
+  const targetUserId = asUuid(body.userId);
   if (!targetUserId) {
     return json({ error: "userId er påkrævet." }, 400);
   }
@@ -79,9 +79,9 @@ const functionHandler = async (req: Request) => {
   const [{ data: caller }, { data: target }] = await Promise.all([
     admin
       .from("user_profiles")
-      .select("costumer_id, role")
+      .select("costumer_id, department_id, role")
       .eq("user_id", authResult.userId)
-      .maybeSingle<{ costumer_id: string | null; role: string }>(),
+      .maybeSingle<{ costumer_id: string | null; department_id: string | null; role: string }>(),
     admin
       .from("user_profiles")
       .select("costumer_id, department_id, role, email")
@@ -125,10 +125,9 @@ const functionHandler = async (req: Request) => {
   // in particular never change their login email (see the updateUserById
   // call below) — regardless of whether the costumer-scoping check below
   // would otherwise pass. It normally wouldn't (a sysadm has no
-  // costumer of their own), EXCEPT while that sysadm has switched
-  // their own active department/costumer via switch-department.mts to
-  // browse a specific costumer — at that moment their costumer_id
-  // temporarily equals a regular admin's own, which would otherwise let
+  // costumer of their own), EXCEPT if a leftover scope pointer from
+  // the retired Data Filter still sets their costumer_id to a regular
+  // admin's own, which would otherwise let
   // that admin pass the check below and take over the platform admin's
   // account (change their email, then reset the password). Checked before
   // any mutation, including the email/role change further down.
@@ -142,26 +141,24 @@ const functionHandler = async (req: Request) => {
     if (departmentRequested && requestedDepartmentRow?.costumer_id !== caller.costumer_id) {
       return json({ error: "Ugyldig afdeling." }, 400);
     }
+    // Same rule as RLS's can_access_department (code review 2026-12-27, M1):
+    // a regular admin edits only users whose Hjemmeafdeling is one of the
+    // admin's own departments (Hjemmeafdeling + grants), and can only move
+    // them to one of those. Their own profile always counts. Before, any
+    // admin could edit any user of the costumer — including changing another
+    // department's admin's login email and then resetting their password.
+    const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+    const isSelf = targetUserId === authResult.userId;
+    if (!isSelf && !(target.department_id && ownDepartments.has(target.department_id))) {
+      return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+    }
+    if (departmentRequested && requestedDepartmentRow && requestedDepartmentRow.department_id !== target.department_id && !ownDepartments.has(requestedDepartmentRow.department_id)) {
+      return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+    }
   } else if (departmentRequested && !requestedDepartmentRow) {
     return json({ error: "Ugyldig afdeling." }, 400);
   }
   const requestedDepartmentId = requestedDepartmentRow?.department_id ?? null;
-
-  // Only touch auth.users' email if it actually changed — updateUserById
-  // still costs an Auth API call (and can still fail, e.g. the new address
-  // is already taken by a different account) even when nothing changed, so
-  // this skips it entirely for the common case of an unchanged email.
-  // Done BEFORE the user_profiles write so the two never disagree: if this
-  // fails, the profile row (including its email) is left untouched too.
-  if (email !== target.email) {
-    const { error: emailError } = await admin.auth.admin.updateUserById(targetUserId, {
-      email,
-      email_confirm: true,
-    });
-    if (emailError) {
-      return json({ error: emailError.message }, 400);
-    }
-  }
 
   // Refuse to demote the last remaining non-archived admin in a department,
   // or the last remaining "sysadm" platform-wide, out of that role —
@@ -171,6 +168,10 @@ const functionHandler = async (req: Request) => {
   // reassignment INTO it — the role check above never lets a change land on
   // "sysadm". Excludes already-archived holders from the count,
   // same reasoning as delete-user.mts.
+  //
+  // Runs BEFORE the login-email change below (code review M20): a 409 here
+  // used to arrive after auth.users already had the new email, leaving it
+  // out of sync with user_profiles.email.
   if (isAnyAdminRole(target.role) && target.role !== role) {
     let adminCountQuery = admin
       .from("user_profiles")
@@ -197,6 +198,25 @@ const functionHandler = async (req: Request) => {
     }
   }
 
+  // Only touch auth.users' email if it actually changed — updateUserById
+  // still costs an Auth API call (and can still fail, e.g. the new address
+  // is already taken by a different account) even when nothing changed, so
+  // this skips it entirely for the common case of an unchanged email.
+  // Done BEFORE the user_profiles write so the two never disagree: if this
+  // fails, the profile row (including its email) is left untouched too; if
+  // the profile write fails afterwards, this change is undone (below). And
+  // only after every refusal above, so a 4xx never leaves it half-done.
+  const emailChanged = email !== target.email;
+  if (emailChanged) {
+    const { error: emailError } = await admin.auth.admin.updateUserById(targetUserId, {
+      email,
+      email_confirm: true,
+    });
+    if (emailError) {
+      return json({ error: emailError.message }, 400);
+    }
+  }
+
   const { error: profileError } = await admin
     .from("user_profiles")
     .update({
@@ -219,6 +239,13 @@ const functionHandler = async (req: Request) => {
     .eq("user_id", targetUserId);
 
   if (profileError) {
+    // Undo the login-email change so auth.users and user_profiles keep the
+    // same address (code review M20). Best-effort: if even this fails, the
+    // 500 below reaches support, who can see both addresses in the log.
+    if (emailChanged && target.email) {
+      const { error: revertError } = await admin.auth.admin.updateUserById(targetUserId, { email: target.email, email_confirm: true });
+      if (revertError) console.error("[update-user] could not revert the login email after a failed profile write:", revertError.message);
+    }
     return json({ error: profileError.message }, 500);
   }
 

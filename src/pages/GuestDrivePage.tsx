@@ -9,7 +9,7 @@
 // the model below), the time card (Anvendelse, times, progress), the "Husk
 // at låse" reminder, and Lås / Lås op pinned at the bottom (two buttons, no
 // lock status, per the UI rules) — minus everything that needs an account
-// (Data Filter, Afslut/Rediger/Slet). Before the reservation starts the
+// (department choice, Afslut/Rediger/Slet). Before the reservation starts the
 // buttons are shown but greyed out, and they switch on by themselves at the
 // start time (see the refresh-at-boundary effect below).
 //
@@ -33,7 +33,7 @@ import { LeafletMap } from "../components/LeafletMap";
 import { MapOverlayMessage } from "../components/MapOverlayMessage";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 import { splitIsoDateTime } from "../lib/bookings";
-import { toUtcMs } from "../lib/time";
+import { formatDanishClock, toUtcMs } from "../lib/time";
 import { callFunction } from "../lib/callFunction";
 import { ScrollArea } from "../components/ScrollArea";
 
@@ -56,6 +56,8 @@ type GuestStatus = {
   accessFrom: string | null;
   accessUntil: string | null;
   serverNow: string;
+  /** The vehicle's connection while access is active (online null = it never reported), else null. */
+  connection: { online: boolean | null; updatedAt: string | null; offlineSince: string | null } | null;
   lock: { lockEnabled: boolean; unlockEnabled: boolean } | null;
   locked: boolean | null;
 };
@@ -162,6 +164,20 @@ export function GuestDrivePage() {
 
   /** The current time, for the time card's progress and "… tilbage" caption. */
   const nowIso = useNow();
+
+  /** Shown while the vehicle is offline (or never reported): since when, and how old the map position is. */
+  const connection = status?.access === "active" ? status.connection : null;
+  const offlineMessage = (() => {
+    if (!connection || connection.online === true) return null;
+    const since = connection.offlineSince ?? connection.updatedAt;
+    const head = connection.online === null
+      ? "Køretøjet har aldrig meldt sig online."
+      : since
+        ? `Køretøjet er offline siden ${formatDanishClock(since, nowIso)}.`
+        : "Køretøjet er offline.";
+    const positionAge = status?.position?.updatedAt ? ` Positionen på kortet er fra ${formatDanishClock(status.position.updatedAt, nowIso)}.` : "";
+    return `${head}${positionAge}`;
+  })();
   const vehicleTitle = status ? [status.brand, status.model].filter(Boolean).join(" ") || status.vehicleLabel : "";
   /** "Kunde/Afdeling", same slash style as PageHeader's "Afdeling: Kunde/Afdeling" line. */
   const scopeLine = status ? [status.costumerName, status.departmentName].filter(Boolean).join("/") : "";
@@ -236,6 +252,13 @@ export function GuestDrivePage() {
               </div>
 
               <BookingTimeCard purpose={status.usage ?? ""} model={bookingTimeCardModel(status.start, status.end, nowIso)} />
+
+              {/* Offline notice with data ages (UI rules; code review 2026-12-27): when the vehicle is offline, the map position may be out of date, so say since when. */}
+              {offlineMessage && (
+                <p role="status" className="text-sm font-semibold text-red-700">
+                  {offlineMessage}
+                </p>
+              )}
 
               {showLockButtons && (
                 <div role="note" className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-[14px] py-3 text-sm font-semibold text-amber-900">

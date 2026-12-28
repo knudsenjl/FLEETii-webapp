@@ -93,6 +93,8 @@ export type GuestBooking = {
     costumer_id: string | null;
     /** The vehicle's home department — whose use_vehicle_ident setting decides how the vehicle is labelled (same as VehicleDetailsPage.tsx). */
     department_id: string | null;
+    /** Set while an admin has blocked the vehicle ("Bloker køretøj"); guest-vehicle-lock.mts then refuses Lås op. */
+    blocked_at: string | null;
   } | null;
 };
 
@@ -108,26 +110,29 @@ type GuestRow = {
     usage: string | null;
     is_guest: boolean;
     vehicle_profiles: GuestBooking["vehicle"];
-    departments: { name: string | null; costumers: { name: string | null } | null } | null;
+    departments: { name: string | null; costumers: { name: string | null; deactivated_at: string | null } | null } | null;
   } | null;
 };
 
 /**
  * Looks up the drop-in booking for a raw token (hashing it first) via the
- * service-role client. Returns null for an unknown token, or one whose
- * booking is somehow not a drop-in any more — the caller answers both with
- * the same neutral error. Throws on a DB error.
+ * service-role client. Returns null for an unknown token, for one whose
+ * booking is somehow not a drop-in any more, and for a booking whose
+ * costumer is deactivated ("Deaktiver kunde" also ends every guest link, so
+ * a guest can't keep unlocking the costumer's car) — the caller answers all
+ * of them with the same neutral error. Throws on a DB error.
  */
 async function findGuestBookingByToken(admin: SupabaseClient, token: string): Promise<GuestBooking | null> {
   const { data, error } = await admin
     .from("booking_guests")
     .select(
-      "booking_id, revoked_at, anonymized_at, bookings(booking_id, vehicle_id, start, end, usage, is_guest, vehicle_profiles(number_plate, vehicle_ident, brand, model, costumer_id, department_id), departments(name, costumers(name)))",
+      "booking_id, revoked_at, anonymized_at, bookings(booking_id, vehicle_id, start, end, usage, is_guest, vehicle_profiles(number_plate, vehicle_ident, brand, model, costumer_id, department_id, blocked_at), departments(name, costumers(name, deactivated_at)))",
     )
     .eq("token_hash", hashGuestToken(token))
     .maybeSingle<GuestRow>();
   if (error) throw new Error(`Kunne ikke slå adgangen op: ${error.message}`);
   if (!data?.bookings || !data.bookings.is_guest) return null;
+  if (data.bookings.departments?.costumers?.deactivated_at) return null;
   const b = data.bookings;
   return {
     booking_id: b.booking_id,

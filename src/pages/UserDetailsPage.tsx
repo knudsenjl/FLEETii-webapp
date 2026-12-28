@@ -79,8 +79,8 @@ type ProfileRow = {
  *
  * A sysadm has no costumerId of their own, so creating a brand-new
  * user (never editing an existing one — see targetCostumerId) reads its
- * target costumer straight from the global header's own costumerId/
- * costumerName ("Data Filter", PageHeader.tsx): a read-only "Kunde" row
+ * target costumer straight from the page's own costumerId/
+ * costumerName (the page's department choice — lib/pageScope.ts): a read-only "Kunde" row
  * shows which one, and reaching the create form with the header fully
  * unscoped ("Alle") redirects to "/admin" instead. Nothing else on the page
  * (the Afdeling(er)/Hjemmeafdeling options) can load until targetCostumerId
@@ -115,10 +115,23 @@ type ProfileRow = {
  * didn't have before this unification.
  */
 export function UserDetailsPage() {
-  const { profile, costumerId, costumerName, afdelingId, afdeling, availableDepartments, refreshProfile } = useAuth();
+  const { profile, costumerId, costumerName, afdelingId, afdeling, availableDepartments, refreshProfile, withCurrentScope } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { userId } = useParams<{ userId: string }>();
+  /**
+   * Goes back to the Brugere list (/department), replacing this entry, with
+   * the list's own department choice restored — DepartmentPage hands it over
+   * as `returnTo` (lib/pageScope.ts copyPageScope), "Alle mine afdelinger"
+   * included. Without it a sysadm lost their Kunde (and was sent on to
+   * /admin) and an admin landed on the Hjemmeafdeling after every save.
+   * Reached some other way (direct URL, own profile …), it falls back to this
+   * page's own scope. `extra` is merged in (the create flow's emailWarning).
+   */
+  const returnToUserList = (extra?: Record<string, unknown>) => {
+    const returnTo = (location.state as { returnTo?: Record<string, unknown> } | null)?.returnTo;
+    navigate("/department", { replace: true, state: { ...(returnTo ?? withCurrentScope()), ...extra } });
+  };
   /** True when the requested :userId is the logged-in viewer's own row — the self-view/personal-settings case (see this component's own doc comment). */
   const isSelf = Boolean(userId) && userId === profile?.user_id;
   /** A plain "user" (or any non-admin role) requesting someone ELSE's :userId — never allowed, since ProtectedRoute's own check (App.tsx) can't express "admin OR your own row" and had to be loosened to let self-view through at all. Rendered as ForbiddenNotice further down, once past the hooks section. */
@@ -140,8 +153,8 @@ export function UserDetailsPage() {
    * the app for a sysadm to correct their own name, e-mail or phone). They
    * get the same own-profile edit as an admin, but ONLY for those personal
    * fields: Afdeling(er)/Hjemmeafdeling stay read-only and are never sent or
-   * saved, since a sysadm's department fields are only the Data Filter
-   * pointer, not a real home department (see departmentReadOnly).
+   * saved, since a sysadm's department fields are at most a leftover scope
+   * pointer from the retired Data Filter, not a real home department (see departmentReadOnly).
    */
   const isSysadmSelf = isSelf && isSysadmRole(profile?.role);
   /** Self-view's profile fields stay read-only for everyone else looking at their own row (a regular user). */
@@ -161,7 +174,8 @@ export function UserDetailsPage() {
    * shows.
    */
   const creatingSysadm = !userId && Boolean(navState?.createSysadm) && isSysadmRole(profile?.role);
-  const [fetchedUser, setFetchedUser] = useState<ProfileRow | null>(null);
+  /** The user as just read from the database: undefined until that read has answered, null if not found/not visible. Wins over stateUser once it has arrived (code review M17) — see `user` below. */
+  const [fetchedUser, setFetchedUser] = useState<ProfileRow | null | undefined>(undefined);
   /** Starts true whenever a fetch-by-id will actually run (userId present, no stateUser) — NOT just false-by-default. The redirect-on-missing-user effect below and this page's own fetch effect both run in the SAME passive-effects pass on mount; if this started false, the redirect effect would see the pre-fetch "not loading, no user" state and bounce to /department before the fetch's setUserLoading(true) had any chance to take effect for that pass. Every existing caller (DepartmentPage) masked this by always passing router state, so `user` was already truthy and the redirect's `!user` check short-circuited — this only surfaces for a caller that navigates here by id alone (e.g. BookingDetailsPage's "Bruger" link, or a raw bookmark/refresh). */
   const [userLoading, setUserLoading] = useState(() => Boolean(userId) && !stateUser && !isSelf);
   /** Self-view's own "row" — built straight from AuthContext's own profile/afdeling/afdelingId rather than fetched, so self-view never needs a round-trip (and works even where user_profiles' SELECT RLS might otherwise be scoped away from the viewer's own admin-facing query shape). Takes priority over stateUser/fetchedUser whenever isSelf. Memoized on the underlying primitive fields (NOT just `isSelf && profile`) — every effect below keyed on `[user]` (grants loading, isLastAdmin, …) re-runs whenever this reference changes, so a fresh object literal every render here would re-trigger every one of them on every render, forever (grantsLoading flips true→false in a loop, which is exactly the Afdeling(er) "Indlæser…" flicker this used to cause). */
@@ -174,9 +188,9 @@ export function UserDetailsPage() {
             full_name: profile.full_name,
             phone: profile.phone,
             user_ident: profile.user_ident,
-            // The HOME department (profile.department_id), not the one
-            // currently active in the Data Filter (afdelingId) — see
-            // AuthContext.tsx's Profile.department_id/active_department_id.
+            // The HOME department (profile.department_id), not the page's
+            // department (afdelingId) — see AuthContext.tsx's
+            // Profile.department_id.
             // availableDepartments always contains it (the home department
             // is self-healed into the user's own grants); falls back to
             // afdeling only while that list is still loading.
@@ -204,7 +218,14 @@ export function UserDetailsPage() {
       afdelingId,
     ],
   );
-  const user = selfAsProfileRow ?? stateUser ?? fetchedUser;
+  /**
+   * Self-view first; otherwise the fresh database row as soon as it has
+   * arrived, the router state (a snapshot from the list page, possibly
+   * stale after a refresh or a back-navigation) only until then — so
+   * Opdater never writes old values over someone else's change (code
+   * review M17).
+   */
+  const user = selfAsProfileRow ?? (fetchedUser !== undefined ? fetchedUser : stateUser);
 
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
@@ -237,12 +258,14 @@ export function UserDetailsPage() {
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Whether the Hjemmeafdeling "?" pop-up is open (stays open until toggled or a tap outside). */
   const [homeInfoOpen, setHomeInfoOpen] = useState(false);
-  /** Fetch-by-id fallback for a direct URL/refresh/bookmark to "/user-details/:userId" (no router state) — skipped entirely when stateUser is already present. Includes blocked users (deleted_at set) — unlike DepartmentPage's own list, this page needs to reach them so "Genetabler brugers adgang" is reachable — and is naturally scoped to the admin's own department (or any, for a sysadm) by user_profiles' SELECT RLS policy — a userId outside it just resolves to null, same as "not found". */
+  /** Always (re)reads the user by id — also when router state came along (code review M17: that state can be stale), and again whenever new router state arrives. Includes blocked users (deleted_at set) — unlike DepartmentPage's own list, this page needs to reach them so "Genetabler brugers adgang" is reachable — and is naturally scoped to the admin's own department (or any, for a sysadm) by user_profiles' SELECT RLS policy — a userId outside it just resolves to null, same as "not found". */
   useEffect(() => {
-    if (stateUser || !userId || isSelf || forbiddenOtherUser) return;
+    if (!userId || isSelf || forbiddenOtherUser) return;
 
     let cancelled = false;
-    setUserLoading(true);
+    setFetchedUser(undefined);
+    // Only "loading" while there's nothing to show; with stateUser the page renders it meanwhile.
+    setUserLoading(!stateUser);
     void supabase
       .from("user_profiles")
       .select(
@@ -261,8 +284,14 @@ export function UserDetailsPage() {
         deleted_at: string | null;
         departments: { name: string } | null;
       }>()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return;
+        // A failed read keeps the router state's row (if any) rather than treating the user as gone.
+        if (error) {
+          if (!stateUser) setFetchedUser(null);
+          setUserLoading(false);
+          return;
+        }
         setFetchedUser(
           data
             ? {
@@ -313,7 +342,7 @@ export function UserDetailsPage() {
   // via this fetch regardless, so there's nothing "missing" to redirect on).
   useEffect(() => {
     if (userId && !user && !userLoading && !forbiddenOtherUser) {
-      navigate("/department", { replace: true });
+      returnToUserList();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, user, userLoading, forbiddenOtherUser, navigate]);
@@ -325,7 +354,7 @@ export function UserDetailsPage() {
   const [grantsLoading, setGrantsLoading] = useState(true);
   const [grantsError, setGrantsError] = useState<string | null>(null);
 
-  /** A sysadm has no costumerId of their own (platform-wide role) — for a brand-new user, targetCostumerId below just follows the global header's own costumerId (useAuth() — see "Data Filter", PageHeader.tsx), never an in-page picker. Not shown/needed when editing an existing user (their own costumer_id, fetched above, is authoritative), nor for a regular admin (always their own costumerId). */
+  /** A sysadm has no costumerId of their own (platform-wide role) — for a brand-new user, targetCostumerId below just follows the page's own costumerId (useAuth() — see lib/pageScope.ts), never an in-page picker. Not shown/needed when editing an existing user (their own costumer_id, fetched above, is authoritative), nor for a regular admin (always their own costumerId). */
   const isSysadm = isSysadmRole(profile?.role);
   /** The costumer departmentOptions (and thus the whole Afdeling(er)/Hjemmeafdeling picker) is scoped to — the edited user's OWN costumer when editing (never the viewing admin's), otherwise the header's own current costumerId (authoritative for both roles when creating). */
   const targetCostumerId = user ? (user.costumer_id ?? costumerId) : costumerId;
@@ -487,7 +516,7 @@ export function UserDetailsPage() {
     (isSysadmSelf || creatingSysadm || department.trim().length > 0) &&
     role.trim().length > 0 &&
     // A brand-new user created by a sysadm needs a real targetCostumerId
-    // (from the global header — see this component's own doc comment) —
+    // (the page's own Kunde — see this component's own doc comment) —
     // there's no viewer-own costumer to fall back to, and missing one must
     // block submission rather than silently creating the user with no
     // departmentOptions at all. In practice the redirect effect above
@@ -496,7 +525,7 @@ export function UserDetailsPage() {
     (user || !isSysadm || Boolean(targetCostumerId));
 
   // isSelf reads straight off profile.department_id (the HOME department —
-  // never afdelingId, which is the Data Filter's ACTIVE department; available
+  // never afdelingId, which is the page's department; available
   // synchronously on the very first render) rather than
   // departmentOptions/department — departmentOptions itself only resolves
   // once its own fetch effect completes, which would otherwise leave
@@ -520,7 +549,7 @@ export function UserDetailsPage() {
       ? departmentOptions.find((d) => d.department_id === [...userDepartmentIds][0])
       : undefined;
 
-  /** True when a regular admin (never a sysadm — see [[project_admin_costumer_wide_user_edit_scope]] for why the underlying edit itself stays ALLOWED costumer-wide regardless) is about to update an EXISTING user whose own departments (userDepartmentIds — self-healed to always include their home department, see the effect above) don't overlap AT ALL with the viewing admin's own granted departments (availableDepartments, from useAuth() — "Data Filter"'s own Afdeling <select> list). Purely informational — surfaced as an extra warning line in the "Opdater bruger" ConfirmDialog below, not a block, since the server-side authorization boundary is (and stays) the whole costumer, not the admin's own grants. userDepartmentIds.size > 0 guards against a false positive while it's still loading/hasn't self-healed yet. */
+  /** True when a regular admin (never a sysadm — see [[project_admin_costumer_wide_user_edit_scope]] for why the underlying edit itself stays ALLOWED costumer-wide regardless) is about to update an EXISTING user whose own departments (userDepartmentIds — self-healed to always include their home department, see the effect above) don't overlap AT ALL with the viewing admin's own granted departments (availableDepartments, from useAuth() — the title-bar Afdeling dropdown's own list). Purely informational — surfaced as an extra warning line in the "Opdater bruger" ConfirmDialog below, not a block, since the server-side authorization boundary is (and stays) the whole costumer, not the admin's own grants. userDepartmentIds.size > 0 guards against a false positive while it's still loading/hasn't self-healed yet. */
   const isCrossingDepartmentBoundary =
     isDepartmentAdmin(profile?.role) &&
     !isSelf &&
@@ -607,7 +636,7 @@ export function UserDetailsPage() {
 
     setIsSubmitting(false);
     setPendingAction(null);
-    navigate("/department", { replace: true });
+    returnToUserList();
   };
 
   /** Reverses handleDelete via unblock-user.mts — lifts the Auth ban and clears deleted_at, then returns to DepartmentPage. No "last admin" pre-check needed here, unlike handleDelete: restoring access only ever adds admin coverage back, never removes it. */
@@ -634,7 +663,7 @@ export function UserDetailsPage() {
 
     setIsSubmitting(false);
     setPendingAction(null);
-    navigate("/department", { replace: true });
+    returnToUserList();
   };
 
   /** canEditOwnProfile only: whether any own-profile field or department grant differs from what's saved — enables the own-profile Fortryd/Opdater pair. */
@@ -683,7 +712,7 @@ export function UserDetailsPage() {
           phone: phone || null,
           user_ident: userIdent.trim() || null,
           // Omitted entirely for a sysadm's own row — update-user.mts then
-          // leaves department_id/costumer_id (their Data Filter pointer)
+          // leaves department_id/costumer_id (their leftover scope pointer from the retired Data Filter)
           // untouched.
           department: isSysadmSelf ? null : department || null,
           // The id is what the server actually resolves (names are only unique per costumer); the name stays for older server versions.
@@ -710,7 +739,7 @@ export function UserDetailsPage() {
     // actually saw or touched. Mirrors HandleVehiclePage.tsx's own
     // vehicle_departments reconciliation. Skipped for a sysadm's own row: a
     // sysadm has no department grants, and the home-department self-heal
-    // effect above would otherwise write one for their Data Filter pointer.
+    // effect above would otherwise write one for their leftover scope pointer from the retired Data Filter.
     if (!grantsError && !isSysadmSelf) {
       const toAdd = [...userDepartmentIds].filter((id) => !originalUserDepartmentIds.has(id));
       const toRemove = [...originalUserDepartmentIds].filter((id) => !userDepartmentIds.has(id));
@@ -762,13 +791,13 @@ export function UserDetailsPage() {
 
     setIsSubmitting(false);
     setPendingAction(null);
-    navigate("/department", { replace: true });
+    returnToUserList();
   };
 
   /** Calls create-user with the form's values, authenticated with the current session's access token, then seeds user_departments., then saves the Tilladelser card's draft under the new user's id (RettighederSettings' save(newUserId)). Shows the server's error message (or a generic connection-failure one) inline on failure. */
   const handleConfirm = async () => {
     if (pendingAction === "close") {
-      navigate("/department", { replace: true });
+      returnToUserList();
       return;
     }
 
@@ -848,7 +877,7 @@ export function UserDetailsPage() {
 
       setIsSubmitting(false);
       setPendingAction(null);
-      navigate("/department", { replace: true, state: { emailWarning: result.emailSent === false } });
+      returnToUserList({ emailWarning: result.emailSent === false });
       return;
     } catch {
       setSubmitError("Kunne ikke kontakte serveren. Prøv igen senere.");
@@ -886,7 +915,7 @@ export function UserDetailsPage() {
         <option value="">Vælg rolle</option>
         <option value="user">Bruger</option>
         <option value="admin">Administrator</option>
-        {/* Drop-in reservations only (supabase/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
+        {/* Drop-in reservations only (supabase/applied/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
         <option value="receptionist">Receptionist</option>
         {/* Shown only so a sysadm's own role displays (and is sent back unchanged — update-user.mts accepts an unchanged "sysadm"); it can't be picked for anyone else. */}
         {role === "sysadm" && (
@@ -1059,7 +1088,7 @@ export function UserDetailsPage() {
                 {!user && isSysadm && !creatingSysadm && (
                   // sysadm-only "Ny bruger" Kunde line — read-only display,
                   // not a picker: targetCostumerId already follows the global
-                  // header's own costumerId ("Data Filter", PageHeader.tsx),
+                  // header's own costumerId (the page's department choice — lib/pageScope.ts),
                   // so there's nothing left to choose here, just to confirm.
                   <DetailRow label="Kunde">{targetCostumerName ?? "—"}</DetailRow>
                 )}

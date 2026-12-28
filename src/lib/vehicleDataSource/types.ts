@@ -86,4 +86,6 @@ export interface VehicleGPS2Hire {
 export interface VehicleDataSource {
   getVehicles(): Promise<Vehicle2Hire[]>;
   getGpsPositions(): Promise<VehicleGPS2Hire[]>;
+  /** One vehicle and its position (null where there is none, e.g. a deleted vehicle) — for a details page's refresh, which used to re-read the whole fleet (code review 2026-12-27, L16). */
+  getVehicle(vehicleId: string): Promise<{ vehicle: Vehicle2Hire | null; gps: VehicleGPS2Hire | null }>;
 }

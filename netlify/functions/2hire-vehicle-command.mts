@@ -28,8 +28,10 @@ import { isAnyAdminRole, isSysadmRole, requireUser } from "./_shared/serverAuth.
 import { sendGenericCommand, type TwoHireGenericCommand } from "./_shared/twoHireClient.js";
 import { resolveTwoHireCredentials, twoHireErrorStatus } from "./_shared/twoHireCredentials.js";
 import { anyOwnBookingAllows, loadLockContext } from "./_shared/vehicleLock.js";
+import { OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds, isVehicleInDepartments } from "./_shared/departmentLookup.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
+import { asUuid } from "../../src/lib/requestValidation.js";
 
 const VALID_COMMANDS: readonly TwoHireGenericCommand[] = ["locate"];
 
@@ -39,7 +41,7 @@ const functionHandler = async (req: Request) => {
   }
 
   const body = (await req.json().catch(() => null)) as { vehicleId?: string; command?: string } | null;
-  const vehicleId = body?.vehicleId;
+  const vehicleId = asUuid(body?.vehicleId);
   const command = body?.command;
   if (!vehicleId || !command) {
     return json({ error: "vehicleId og command er påkrævet." }, 400);
@@ -71,9 +73,9 @@ const functionHandler = async (req: Request) => {
         .maybeSingle<{ costumer_id: string | null }>(),
       admin
         .from("user_profiles")
-        .select("role, costumer_id, deleted_at")
+        .select("role, costumer_id, department_id, deleted_at")
         .eq("user_id", authResult.userId)
-        .maybeSingle<{ role: string; costumer_id: string | null; deleted_at: string | null }>(),
+        .maybeSingle<{ role: string; costumer_id: string | null; department_id: string | null; deleted_at: string | null }>(),
     ]);
     if (vehicleError) {
       return json({ error: `Kunne ikke slå køretøjet op: ${vehicleError.message}` }, 500);
@@ -105,7 +107,14 @@ const functionHandler = async (req: Request) => {
       if (!caller?.costumer_id || caller.costumer_id !== vehicle?.costumer_id) {
         return json({ error: "Du har ikke adgang til dette køretøj." }, 403);
       }
-      if (!isAdmin) {
+      if (isAdmin) {
+        // Same rule as RLS (can_access_department): only vehicles of the
+        // admin's own departments (code review 2026-12-27, M1).
+        const ownDepartments = await findOwnDepartmentIds(admin, { userId: authResult.userId, departmentId: caller.department_id });
+        if (!(await isVehicleInDepartments(admin, vehicleId, ownDepartments))) {
+          return json({ error: OUTSIDE_OWN_DEPARTMENTS_ERROR }, 403);
+        }
+      } else {
         // Same audience as Lås/Lås op: allowed
         // only if one of the caller's own bookings on this vehicle currently
         // has lock or unlock enabled (see set-vehicle-lock.mts's identical

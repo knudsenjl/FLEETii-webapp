@@ -275,7 +275,7 @@ check is UX only, never the actual security boundary):
   and manages drop-in reservations only, in their own department(s) (home
   department + `user_departments` grants): edit, cancel, resend/revoke the
   guest link, lock/unlock within the guest's window. Lands on `/reception`.
-  Database side in `supabase/receptionist_role_add.sql`, undone by
+  Database side in `supabase/applied/receptionist_role_add.sql`, undone by
   `receptionist_role_remove.sql`.
 
 Drop-in guests are not a role: they have no account and only reach the two

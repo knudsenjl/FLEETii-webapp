@@ -1,0 +1,22 @@
+# Weekly dependency-update PRs (code review 2026-12-27, M27). npm packages
+# are grouped into one PR per week for minor/patch updates, so the PR list
+# stays small; major updates come one PR each, since they can break things.
+# GitHub Actions versions (actions/checkout etc.) are kept current too.
+# Security updates are separate: they arrive as soon as an advisory is
+# published, if "Dependabot security updates" is on in the repo settings.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

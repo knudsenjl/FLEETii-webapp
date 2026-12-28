@@ -1,6 +1,6 @@
 // The "FLEETii" costumer: FLEETii's own internal costumer row, as opposed to
 // a real paying costumer. Sysadms have no costumer of their own (their
-// costumer_id is only a Data Filter pointer — see CLAUDE.md), so this is the
+// costumer_id is only a leftover scope pointer from the retired Data Filter — see CLAUDE.md), so this is the
 // costumer the app treats as their "home" for display purposes, e.g.
 // DepartmentPage.tsx's own "Systemadministratorer" table.
 //
