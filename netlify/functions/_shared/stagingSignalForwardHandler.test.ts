@@ -1,7 +1,9 @@
 // Tests for staging-signal-forward.mts: staging only, signed and fresh only,
 // mirror customers' cars only, and a stored reading moves the live map.
+// Kept in _shared/ on purpose: Netlify deploys every file directly in
+// netlify/functions/ as a Function, test files included.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signForward, FORWARD_SIGNATURE_HEADER, FORWARD_TIMESTAMP_HEADER } from "./_shared/signalForward.js";
+import { signForward, FORWARD_SIGNATURE_HEADER, FORWARD_TIMESTAMP_HEADER } from "./signalForward.js";
 
 const state = vi.hoisted(() => ({
   staging: true,
@@ -11,11 +13,11 @@ const state = vi.hoisted(() => ({
   broadcast: vi.fn(),
 }));
 
-vi.mock("./_shared/environment.js", () => ({ isStagingEnvironment: () => state.staging }));
-vi.mock("./_shared/errorReport.js", () => ({ withErrorReporting: (_name: string, handler: unknown) => handler }));
-vi.mock("./_shared/fleetBroadcast.js", () => ({ broadcastToFleetTopics: state.broadcast }));
-vi.mock("./_shared/persistVehicleSignal.js", () => ({ recordSignalReading: state.record }));
-vi.mock("./_shared/adminClient.js", () => ({
+vi.mock("./environment.js", () => ({ isStagingEnvironment: () => state.staging }));
+vi.mock("./errorReport.js", () => ({ withErrorReporting: (_name: string, handler: unknown) => handler }));
+vi.mock("./fleetBroadcast.js", () => ({ broadcastToFleetTopics: state.broadcast }));
+vi.mock("./persistVehicleSignal.js", () => ({ recordSignalReading: state.record }));
+vi.mock("./adminClient.js", () => ({
   getAdminClient: () => ({
     ok: true,
     admin: {
@@ -33,7 +35,7 @@ vi.mock("./_shared/adminClient.js", () => ({
   }),
 }));
 
-const { default: handler } = await import("./staging-signal-forward.mts");
+const { default: handler } = await import("../staging-signal-forward.mts");
 
 const secret = "f".repeat(40);
 const body = JSON.stringify({
