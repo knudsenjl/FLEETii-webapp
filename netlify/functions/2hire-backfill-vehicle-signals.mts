@@ -32,7 +32,7 @@ import {
   TRACKED_SPECIFIC_SIGNALS,
   type TwoHireCredentials,
 } from "./_shared/twoHireClient.js";
-import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
+import { loadMirroredVehicleIds, resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
@@ -110,11 +110,13 @@ const functionHandler = async (req: Request) => {
   // run), so one transient DB error doesn't fail every remaining pair of that
   // costumer — the next pair simply tries again.
   const credentialsByCostumer = new Map<string, Promise<TwoHireCredentials>>();
-  const credentialsFor = (costumerId: string | null) => {
-    const key = costumerId ?? "";
+  // A mirror customer's mirrored cars (staging) use another login than its other cars, so they get their own entry.
+  const mirroredVehicleIds = await loadMirroredVehicleIds(admin);
+  const credentialsFor = (costumerId: string | null, vehicleId: string) => {
+    const key = `${costumerId ?? ""}|${mirroredVehicleIds.has(vehicleId)}`;
     let cached = credentialsByCostumer.get(key);
     if (!cached) {
-      cached = resolveTwoHireCredentials(admin, { costumerId, allowMirror: true }); // reads only
+      cached = resolveTwoHireCredentials(admin, { costumerId, vehicleId, allowMirror: true }); // reads only
       credentialsByCostumer.set(key, cached);
       cached.catch(() => {
         if (credentialsByCostumer.get(key) === cached) credentialsByCostumer.delete(key);
@@ -136,7 +138,7 @@ const functionHandler = async (req: Request) => {
 
   await mapWithConcurrency(missingPairs, CONCURRENT_REQUESTS, async ({ vehicle, target }) => {
     try {
-      const credentials = await credentialsFor(vehicle.costumer_id);
+      const credentials = await credentialsFor(vehicle.costumer_id, vehicle.vehicle_id);
       const reading = await fetchOne(target, vehicle.vehicle_id, credentials);
       if (!reading) {
         noData += 1;

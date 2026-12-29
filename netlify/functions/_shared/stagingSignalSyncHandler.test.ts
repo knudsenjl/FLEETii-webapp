@@ -54,10 +54,13 @@ describe("staging-signal-sync during a staging refresh", () => {
 
   it("goes on as usual when no refresh is running", async () => {
     state.paused = false;
-    // The first table read answers with no source customers, which ends the run early.
-    state.from.mockReturnValue({ select: () => ({ or: async () => ({ data: [], error: null }) }) });
+    // No copied customers and no mirrored cars, which ends the run early.
+    const empty = { data: [], error: null };
+    state.from.mockReturnValue({ select: () => ({ eq: async () => empty, in: async () => empty, returns: async () => empty }) });
     const res = await handler();
     expect(res.status).toBe(204);
     expect(state.from).toHaveBeenCalledWith("costumers");
+    expect(state.from).toHaveBeenCalledWith("staging_mirrored_vehicles");
+    expect(state.pgConnect).not.toHaveBeenCalled();
   });
 });

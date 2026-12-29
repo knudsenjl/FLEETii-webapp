@@ -25,9 +25,12 @@
 //   no 2hire credentials, copied drop-in links stop working.
 // - Mirror customers (live demo customer, 2026-12-28): a staging demo
 //   customer with costumers.mirror_of_costumer_id gets that production
-//   customer's cars (same vehicle ids) and 2hire credentials, while keeping
-//   its own departments, users, bookings and settings. The production
-//   customer itself is not copied. See mirrorSteps().
+//   customer's cars (same vehicle ids), while keeping its own departments,
+//   users, bookings and settings. The production customer itself is not
+//   copied. Which cars are mirrored is kept per car since 2026-12-29
+//   (staging_mirrored_vehicles, with production's 2hire login in
+//   staging_mirror_credentials; supabase/staging_mirrored_vehicles.sql), so
+//   the demo customer's other cars, and its own 2hire login, are left alone.
 // Nothing personal is printed: only counts and table names.
 import pg from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
@@ -221,11 +224,9 @@ export function previousCopySteps() {
     ["(signal writes paused)", "lock table public.vehicle_signal_history, public.vehicle_signals_latest in exclusive mode"],
     ["(old customers)", "create temp table old_costumers on commit drop as select costumer_id as id from public.costumers where not demo"],
     [
-      "(mirror customers' cars)",
+      "(mirrored cars)",
       `create temp table old_mirror_vehicles on commit drop as
-         select v.vehicle_id as id from public.vehicle_profiles v
-           join public.costumers c on c.costumer_id = v.costumer_id
-          where c.demo and c.mirror_of_costumer_id is not null`,
+         select vehicle_id as id from public.staging_mirrored_vehicles`,
     ],
     // The mirrored cars stay (staging bookings point at them), but their
     // signals are copied from production again, like the copied cars'.
@@ -364,19 +365,26 @@ export function prepareSteps() {
   return [
     [
       "mirror customers",
+      // A new car joins the department with the most mirrored cars; before
+      // there are any, the first department by name.
       `create temp table mirror_map on commit drop as
          select c.costumer_id as staging_id, c.mirror_of_costumer_id as prod_id,
                 (select d.department_id from public.departments d
-                  where d.costumer_id = c.costumer_id order by d.name, d.department_id limit 1) as first_department_id
+                  where d.costumer_id = c.costumer_id
+                  order by (select count(*) from public.vehicle_profiles v
+                             join public.staging_mirrored_vehicles m on m.vehicle_id = v.vehicle_id
+                            where v.department_id = d.department_id) desc, d.name, d.department_id
+                  limit 1) as new_car_department_id
            from public.costumers c
           where c.demo and c.mirror_of_costumer_id is not null`,
     ],
     [
       "mirror customers: production's 2hire credentials",
-      `update public.costumers c
-          set twohire_client_id = s.twohire_client_id, twohire_client_secret = s.twohire_client_secret
+      `insert into public.staging_mirror_credentials (costumer_id, client_id, client_secret)
+       select m.staging_id, s.twohire_client_id, s.twohire_client_secret
          from mirror_map m join src_public_costumers s on s.costumer_id = m.prod_id
-        where c.costumer_id = m.staging_id`,
+        where s.twohire_client_id is not null and s.twohire_client_secret is not null
+       on conflict (costumer_id) do update set client_id = excluded.client_id, client_secret = excluded.client_secret`,
     ],
     [
       "mirrored cars",
@@ -386,14 +394,14 @@ export function prepareSteps() {
     ],
     [
       // A car already in the demo customer keeps its staging department; a
-      // new one goes into the customer's first department (by name).
+      // new one goes where mirror_map says.
       "(mirrored cars: placed in the demo customer)",
       `update src_mirror_vehicles s
           set costumer_id = s.mirror_costumer_id,
               department_id = coalesce(
                 (select p.department_id from public.vehicle_profiles p
                   where p.vehicle_id = s.vehicle_id and p.costumer_id = s.mirror_costumer_id),
-                (select m.first_department_id from mirror_map m where m.staging_id = s.mirror_costumer_id))`,
+                (select m.new_car_department_id from mirror_map m where m.staging_id = s.mirror_costumer_id))`,
     ],
     ["(mirrored cars: out of the plain copy)", "delete from src_public_vehicle_profiles where vehicle_id in (select vehicle_id from src_mirror_vehicles)"],
     [
@@ -524,12 +532,14 @@ export function prepareSteps() {
 
 /**
  * Removes the cars that have left a mirrored production customer from its
- * staging mirror, with their staging bookings (and drop-in rows) and
+ * staging mirror (mirrored cars only: the demo customer's own test cars are
+ * never touched), with their staging bookings (and drop-in rows) and
  * department grants; their signals are already gone (previousCopySteps).
  * Runs after prepareSteps, with foreign keys on.
  */
 export function mirrorRemovalSteps() {
   const gone = `(select v.vehicle_id from public.vehicle_profiles v
+                  join public.staging_mirrored_vehicles mv on mv.vehicle_id = v.vehicle_id
                   join mirror_map m on m.staging_id = v.costumer_id
                  where not exists (select 1 from src_mirror_vehicles s where s.vehicle_id = v.vehicle_id))`;
   return [
@@ -542,6 +552,10 @@ export function mirrorRemovalSteps() {
   ];
 }
 
+/** Marks the cars that were just upserted as mirrored (see upsertMirroredVehicles). */
+export const MARK_MIRRORED_SQL =
+  "insert into public.staging_mirrored_vehicles (vehicle_id) select vehicle_id from src_mirror_vehicles on conflict (vehicle_id) do nothing";
+
 /**
  * Inserts or updates the mirrored cars in their demo customers (see
  * prepareSteps); production's car details win, the staging placement was set
@@ -550,7 +564,8 @@ export function mirrorRemovalSteps() {
  * customer's departments and are left out, and the app's vehicle lists
  * (VehicleContext) read the links, not vehicle_profiles.department_id, so
  * without this the cars were counted but never listed (2026-12-28). Links
- * staging already has are kept. Triggers are off at this point (see main).
+ * staging already has are kept. Last, the cars are marked as mirrored
+ * (staging_mirrored_vehicles). Triggers are off at this point (see main).
  */
 async function upsertMirroredVehicles(staging, columns) {
   const names = columns["public.vehicle_profiles"];
@@ -567,6 +582,7 @@ async function upsertMirroredVehicles(staging, columns) {
      on conflict (vehicle_id, department_id) do nothing`,
   );
   log(`mirrored cars linked to their department: ${links.rowCount ?? 0} new`);
+  await staging.query(MARK_MIRRORED_SQL);
   return result.rowCount ?? 0;
 }
 

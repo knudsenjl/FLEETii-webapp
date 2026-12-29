@@ -1,5 +1,5 @@
 // Tests for staging-signal-forward.mts: staging only, signed and fresh only,
-// mirror customers' cars only, and a stored reading moves the live map.
+// mirrored cars only, and a stored reading moves the live map.
 // Kept in _shared/ on purpose: Netlify deploys every file directly in
 // netlify/functions/ as a Function, test files included.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,8 +7,7 @@ import { signForward, FORWARD_SIGNATURE_HEADER, FORWARD_TIMESTAMP_HEADER } from 
 
 const state = vi.hoisted(() => ({
   staging: true,
-  vehicleCostumer: "c-mirror" as string | null,
-  mirrorOf: "prod-fleetii" as string | null,
+  mirrored: true,
   record: vi.fn(),
   broadcast: vi.fn(),
 }));
@@ -17,22 +16,9 @@ vi.mock("./environment.js", () => ({ isStagingEnvironment: () => state.staging }
 vi.mock("./errorReport.js", () => ({ withErrorReporting: (_name: string, handler: unknown) => handler }));
 vi.mock("./fleetBroadcast.js", () => ({ broadcastToFleetTopics: state.broadcast }));
 vi.mock("./persistVehicleSignal.js", () => ({ recordSignalReading: state.record }));
-vi.mock("./adminClient.js", () => ({
-  getAdminClient: () => ({
-    ok: true,
-    admin: {
-      from: (table: string) => ({
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () =>
-              table === "vehicle_profiles"
-                ? { data: state.vehicleCostumer ? { costumer_id: state.vehicleCostumer } : null, error: null }
-                : { data: { mirror_of_costumer_id: state.mirrorOf }, error: null },
-          }),
-        }),
-      }),
-    },
-  }),
+vi.mock("./adminClient.js", () => ({ getAdminClient: () => ({ ok: true, admin: {} }) }));
+vi.mock("./twoHireCredentials.js", () => ({
+  loadMirroredVehicleIds: async (_admin: unknown, vehicleId: string) => new Set(state.mirrored ? [vehicleId] : []),
 }));
 
 const { default: handler } = await import("../staging-signal-forward.mts");
@@ -63,8 +49,7 @@ describe("staging-signal-forward", () => {
   beforeEach(() => {
     process.env.STAGING_FORWARD_SECRET = secret;
     state.staging = true;
-    state.vehicleCostumer = "c-mirror";
-    state.mirrorOf = "prod-fleetii";
+    state.mirrored = true;
     state.record.mockReset().mockResolvedValue({ ok: true, applied: true });
     state.broadcast.mockReset().mockResolvedValue(undefined);
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -92,11 +77,9 @@ describe("staging-signal-forward", () => {
     expect((await handler(request())).status).toBe(503);
   });
 
-  it("refuses a car that isn't a mirror customer's (403) or unknown (404)", async () => {
-    state.mirrorOf = null;
+  it("refuses a car that isn't mirrored with 403", async () => {
+    state.mirrored = false;
     expect((await handler(request())).status).toBe(403);
-    state.vehicleCostumer = null;
-    expect((await handler(request())).status).toBe(404);
     expect(state.record).not.toHaveBeenCalled();
   });
 

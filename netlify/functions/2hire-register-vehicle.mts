@@ -149,7 +149,7 @@ const functionHandler = async (req: Request) => {
   // into the order's costumer sub-account.
   let credentials: TwoHireCredentials;
   try {
-    credentials = await resolveTwoHireCredentials(admin, { costumerId: order.costumer_id });
+    credentials = await resolveTwoHireCredentials(admin, { costumerId: order.costumer_id, vehicleId: null });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Ukendt fejl.";
     return json({ error: message }, twoHireErrorStatus(error));

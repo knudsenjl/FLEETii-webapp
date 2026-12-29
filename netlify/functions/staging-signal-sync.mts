@@ -7,8 +7,8 @@
 //
 // Each run:
 // 1. Finds the cars that come from production: vehicles of non-demo
-//    customers (the copy) and of mirror customers (live demo customer,
-//    costumers.mirror_of_costumer_id, 2026-12-28).
+//    customers (the copy) and the mirrored cars (live demo customer,
+//    staging_mirrored_vehicles, 2026-12-29).
 // 2. Reads production's last WINDOW_MINUTES of signal history and
 //    current state for them, through the read-only login
 //    staging_signal_reader (supabase/staging_signal_reader.sql, connection
@@ -38,6 +38,7 @@ import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { isStagingEnvironment } from "./_shared/environment.js";
+import { loadMirroredVehicleIds } from "./_shared/twoHireCredentials.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 import { json } from "./_shared/http.js";
 import { broadcastToFleetTopics } from "./_shared/fleetBroadcast.js";
@@ -148,20 +149,20 @@ const functionHandler = async () => {
   }
 
   // 1. The cars that come from production: every vehicle of a non-demo
-  // customer, or of a mirror customer.
+  // customer, and every mirrored car.
   const { data: sourceCostumers, error: costumersError } = await admin
     .from("costumers")
     .select("costumer_id")
-    .or("demo.eq.false,mirror_of_costumer_id.not.is.null");
+    .eq("demo", false);
   if (costumersError) return json({ error: `costumers: ${costumersError.message}` }, 500);
   const sourceCostumerIds = (sourceCostumers ?? []).map((c) => c.costumer_id as string);
-  if (sourceCostumerIds.length === 0) return new Response(null, { status: 204 });
   const { data: vehicles, error: vehiclesError } = await admin
     .from("vehicle_profiles")
     .select("vehicle_id")
     .in("costumer_id", sourceCostumerIds);
   if (vehiclesError) return json({ error: `vehicle_profiles: ${vehiclesError.message}` }, 500);
-  const vehicleIds = (vehicles ?? []).map((v) => v.vehicle_id as string);
+  const mirroredVehicleIds = await loadMirroredVehicleIds(admin);
+  const vehicleIds = [...new Set([...(vehicles ?? []).map((v) => v.vehicle_id as string), ...mirroredVehicleIds])];
   if (vehicleIds.length === 0) return new Response(null, { status: 204 });
 
   // 2. Production's recent signals for them.

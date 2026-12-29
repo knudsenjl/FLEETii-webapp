@@ -15,7 +15,7 @@ import { persistVehicleSignal } from "./_shared/persistVehicleSignal.js";
 import { mapWithConcurrency } from "./_shared/concurrency.js";
 import { isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
 import { fetchGenericVehicleSignal, type TwoHireCredentials } from "./_shared/twoHireClient.js";
-import { resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
+import { loadMirroredVehicleIds, resolveTwoHireCredentials } from "./_shared/twoHireCredentials.js";
 import { json } from "./_shared/http.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 import { isUuid } from "../../src/lib/requestValidation.js";
@@ -93,11 +93,13 @@ const functionHandler = async (req: Request) => {
 
   // One credential lookup per costumer, shared by concurrent workers.
   const credentialsByCostumer = new Map<string, Promise<TwoHireCredentials>>();
-  const credentialsFor = (costumerId: string | null) => {
-    const key = costumerId ?? "";
+  // A mirror customer's mirrored cars (staging) use another login than its other cars, so they get their own entry.
+  const mirroredVehicleIds = await loadMirroredVehicleIds(admin);
+  const credentialsFor = (costumerId: string | null, vehicleId: string) => {
+    const key = `${costumerId ?? ""}|${mirroredVehicleIds.has(vehicleId)}`;
     let cached = credentialsByCostumer.get(key);
     if (!cached) {
-      cached = resolveTwoHireCredentials(admin, { costumerId, allowMirror: true }); // reads only
+      cached = resolveTwoHireCredentials(admin, { costumerId, vehicleId, allowMirror: true }); // reads only
       credentialsByCostumer.set(key, cached);
     }
     return cached;
@@ -109,7 +111,7 @@ const functionHandler = async (req: Request) => {
   let failed = 0;
   await mapWithConcurrency(pairs, CONCURRENT_REQUESTS, async ({ vehicleId, signal }) => {
     try {
-      const credentials = await credentialsFor(costumerByVehicle.get(vehicleId) ?? null);
+      const credentials = await credentialsFor(costumerByVehicle.get(vehicleId) ?? null, vehicleId);
       const reading = await fetchGenericVehicleSignal(vehicleId, signal, credentials);
       if (!reading) {
         noData += 1;

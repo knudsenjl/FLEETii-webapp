@@ -101,7 +101,7 @@ const functionHandler = async (req: Request) => {
 
   try {
     // allowMirror: a read only (see twoHireCredentials.ts).
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, allowMirror: true });
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, vehicleId: vehicle.vehicle_id, allowMirror: true });
     request = `POST ${getSignalHistoryUrl(credentials)} ${JSON.stringify(historyRequest)}`;
     const result = await fetchSignalHistory(historyRequest, credentials);
     const readings = (result.data[vehicle.vehicle_id]?.[kind]?.[signal] ?? [])

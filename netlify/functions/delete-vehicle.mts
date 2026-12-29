@@ -114,6 +114,7 @@ const functionHandler = async (req: Request) => {
 
     const credentials = await resolveTwoHireCredentials(admin, {
       costumerId: vehicle?.costumer_id ?? null,
+      vehicleId,
     });
 
     await deregisterVehicle(vehicleId, credentials);
