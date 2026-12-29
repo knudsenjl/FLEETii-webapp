@@ -18,6 +18,7 @@ import { ClickOutsideOverlay } from "../components/ClickOutsideOverlay";
 import { supabase } from "../lib/supabase";
 import { friendlyCostumerError } from "../lib/costumerErrors";
 import { normalizeNumberSpacing } from "../lib/textNormalization";
+import { nowUtcIso } from "../lib/time";
 import { useTimedFlag } from "../hooks/useTimedFlag";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useOpenInScope } from "../hooks/useOpenInScope";
@@ -179,10 +180,11 @@ export function CostumerDetailsPage() {
   const [showRapporterInfo, setShowRapporterInfo] = useState(false);
   /** Drives the "2hire client ID" row's reveal-on-click: masked by default, the eye button triggers "client-id" to show the real value for 5s before it auto-re-masks. Shared self-dismissing-flag hook — see useTimedFlag.ts. */
   const { activeKey: revealedField, trigger: triggerReveal } = useTimedFlag(5000);
-  /** Row counts for the AFDELINGER/KØRETØJER/BRUGERE buttons' own tables, scoped to this costumer — drives each button's teal CountBadge. null until loaded (no badge yet). */
+  /** Row counts for the AFDELINGER/KØRETØJER/BRUGERE/RESERVATIONER buttons' own tables, scoped to this costumer — drives each button's teal CountBadge. null until loaded (no badge yet). */
   const [departmentsCount, setDepartmentsCount] = useState<number | null>(null);
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
+  const [bookingsCount, setBookingsCount] = useState<number | null>(null);
   /** No single department to key useIdentSettings on here (this page spans the whole costumer, and a sysadm has no "home" department of their own) — null always resolves both flags to false (see that hook's own fail-closed doc comment), same approximation AdminFrontpage.tsx accepts for its own costumer-wide Køretøjer/Brugere quick-jump labels. */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(null);
   /** True once the title-bar filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment. Sticky, same as AdminFrontpage.tsx's own identical flag. */
@@ -284,7 +286,7 @@ export function CostumerDetailsPage() {
     }
   }, [activeCostumerId, activeCostumerName, activeAfdelingId, costumerId, navigate]);
 
-  // Row counts for the AFDELINGER/KØRETØJER/BRUGERE grid buttons below.
+  // Row counts for the AFDELINGER/KØRETØJER/BRUGERE/RESERVATIONER buttons below.
   useEffect(() => {
     const targetCostumerId = costumer?.costumer_id;
     if (!targetCostumerId) return;
@@ -315,6 +317,16 @@ export function CostumerDetailsPage() {
       .neq("role", "sysadm")
       .then(({ count }) => {
         if (!cancelled) setUsersCount(count ?? 0);
+      });
+    // Not-ended bookings of every department of this costumer: the same rule
+    // and the same join as AllBookingsPage.tsx's own query.
+    void supabase
+      .from("bookings")
+      .select("booking_id, departments!inner(costumer_id)", { count: "exact", head: true })
+      .eq("departments.costumer_id", targetCostumerId)
+      .or(`end.gte.${nowUtcIso()},end.is.null`)
+      .then(({ count }) => {
+        if (!cancelled) setBookingsCount(count ?? 0);
       });
 
     return () => {
@@ -649,8 +661,8 @@ export function CostumerDetailsPage() {
           /department-details): one white sheet with the footer actions pinned.
           View: a details card (CVR, address, contact, 2hire status), then the
           Køretøjer card (Flådekort · Køretøjer) and the Organisation card (Afdelinger ·
-          Brugere), each switching the header to this costumer first, and the
-          dimmed RAPPORTER. Edit: the form card and a 2hire card.
+          Brugere), each switching the header to this costumer first, and a row
+          with Reservationer and the dimmed RAPPORTER. Edit: the form card and a 2hire card.
         */}
         <SheetPanel footer={footer}>
           {isEditing ? (
@@ -782,13 +794,16 @@ export function CostumerDetailsPage() {
                 {scopePill("brugere", "Brugere", "/department", usersCount)}
               </ActionCard>
 
-              {/* RAPPORTER: dimmed, a tap shows "Ikke implementeret endnu" (as on /admin). */}
-              <div className="relative">
-                <Button variant="secondary" type="button" onClick={() => setShowRapporterInfo((prev) => !prev)} className="w-full opacity-50">
-                  RAPPORTER
-                </Button>
-                {showRapporterInfo && <ClickOutsideOverlay onClick={() => setShowRapporterInfo(false)} />}
-                <InlinePopup visible={showRapporterInfo} align="right" message="Ikke implementeret endnu" />
+              {/* Reservationer (all the customer's not-ended reservations, user request 2026-12-29) shares a row with Rapporter so the page still fits the phone without scrolling. Rapporter: dimmed, a tap shows "Ikke implementeret endnu" (as on /admin). */}
+              <div className="grid grid-cols-2 gap-[10px]">
+                {scopePill("reservationer", "Reservationer", "/allbookings", bookingsCount)}
+                <div className="relative">
+                  <Button pill type="button" onClick={() => setShowRapporterInfo((prev) => !prev)} className="w-full opacity-50">
+                    Rapporter
+                  </Button>
+                  {showRapporterInfo && <ClickOutsideOverlay onClick={() => setShowRapporterInfo(false)} />}
+                  <InlinePopup visible={showRapporterInfo} align="right" message="Ikke implementeret endnu" />
+                </div>
               </div>
 
               {submitError && !pendingAction && <p className="text-sm text-red-700">{submitError}</p>}

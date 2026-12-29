@@ -29,6 +29,7 @@ import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOption
 import { useOwnDepartmentIds } from "../hooks/useEffectiveAfdelingId";
 import { supabase } from "../lib/supabase";
 import { pageTitle } from "../lib/pageTitle";
+import { nowUtcIso } from "../lib/time";
 import { ScrollArea } from "../components/ScrollArea";
 
 /** A row from the `departments` table, scoped to this costumer. */
@@ -110,7 +111,7 @@ const SELECTED_DEPARTMENT_KEY_PREFIX = "department-details:selected:";
  *
  * 2026-12-23 redesign (Reservationsdetaljer look): SheetPanel with an
  * Afdelinger ListCard ("+" = Opret afdeling modal, sysadm) and a TileCard for
- * the selected department (Kort · Køretøjer · Brugere · Indstillinger); the
+ * the selected department (Køretøjer · Brugere · Reservationer · Indstillinger); the
  * sysadm's "Slet afdeling" sits in the sheet's footer behind a ConfirmDialog.
  */
 export function DepartmentDetailsPage() {
@@ -175,9 +176,10 @@ export function DepartmentDetailsPage() {
   const [departmentError, setDepartmentError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<"delete-department" | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  /** Row counts for the KØRETØJER/BRUGERE quick-nav below — see CostumerDetailsPage.tsx's own version of the same badge. Scoped to the selected department (matching those buttons' own department_id-filtered navigation below), not the whole costumer — re-fetched whenever selectedDepartmentId changes. */
+  /** Row counts for the KØRETØJER/BRUGERE/RESERVATIONER quick-nav below — see CostumerDetailsPage.tsx's own version of the same badge. Scoped to the selected department (matching those buttons' own department_id-filtered navigation below), not the whole costumer — re-fetched whenever selectedDepartmentId changes. */
   const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
   const [usersCount, setUsersCount] = useState<number | null>(null);
+  const [bookingsCount, setBookingsCount] = useState<number | null>(null);
   /** Whether afdelingId's (selectedDepartmentId's) department_settings shows Køretøj-ID/Bruger-ID — used only for the title-bar filter's own Køretøjer/Brugere quick-jump labels below, exactly like AdminFrontpage.tsx's own copy of this pattern, but keyed off a real per-row selection here rather than that page's whole-costumer approximation. */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(selectedDepartmentId);
   /** True once the title-bar filter popup has been opened at least once — see useCostumerQuickJumpOptions' own `enabled` doc comment, and AdminFrontpage.tsx's identical copy of this gate. */
@@ -351,7 +353,7 @@ export function DepartmentDetailsPage() {
     }
   }, [costumerId, selectedDepartmentId]);
 
-  // Row counts for the KØRETØJER/BRUGERE quick-nav below.
+  // Row counts for the KØRETØJER/BRUGERE/RESERVATIONER quick-nav below.
   useEffect(() => {
     if (!costumerId) return;
 
@@ -393,6 +395,19 @@ export function DepartmentDetailsPage() {
     void usersQuery.then(({ count }) => {
       if (!cancelled) setUsersCount(count ?? 0);
     });
+    // The department's not-ended bookings, the same rule as AllBookingsPage.tsx's
+    // own query. Only the selected department's card shows this count, so
+    // there is nothing to count while no department is selected.
+    if (selectedDepartmentId) {
+      void supabase
+        .from("bookings")
+        .select("booking_id", { count: "exact", head: true })
+        .eq("department_id", selectedDepartmentId)
+        .or(`end.gte.${nowUtcIso()},end.is.null`)
+        .then(({ count }) => {
+          if (!cancelled) setBookingsCount(count ?? 0);
+        });
+    }
 
     return () => {
       cancelled = true;
@@ -595,7 +610,8 @@ export function DepartmentDetailsPage() {
             <ListCard
               title="Afdelinger"
               twoLine
-              visibleRows={5}
+              // 4 rows (was 5): makes room for the department card's second button row (2026-12-29); the rest scroll inside the list.
+              visibleRows={4}
               headerAction={
                 isSysadm ? (
                   <ListCardAddButton
@@ -629,10 +645,10 @@ export function DepartmentDetailsPage() {
           {!isSysadm && departmentsLoading && <p className="text-sm text-brand-500">Indlæser…</p>}
           {!isSysadm && departmentsError && <p className="text-sm text-red-700">{departmentsError}</p>}
 
-          {/* The selected department's card: its name as the title (address as the note), then Køretøjer / Brugere (each swaps the map for that list; with counts) · Indstillinger (the map above replaced "Kort", 2026-12-23). Every pill switches the header's Afdeling to this department before navigating, as before. */}
+          {/* The selected department's card: its name as the title (address as the note), then Køretøjer / Brugere (each swaps the map for that list; with counts) · Reservationer (opens the reservation list for this department) · Indstillinger (the map above replaced "Kort", 2026-12-23). Two by two, so the longer labels fit beside their counts. */}
           {!departmentsLoading && !departmentsError && selectedDepartment && (
             <TileCard title={selectedDepartment.name ?? "—"} note={selectedDepartment.address ?? undefined} icon={<BriefcaseIcon />}>
-              <div className="grid grid-cols-3 gap-[10px]">
+              <div className="grid grid-cols-2 gap-[10px]">
                 {/* Køretøjer swaps the map above for the vehicle list (and back); it doesn't leave the page. Open = accent look, like the fold buttons on /new-vehicle. */}
                 <Button
                   pill
@@ -654,6 +670,16 @@ export function DepartmentDetailsPage() {
                 >
                   Brugere
                   <CountBadge inline count={usersCount} />
+                </Button>
+                {/* Reservationer leaves the page: it opens "Reservationer - Aktive" already set to this department (user request 2026-12-29). */}
+                <Button
+                  pill
+                  type="button"
+                  onClick={() => openInScope(selectedDepartmentId, costumerId, "/allbookings")}
+                  className="flex w-full items-center justify-center gap-1.5"
+                >
+                  Reservationer
+                  <CountBadge inline count={bookingsCount} />
                 </Button>
                 {/* Indstillinger swaps the map for the department's settings (and back), like Køretøjer/Brugere; Fortryd · Opdater then sit in the footer. */}
                 <Button

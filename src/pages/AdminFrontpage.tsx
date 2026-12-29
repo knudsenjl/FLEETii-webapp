@@ -277,7 +277,7 @@ export function AdminFrontpage() {
           {/* One white box holding every card (user request 2026-12-23), like Reservationsdetaljer's single white panel with bordered tiles inside: the cards stack 10 px apart and the box scrolls when they don't fit. [&>*]:shrink-0 keeps a card from being squeezed (ListCard's inner list would otherwise give way). */}
           <PageSection className="gap-[10px] overflow-y-auto [&>*]:shrink-0">
             <>
-              {/* Reservationer card (user request 2026-12-23, first step of an /admin redesign in the Reservationsdetaljer look): Drop-in = a booking for a walk-in visitor with no FLEETii account (DropInGuestPage.tsx), Opret = an ordinary booking (/reservation; was "Normal" until 2026-12-28), Vis alle = all the department's reservations (/allbookings; was "Liste" until 2026-12-28). */}
+              {/* Reservationer card (user request 2026-12-23, first step of an /admin redesign in the Reservationsdetaljer look): Drop-in = a booking for a walk-in visitor with no FLEETii account (DropInGuestPage.tsx), Opret = an ordinary booking (/reservation; was "Normal" until 2026-12-28). The list of reservations ("Vis alle") moved to the Køretøjer card below 2026-12-29. */}
               <ActionCard title="Reservationer" icon={<CalendarIcon />}>
                 <Button pill type="button" onClick={() => navigate("/drop-in")}>
                   Drop-in
@@ -285,22 +285,22 @@ export function AdminFrontpage() {
                 <Button pill type="button" onClick={() => navigate("/reservation")}>
                   Opret
                 </Button>
-                <Button pill type="button" onClick={() => navigate("/allbookings")} className="flex items-center justify-center gap-1.5">
-                  Vis alle
-                  <CountBadge inline count={bookingsCount} />
-                </Button>
               </ActionCard>
             </>
 
-            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Flådekort = Kort over køretøjer (/fleet-map), Køretøjer = the Køretøjer list (/fleet-table); renamed from Kort/Liste 2026-12-24. */}
+            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Flådekort = Kort over køretøjer (/fleet-map), Køretøjer = the Køretøjer list (/fleet-table); renamed from Kort/Liste 2026-12-24. Reservationer = all the department's reservations (/allbookings; moved here from the card above, where it was "Vis alle", user request 2026-12-29). fitLabels: three equal buttons are too narrow for "Reservationer" with its count. */}
             <>
-              <ActionCard title="Køretøjer" icon={<CarIcon />}>
+              <ActionCard title="Køretøjer" icon={<CarIcon />} fitLabels>
                 <Button pill type="button" onClick={() => navigate("/fleet-map")}>
                   Flådekort
                 </Button>
                 <Button pill type="button" onClick={() => navigate("/fleet-table")} className="flex items-center justify-center gap-1.5">
                   Køretøjer
                   <CountBadge inline count={vehiclesCount} />
+                </Button>
+                <Button pill type="button" onClick={() => navigate("/allbookings")} className="flex items-center justify-center gap-1.5">
+                  Reservationer
+                  <CountBadge inline count={bookingsCount} />
                 </Button>
               </ActionCard>
             </>
