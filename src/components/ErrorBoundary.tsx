@@ -4,7 +4,7 @@
 // sees a short Danish message with a reload button. Wraps <App /> in main.tsx.
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportClientError } from "../lib/reportClientError";
-import { isStaleChunkError, reloadOnceForNewBuild } from "../lib/staleChunkReload";
+import { isReloadUnderWay, isStaleChunkError, reloadOnceForNewBuild } from "../lib/staleChunkReload";
 
 type Props = { children: ReactNode };
 type State = { crashed: boolean };
@@ -33,6 +33,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.crashed) return this.props.children;
+    // Our own reload for a new build has started: nothing was sent to support, so don't flash the error text.
+    if (isReloadUnderWay()) return null;
     return (
       <div className="flex h-svh flex-col items-center justify-center gap-4 bg-brand-50 px-6 text-center">
         <p className="text-lg font-semibold text-brand-900">Der opstod en fejl</p>

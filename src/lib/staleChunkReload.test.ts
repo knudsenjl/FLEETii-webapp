@@ -43,8 +43,10 @@ describe("reloadOnceForNewBuild", () => {
 
   it("reloads once and swallows a second failure in the same page load", async () => {
     vi.stubGlobal("sessionStorage", fakeSessionStorage());
-    const { reloadOnceForNewBuild } = await loadModule();
+    const { isReloadUnderWay, reloadOnceForNewBuild } = await loadModule();
+    expect(isReloadUnderWay()).toBe(false);
     expect(reloadOnceForNewBuild()).toBe(true); // vite:preloadError
+    expect(isReloadUnderWay()).toBe(true);
     expect(reloadOnceForNewBuild()).toBe(true); // ErrorBoundary, before the page unloads
     expect(reload).toHaveBeenCalledTimes(1);
   });

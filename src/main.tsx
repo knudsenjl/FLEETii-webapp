@@ -66,10 +66,14 @@ window.addEventListener('unhandledrejection', (event) => {
 
 // Vite fires this when preloading a chunk (JS or CSS) for a dynamic import
 // fails, typically because a deploy replaced the old hashed files. Reloading
-// picks up the new build; preventDefault stops Vite from re-throwing. If the
-// loop guard refuses, the error is left to the normal handlers above.
-window.addEventListener('vite:preloadError', (event) => {
-  if (reloadOnceForNewBuild()) event.preventDefault()
+// picks up the new build. Deliberately no preventDefault: Vite would then
+// resolve the import with undefined instead of re-throwing, and React.lazy
+// crashes on that with "Cannot read properties of undefined (reading
+// 'default')", which isStaleChunkError can't recognise (support alert
+// 2026-12-29). Re-thrown, the original error is swallowed by the handlers
+// that know it: ErrorBoundary and unhandledrejection above.
+window.addEventListener('vite:preloadError', () => {
+  reloadOnceForNewBuild()
 })
 
 createRoot(document.getElementById('root')!).render(

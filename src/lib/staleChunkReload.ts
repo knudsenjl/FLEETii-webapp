@@ -25,6 +25,11 @@ const RELOAD_GUARD_MS = 30_000;
 /** True once this page load has called window.location.reload(); reset only by the reload itself. */
 let reloadStarted = false;
 
+/** True while this page is about to be replaced by our own reload (ErrorBoundary then shows a blank page, not the error screen). */
+export function isReloadUnderWay(): boolean {
+  return reloadStarted;
+}
+
 /** True when the error is a failed load of a JS/CSS chunk (wording differs per browser). */
 export function isStaleChunkError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
