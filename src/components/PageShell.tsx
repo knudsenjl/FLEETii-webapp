@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 import { useWideLayoutActive } from "../hooks/useWideLayout";
-import { useIsDesktop } from "../hooks/useMediaQuery";
+import { useFitsPhoneFrame } from "../hooks/useMediaQuery";
 
 /** Whether the enclosing PageShell was given minWidth0 — read by PageSection
  * so the two don't need the same boolean passed to both independently (they
@@ -34,7 +34,7 @@ export function usePageShellWideToggle() {
  * a regular iPhone 16 running FLEETii as a home-screen app (PWA, standalone),
  * 393 px wide and about 790 px tall below the status bar. The iPhone 17 is a
  * little bigger (402 × ~812), so a screen that fits here fits both. On a
- * 768 px+ screen the phone layout is drawn in a frame of exactly this size,
+ * 480 px+ window the phone layout is drawn in a frame of exactly this size,
  * so what you see on a PC is what the phone shows.
  */
 const PHONE_FRAME_CLASS = "h-[790px] max-h-svh w-[393px] rounded-[40px] border border-brand-200 shadow-2xl shadow-brand-900/15 [transform:translateZ(0)]";
@@ -73,7 +73,7 @@ interface PageShellProps {
  *
  * Every page is mobile-first, as on an iPhone, on every screen size
  * (2026-12-21): a phone-width column (max 448 px, centered; since
- * 2026-12-23 drawn inside a phone-sized frame on 768 px+ screens, see
+ * 2026-12-23 drawn inside a phone-sized frame on 480 px+ windows, see
  * PHONE_FRAME_CLASS), with the page
  * padding, PageSection's padding and PageHeader's title size kept at their
  * phone values on wide screens too (via usePageShellNarrow). On a 768 px+
@@ -86,9 +86,9 @@ export function PageShell({ children, minWidth0 = false, allowWide = true }: Pag
   /** Wide format chosen (and the screen is wide enough): show the page as before the mobile-first change. */
   const wideActive = useWideLayoutActive();
   const narrow = !(wideToggle && wideActive);
-  /** Phone layout on a 768 px+ screen: draw the page in the reference phone's frame, centred on the window. */
-  const isDesktop = useIsDesktop();
-  const phoneFrame = narrow && isDesktop;
+  /** Phone layout on a 480 px+ window: draw the page in the reference phone's frame, centred on the window. */
+  const fitsPhoneFrame = useFitsPhoneFrame();
+  const phoneFrame = narrow && fitsPhoneFrame;
   const page = (
     <div
       id={phoneFrame ? PHONE_FRAME_ID : undefined}

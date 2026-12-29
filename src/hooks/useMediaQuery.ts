@@ -17,6 +17,17 @@ export function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+/**
+ * Whether the window is wide enough to draw the phone layout in the reference
+ * phone's frame (PageShell.tsx): 480 px, above every iPhone held upright
+ * (about 440 px at most), which therefore always fills its screen. Lower than
+ * useIsDesktop on purpose (user request 2026-12-29): at 768 px a PC window
+ * lost the frame while there was still plenty of room for it.
+ */
+export function useFitsPhoneFrame(): boolean {
+  return useMediaQuery("(min-width: 480px)");
+}
+
 /** Tailwind's md breakpoint (768 px and wider). */
 export function useIsDesktop(): boolean {
   return useMediaQuery("(min-width: 768px)");
