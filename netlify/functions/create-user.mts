@@ -59,8 +59,8 @@ type CreateUserBody = {
  * created account if the profile write fails so the email doesn't end up
  * permanently "stuck".
  *
- * Role "sysadm" (user decision 2026-10-05, DepartmentPage.tsx's own
- * "Systemadministratorer" table's "+"): accepted ONLY when the caller is
+ * Role "sysadm" (user decision 2026-10-05, the "+" on SysadmsPage.tsx,
+ * "/sysadms"): accepted ONLY when the caller is
  * themselves a sysadm — anyone else gets 403. A new sysadm gets no
  * department, no costumer and no user_departments grant (a sysadm has no
  * home department; those columns are only their leftover scope pointer from the retired Data Filter), and

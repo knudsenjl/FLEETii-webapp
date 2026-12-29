@@ -3,12 +3,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { copyPageScope } from "../lib/pageScope";
 import { isSysadm as isSysadmRole } from "../lib/roles";
-import { isFleetiiCostumer } from "../lib/fleetiiCostumer";
 import { PageHeader } from "../components/PageHeader";
 import { PageShell } from "../components/PageShell";
 import { PageSection } from "../components/PageSection";
 import { BlockedBadge } from "../components/BlockedBadge";
-import { ListCard, ListCardAddButton, ListCardMessage, ListCardRow } from "../components/ListCard";
+import { ListCard, ListCardMessage, ListCardRow } from "../components/ListCard";
 import { Button } from "../components/Button";
 import { useIdentSettings } from "../hooks/useIdentSettings";
 import { useEffectiveAfdelingId } from "../hooks/useEffectiveAfdelingId";
@@ -47,16 +46,6 @@ type ProfileQueryRow = {
   departments: { name: string } | null;
 };
 
-/** A row of the "Systemadministratorer" list (see DepartmentPage's own doc comment) — deliberately without department_id/costumer_id: for a sysadm those are only the leftover scope pointer from the retired Data Filter, never real membership, so they're neither shown nor fetched here. */
-type SysadmRow = {
-  user_id: string;
-  email: string | null;
-  full_name: string | null;
-  phone: string | null;
-  /** Set for a blocked sysadm — still listed, with the same "Blokeret" badge as the Brugere list above. */
-  deleted_at: string | null;
-};
-
 /**
  * Admin "user management" page ("/department"): scoped to a target
  * costumer (the page's own costumerId) and, optionally, one specific
@@ -82,14 +71,8 @@ type SysadmRow = {
  * own "Adgang blokeret" marker for a deactivated costumer), since blocking
  * is reversible and they need to stay reachable to unblock.
  *
- * Sysadms are never part of that users list (see loadUsers' own comment).
- * Instead, a sysadm viewing the internal FLEETii costumer (see
- * lib/fleetiiCostumer.ts) gets a second, view-only "Systemadministratorer"
- * list (ListCard) last on the page, listing every sysadm platform-wide. Only the
- * viewer's own row is clickable (it opens their own profile, where a sysadm
- * can edit their own Navn/E-mail/Telefon), and the page's
- * Afdeling/Rolle/Bruger/Navn filters don't apply to it. The "+" in its heading
- * opens UserDetailsPage's "Opret systemadministrator" form.
+ * Sysadms are never part of that users list (see loadUsers' own comment):
+ * they belong to no costumer and have their own page, SysadmsPage.tsx.
  */
 export function DepartmentPage() {
   const { costumerId, costumerName, afdeling, profile, withCurrentScope, availableDepartments } = useAuth();
@@ -198,43 +181,6 @@ export function DepartmentPage() {
     // department/costumer selected without a full remount, e.g. via browser
     // back/forward).
   }, [targetDepartmentId, targetCostumerId, isSysadm, ownDepartmentKey]);
-
-  /** Whether the "Systemadministratorer" list is shown at all — only to a sysadm, and only while the page's Kunde is the internal FLEETii costumer. */
-  const showSysadms = isSysadm && isFleetiiCostumer(targetCostumerId);
-  const [sysadms, setSysadms] = useState<SysadmRow[]>([]);
-  const [sysadmsLoading, setSysadmsLoading] = useState(false);
-  const [sysadmsError, setSysadmsError] = useState<string | null>(null);
-
-  /** Loads every sysadm platform-wide for the "Systemadministratorer" list — no costumer/department filter (a sysadm belongs to neither), and user_profiles' SELECT RLS already lets a sysadm read them all. Skipped entirely unless showSysadms. */
-  useEffect(() => {
-    if (!showSysadms) {
-      setSysadms([]);
-      return;
-    }
-
-    let cancelled = false;
-    setSysadmsLoading(true);
-    setSysadmsError(null);
-    void supabase
-      .from("user_profiles")
-      .select("user_id, email, full_name, phone, deleted_at")
-      .eq("role", "sysadm")
-      .order("full_name", { ascending: true })
-      .returns<SysadmRow[]>()
-      .then(({ data, error: fetchError }) => {
-        if (cancelled) return;
-        if (fetchError) {
-          setSysadmsError(fetchError.message);
-        } else {
-          setSysadms(data ?? []);
-        }
-        setSysadmsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [showSysadms]);
 
   // Server-side filtering above already scopes `users` to the right set for
   // either mode — kept as its own name (rather than using `users` directly
@@ -350,7 +296,7 @@ export function DepartmentPage() {
                 </p>
               )}
 
-              {/* Brugere card (user request 2026-12-23: the list layout from /admin's Kunder card), taking the pane's remaining height, with no heading of its own (the page title says it, user decision 2026-12-23; Systemadministratorer below keeps its heading to tell the two lists apart). Each row: Navn, with "Bruger · Afdeling · Rolle" as a second line; "Blokeret" badge for a deleted user. A row opens Brugerdetaljer, as before. */}
+              {/* Brugere card (user request 2026-12-23: the list layout from /admin's Kunder card), taking the pane's remaining height, with no heading of its own (the page title says it, user decision 2026-12-23). Each row: Navn, with "Bruger · Afdeling · Rolle" as a second line; "Blokeret" badge for a deleted user. A row opens Brugerdetaljer, as before. */}
               <ListCard twoLine visibleRows="fill">
                 {loading && <ListCardMessage>Indlæser brugere…</ListCardMessage>}
                 {!loading && error && <ListCardMessage error>{error}</ListCardMessage>}
@@ -384,34 +330,6 @@ export function DepartmentPage() {
               </div>
             </div>
           </PageSection>
-
-          {/* "Systemadministratorer" — its own pane, last on the page (see this component's own doc comment). grow={false}: only as tall as its own few rows, so the users pane above keeps all the remaining height. View-only apart from the viewer's own row. */}
-          {showSysadms && (
-            <PageSection grow={false} className="mt-4 gap-4">
-              {/* Systemadministratorer card (same list layout): Navn, with "E-mail · Telefon" as a second line. "+" opens UserDetailsPage's create form in its "Opret systemadministrator" mode (router state createSysadm). Only the viewer's own row opens anything (their own profile); the others are plain rows. */}
-              <ListCard
-                title="Systemadministratorer"
-                twoLine
-                visibleRows={4}
-                headerAction={<ListCardAddButton label="Opret systemadministrator" onClick={() => navigate("/user-details", { state: withCurrentScope({ createSysadm: true, returnTo: copyPageScope(location.state) }) })} />}
-              >
-                {sysadmsLoading && <ListCardMessage>Indlæser systemadministratorer…</ListCardMessage>}
-                {!sysadmsLoading && sysadmsError && <ListCardMessage error>{sysadmsError}</ListCardMessage>}
-                {!sysadmsLoading && !sysadmsError && sysadms.length === 0 && <ListCardMessage>Ingen systemadministratorer fundet.</ListCardMessage>}
-                {!sysadmsLoading &&
-                  !sysadmsError &&
-                  sysadms.map((sysadm) => (
-                    <ListCardRow
-                      key={sysadm.user_id}
-                      label={sysadm.full_name ?? "—"}
-                      sublabel={`${sysadm.email ?? "—"} · ${sysadm.phone ?? "—"}`}
-                      badges={sysadm.deleted_at ? <BlockedBadge /> : undefined}
-                      onClick={sysadm.user_id === profile?.user_id ? () => navigate(`/user-details/${sysadm.user_id}`, { state: withCurrentScope({ returnTo: copyPageScope(location.state) }) }) : undefined}
-                    />
-                  ))}
-              </ListCard>
-            </PageSection>
-          )}
     </PageShell>
   );
 }

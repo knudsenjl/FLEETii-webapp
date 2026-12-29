@@ -120,7 +120,9 @@ export function UserDetailsPage() {
   const location = useLocation();
   const { userId } = useParams<{ userId: string }>();
   /**
-   * Goes back to the Brugere list (/department), replacing this entry, with
+   * Goes back to the list the user belongs to, replacing this entry: a
+   * sysadm to Systemadministratorer (/sysadms), which has no department
+   * choice; everyone else to the Brugere list (/department), with
    * the list's own department choice restored — DepartmentPage hands it over
    * as `returnTo` (lib/pageScope.ts copyPageScope), "Alle mine afdelinger"
    * included. Without it a sysadm lost their Kunde (and was sent on to
@@ -129,6 +131,10 @@ export function UserDetailsPage() {
    * page's own scope. `extra` is merged in (the create flow's emailWarning).
    */
   const returnToUserList = (extra?: Record<string, unknown>) => {
+    if (isSysadmForm) {
+      navigate("/sysadms", { replace: true, state: extra });
+      return;
+    }
     const returnTo = (location.state as { returnTo?: Record<string, unknown> } | null)?.returnTo;
     navigate("/department", { replace: true, state: { ...(returnTo ?? withCurrentScope()), ...extra } });
   };
@@ -143,33 +149,21 @@ export function UserDetailsPage() {
    * name, e-mail, phone or departments. Everything except Rolle, so an admin
    * can't demote themselves out of the admin pages by accident (another
    * admin or a sysadm still can). A sysadm gets it too, minus the department
-   * fields — see isSysadmSelf. The server (update-user.mts) already allows an
+   * fields — see isSysadmForm. The server (update-user.mts) already allows an
    * admin to update any user of their own costumer, themselves included, and
    * a sysadm to update anyone.
    */
   const canEditOwnProfile = isSelf && isAnyAdmin(profile?.role);
-  /**
-   * A sysadm on their OWN row (user decision 2026-10-05: there was no way in
-   * the app for a sysadm to correct their own name, e-mail or phone). They
-   * get the same own-profile edit as an admin, but ONLY for those personal
-   * fields: Afdeling(er)/Hjemmeafdeling stay read-only and are never sent or
-   * saved, since a sysadm's department fields are at most a leftover scope
-   * pointer from the retired Data Filter, not a real home department (see departmentReadOnly).
-   */
-  const isSysadmSelf = isSelf && isSysadmRole(profile?.role);
   /** Self-view's profile fields stay read-only for everyone else looking at their own row (a regular user). */
   const profileReadOnly = isSelf && !canEditOwnProfile;
-  /** Afdeling(er)/Hjemmeafdeling are read-only whenever the profile fields are, and additionally for a sysadm editing their own row (see isSysadmSelf). */
-  const departmentReadOnly = profileReadOnly || isSysadmSelf;
   const navState = location.state as { user?: ProfileRow; createSysadm?: boolean; presetDepartmentId?: string | null } | null;
   const stateUser = navState?.user ?? null;
   /**
    * "Opret systemadministrator" mode: the create form (no :userId), opened
-   * from DepartmentPage.tsx's "Systemadministratorer" table's "+" (router
+   * from SysadmsPage.tsx's "+" (router
    * state createSysadm), and only ever for a viewer who is a sysadm
-   * themselves. Rolle is fixed to sysadm, and everything department-related
-   * (Kunde row, Bruger-ID, Afdelingsindstillinger, Tilladelser) is hidden
-   * and not sent — a sysadm has no home department. create-user.mts
+   * themselves. What the form leaves out for a sysadm: see isSysadmForm.
+   * create-user.mts
    * re-checks that the caller is a sysadm; this flag is only what the form
    * shows.
    */
@@ -226,6 +220,18 @@ export function UserDetailsPage() {
    * review M17).
    */
   const user = selfAsProfileRow ?? (fetchedUser !== undefined ? fetchedUser : stateUser);
+  /**
+   * The form is about a sysadm: creating one, or an existing one (the
+   * viewer's own row or, since 2026-12-29, another sysadm's, opened from
+   * SysadmsPage.tsx). A sysadm belongs to no customer or department (any
+   * department_id/costumer_id on their row is a leftover pointer from the
+   * retired Data Filter), so everything department-related (Kunde,
+   * Afdelinger, Bruger-ID, Tilladelser) is hidden, not required and never
+   * sent, and Rolle is fixed text.
+   */
+  const isSysadmForm = creatingSysadm || isSysadmRole(user?.role);
+  /** Afdeling(er)/Hjemmeafdeling are read-only whenever the profile fields are, and never apply to a sysadm (see isSysadmForm). */
+  const departmentReadOnly = profileReadOnly || isSysadmForm;
 
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
@@ -362,13 +368,13 @@ export function UserDetailsPage() {
   const targetCostumerId = user ? (user.costumer_id ?? costumerId) : costumerId;
   const targetCostumerName = user ? null : isSysadm ? costumerName : null;
 
-  /** Redirects back to "/admin" if a sysadm reaches the CREATE form (no :userId — editing an existing user always has its own costumer_id, see targetCostumerId above) with the header fully unscoped (no costumerId — "Alle") — this form has no "pick a costumer here" fallback left (see this component's own doc comment). A regular admin always has their own costumerId regardless, and editing an existing user always resolves targetCostumerId from that user's own record, so this never fires for either of those cases. */
+  /** Redirects back to "/admin" if a sysadm reaches the CREATE form (no :userId — editing an existing user always has its own costumer_id, see targetCostumerId above) with the header fully unscoped (no costumerId — "Alle") — not for "Opret systemadministrator", which needs no costumer; this form has no "pick a costumer here" fallback left (see this component's own doc comment). A regular admin always has their own costumerId regardless, and editing an existing user always resolves targetCostumerId from that user's own record, so this never fires for either of those cases. */
   useEffect(() => {
-    if (!userId && isSysadm && !costumerId) {
+    if (!userId && isSysadm && !costumerId && !creatingSysadm) {
       navigate("/admin", { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, isSysadm, costumerId]);
+  }, [userId, isSysadm, costumerId, creatingSysadm]);
 
   // Scoped to targetCostumerId, NOT the viewing admin's own costumerId —
   // otherwise a sysadm editing a user in some other costumer (or
@@ -468,8 +474,19 @@ export function UserDetailsPage() {
   // clicking "Arkiver bruger" can show a warning popup instead of "Er du
   // sikker...?" for an archive delete-user.mts will reject anyway. Mirrors
   // that function's own guard — this is a UX pre-check only, not the
-  // authorization boundary (the server re-checks it regardless).
+  // authorization boundary (the server re-checks it regardless). For a
+  // sysadm the rule is platform-wide: the last active one can't be blocked.
   useEffect(() => {
+    if (user && isSysadmRole(user.role)) {
+      void supabase
+        .from("user_profiles")
+        .select("user_id", { count: "exact", head: true })
+        .eq("role", "sysadm")
+        .is("deleted_at", null)
+        .neq("user_id", user.user_id)
+        .then(({ count, error }) => setIsLastAdmin(!error && count === 0));
+      return;
+    }
     if (!user || !isDepartmentAdmin(user.role) || !user.department_id) {
       setIsLastAdmin(false);
       return;
@@ -524,8 +541,8 @@ export function UserDetailsPage() {
     EMAIL_PATTERN.test(email.trim()) &&
     emailExists === false &&
     PHONE_PATTERN.test(phone.trim()) &&
-    // A sysadm has no home department to require (see isSysadmSelf/creatingSysadm).
-    (isSysadmSelf || creatingSysadm || department.trim().length > 0) &&
+    // A sysadm has no home department to require (see isSysadmForm).
+    (isSysadmForm || department.trim().length > 0) &&
     role.trim().length > 0 &&
     // A brand-new user created by a sysadm needs a real targetCostumerId
     // (the page's own Kunde — see this component's own doc comment) —
@@ -533,8 +550,8 @@ export function UserDetailsPage() {
     // block submission rather than silently creating the user with no
     // departmentOptions at all. In practice the redirect effect above
     // already sends them to "/admin" before this would ever matter, but
-    // this stays as a defensive belt-and-braces check.
-    (user || !isSysadm || Boolean(targetCostumerId));
+    // this stays as a defensive belt-and-braces check. A new sysadm has none.
+    (user || creatingSysadm || !isSysadm || Boolean(targetCostumerId));
 
   // isSelf reads straight off profile.department_id (the HOME department —
   // never afdelingId, which is the page's department; available
@@ -725,7 +742,7 @@ export function UserDetailsPage() {
       userIdent !== (user?.user_ident ?? "") ||
       // Never for a sysadm: their department fields aren't editable here, and
       // the self-heal effects above may still touch this local state.
-      (!isSysadmSelf &&
+      (!isSysadmForm &&
         (department !== (user?.department_name ?? "") ||
           userDepartmentIds.size !== originalUserDepartmentIds.size ||
           [...userDepartmentIds].some((id) => !originalUserDepartmentIds.has(id)))));
@@ -760,12 +777,12 @@ export function UserDetailsPage() {
           full_name: fullName || null,
           phone: phone || null,
           user_ident: userIdent.trim() || null,
-          // Omitted entirely for a sysadm's own row — update-user.mts then
+          // Omitted entirely for a sysadm — update-user.mts then
           // leaves department_id/costumer_id (their leftover scope pointer from the retired Data Filter)
           // untouched.
-          department: isSysadmSelf ? null : department || null,
+          department: isSysadmForm ? null : department || null,
           // The id is what the server actually resolves (names are only unique per costumer); the name stays for older server versions.
-          departmentId: isSysadmSelf ? null : (departmentOptions.find((d) => d.name === department)?.department_id ?? null),
+          departmentId: isSysadmForm ? null : (departmentOptions.find((d) => d.name === department)?.department_id ?? null),
           role: role || "user",
         },
       });
@@ -786,10 +803,10 @@ export function UserDetailsPage() {
     // the grants section itself loaded successfully, so a failed fetch
     // (grantsError set) can't wipe out real grants the admin never
     // actually saw or touched. Mirrors HandleVehiclePage.tsx's own
-    // vehicle_departments reconciliation. Skipped for a sysadm's own row: a
+    // vehicle_departments reconciliation. Skipped for a sysadm: a
     // sysadm has no department grants, and the home-department self-heal
     // effect above would otherwise write one for their leftover scope pointer from the retired Data Filter.
-    if (!grantsError && !isSysadmSelf) {
+    if (!grantsError && !isSysadmForm) {
       const toAdd = [...userDepartmentIds].filter((id) => !originalUserDepartmentIds.has(id));
       const toRemove = [...originalUserDepartmentIds].filter((id) => !userDepartmentIds.has(id));
 
@@ -960,9 +977,9 @@ export function UserDetailsPage() {
     );
   }
 
-  /** The Rolle control: read-only for self-view and "Opret systemadministrator", otherwise a required select. */
+  /** The Rolle control: read-only for self-view and for a sysadm (nobody is moved into or out of that role here), otherwise a required select. */
   const roleControl =
-    isSelf || creatingSysadm ? (
+    isSelf || isSysadmForm ? (
       <input type="text" readOnly disabled value={formatRoleLabel(role)} className={STACKED_INPUT_CLASS} />
     ) : (
       <select required aria-required="true" value={role} onChange={(e) => setRole(e.target.value)} className={STACKED_INPUT_CLASS}>
@@ -971,12 +988,6 @@ export function UserDetailsPage() {
         <option value="admin">Administrator</option>
         {/* Drop-in reservations only (supabase/applied/receptionist_role_add.sql, 2026-12-08). Which departments they work in is set below, like any user. */}
         <option value="receptionist">Receptionist</option>
-        {/* Shown only so a sysadm's own role displays (and is sent back unchanged — update-user.mts accepts an unchanged "sysadm"); it can't be picked for anyone else. */}
-        {role === "sysadm" && (
-          <option value="sysadm" disabled>
-            Sysadm
-          </option>
-        )}
       </select>
     );
 
@@ -1043,7 +1054,7 @@ export function UserDetailsPage() {
     ? user && !isReceptionist(user.role)
       ? "view"
       : "none"
-    : isAnyAdmin(profile?.role) && !creatingSysadm && role === "user"
+    : isAnyAdmin(profile?.role) && !isSysadmForm && role === "user"
       ? "edit"
       : "none";
 
@@ -1082,7 +1093,7 @@ export function UserDetailsPage() {
             </Button>
             <InlinePopup
               visible={warningKey === "last-admin"}
-              message="Kan ikke arkivere den sidste administrator i afdelingen."
+              message={isSysadmForm ? "Kan ikke blokere den sidste systemadministrator." : "Kan ikke arkivere den sidste administrator i afdelingen."}
               variant="warning"
             />
           </div>
@@ -1151,10 +1162,10 @@ export function UserDetailsPage() {
 
           {/* Reservationsdetaljer look (user request 2026-12-23): the white panel with the main buttons pinned at the bottom; the profile as a "Bruger" card with stacked fields, the departments as a checklist card. The settings sections below keep their own components. */}
           <SheetPanel footer={footer}>
-            {/* Afdelinger first, as a card of its own (user request 2026-12-23): the department choice decides e.g. whether Bruger-ID applies, so it comes before the user's details. Not for "Opret systemadministrator": a sysadm has no department. */}
-            {!creatingSysadm && (
+            {/* Afdelinger first, as a card of its own (user request 2026-12-23): the department choice decides e.g. whether Bruger-ID applies, so it comes before the user's details. Not for a sysadm, who has no department. */}
+            {!isSysadmForm && (
               <TileCard>
-                {!user && isSysadm && !creatingSysadm && (
+                {!user && isSysadm && (
                   // sysadm-only "Ny bruger" Kunde line — read-only display,
                   // not a picker: targetCostumerId already follows the global
                   // header's own costumerId (the page's department choice — lib/pageScope.ts),
@@ -1210,9 +1221,9 @@ export function UserDetailsPage() {
 
             {/* No title row (user request 2026-12-23: saves vertical space); the page title says what this is, and the Navn field whose profile it is. */}
             <TileCard>
-              <StackedField label={isSelf || creatingSysadm ? "Rolle" : "Rolle *"}>{roleControl}</StackedField>
-              {/* Bruger-ID is always shown (user request 2026-12-23: it used to pop in and out with the department choice). A department that doesn't use it gets a greyed, locked field saying so; the stored value is kept as it is. */}
-              {!creatingSysadm && (
+              <StackedField label={isSelf || isSysadmForm ? "Rolle" : "Rolle *"}>{roleControl}</StackedField>
+              {/* Bruger-ID is always shown (user request 2026-12-23: it used to pop in and out with the department choice). A department that doesn't use it gets a greyed, locked field saying so; the stored value is kept as it is. Not for a sysadm. */}
+              {!isSysadmForm && (
                 <StackedField label="Bruger-ID">
                   <input
                     type="text"
@@ -1312,13 +1323,14 @@ export function UserDetailsPage() {
                   row (a capability admins didn't have before this page
                   absorbed "/settings-user" — see this component's own doc
                   comment). Never shown during the CREATE flow (no `user` yet
-                  — nothing to scope these settings to). Placed after the
+                  — nothing to scope these settings to), nor for another
+                  sysadm. Placed after the
                   Tilladelser card above (not right after the field list)
                   so its own embedded Fortryd/Opdater pair (deferSave, self
                   only) ends up the last thing on the page before the
                   submit-error/bottom action buttons, rather than sitting in
                   the middle of the page. */}
-              {user && (
+              {user && (isSelf || !isSysadmForm) && (
                 <StandardSettings
                   heading="Indstillinger"
                   table="user_settings"

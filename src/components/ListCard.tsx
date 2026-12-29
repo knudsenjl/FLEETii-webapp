@@ -3,7 +3,7 @@
 // 12 px radius, 12×14 px padding, 16 px semibold title). First used for the
 // sysadm's "Kunder" card on /admin (user request 2026-12-23), then for every
 // list that used to be a table: Kundeadministration, Afdelingsadministration,
-// Brugeradministration (+ Systemadministratorer) and Rediger køretøj's
+// Brugeradministration, Systemadministratorer and Rediger køretøj's
 // Afdeling(er) (user request 2026-12-23).
 //
 // Rows are compact, 28 px, like the tables they replaced (user request

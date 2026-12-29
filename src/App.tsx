@@ -33,6 +33,7 @@ const AdminFrontpage = lazy(() => import("./pages/AdminFrontpage").then((m) => (
 const CostumerAdministrationPage = lazy(() =>
   import("./pages/CostumerAdministrationPage").then((m) => ({ default: m.CostumerAdministrationPage })),
 );
+const SysadmsPage = lazy(() => import("./pages/SysadmsPage").then((m) => ({ default: m.SysadmsPage })));
 const InstallationAdministrationPage = lazy(() =>
   import("./pages/InstallationAdministrationPage").then((m) => ({ default: m.InstallationAdministrationPage })),
 );
@@ -250,6 +251,14 @@ function App() {
               element={
                 <ProtectedRoute requireRole="sysadm">
                   <InstallationAdministrationPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/sysadms"
+              element={
+                <ProtectedRoute requireRole="sysadm">
+                  <SysadmsPage />
                 </ProtectedRoute>
               }
             />

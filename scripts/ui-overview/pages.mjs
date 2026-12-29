@@ -243,6 +243,7 @@ export const ROLES = [
       },
       { key: "costumer-new", title: "Opret kunde", route: "/costumer-new", source: "src/pages/CostumerNewPage.tsx", open: (p, h) => h.goto(p, "/costumer-new") },
       { key: "sysadm-installations", title: "Installationer", route: "/sysadm-installations", source: "src/pages/InstallationAdministrationPage.tsx", open: (p, h) => h.goto(p, "/sysadm-installations") },
+      { key: "sysadms", title: "Systemadministratorer", route: "/sysadms", source: "src/pages/SysadmsPage.tsx", open: (p, h) => h.goto(p, "/sysadms") },
       {
         key: "vehicle-create",
         title: "Opret køretøj (bestilling)",

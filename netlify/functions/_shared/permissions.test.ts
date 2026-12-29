@@ -360,6 +360,8 @@ const manageUserMatrix: [callerName: string, targetName: string, status: number,
   ["admin (A + grant B)", "user in D (same costumer, not own)", 403, ADMIN_A, TARGET_D],
   ["admin (A + grant B)", "user of another costumer", 403, ADMIN_A, TARGET_X],
   ["admin (A + grant B)", "sysadm with a leftover pointer to A", 403, ADMIN_A, TARGET_SYSADM],
+  ["sysadm", "another sysadm", 200, SYSADM, TARGET_SYSADM],
+  ["admin (A + grant B)", "sysadm without a department", 403, ADMIN_A, SECOND_SYSADM],
   ["user", "user in A", 403, USER_A, TARGET_A],
   ["receptionist", "user in A", 403, RECEPTIONIST_A, TARGET_A],
 ];
@@ -403,7 +405,7 @@ describe("delete-user permissions", () => {
 describe("unblock-user permissions", () => {
   beforeEach(() => {
     for (const row of currentDb().tables.user_profiles) {
-      if ([TARGET_A, TARGET_B, TARGET_D, TARGET_X, TARGET_SYSADM].includes(row.user_id as string)) row.deleted_at = "2026-12-01T00:00:00Z";
+      if ([TARGET_A, TARGET_B, TARGET_D, TARGET_X, TARGET_SYSADM, SECOND_SYSADM].includes(row.user_id as string)) row.deleted_at = "2026-12-01T00:00:00Z";
     }
   });
 

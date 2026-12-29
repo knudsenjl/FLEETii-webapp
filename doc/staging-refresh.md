@@ -1,9 +1,10 @@
 # Refreshing staging from production
 
 Staging (dev.fleetii.dk) is a copy of production (app.fleetii.dk), refreshed
-on demand, plus a few **demo customers** that exist only on staging (Alpha
-Group, Beta Group, Delta Group, FLEETii). This page explains what a refresh
-does, how to run one, and the one-time setup. Added 2026-12-22.
+on demand, plus **demo customers** kept only on staging. Since 2026-12-29
+there is one, Demo Fleet A/S, which also holds the cars, users and bookings of
+the former Alpha, Beta and Delta Group, as departments. This page explains what a
+refresh does, how to run one, and the one-time setup. Added 2026-12-22.
 
 The code: [scripts/refresh-staging/](../scripts/refresh-staging/) and the
 GitHub Action [.github/workflows/refresh-staging.yml](../.github/workflows/refresh-staging.yml).
@@ -39,8 +40,10 @@ webhook), and are stored right after it commits:
    **signal_days** field, or, left blank, staging's own setting (see
    "How much signal history staging keeps" below; 7 days since 2026-12-28).
 3. **Leaves out and cleans up** before inserting:
-   - A production customer that already exists on staging (FLEETii is in
-     both) isn't copied; staging's demo version stays as it is.
+   - A production customer whose id already exists on staging isn't copied;
+     staging's version stays as it is. (None since 2026-12-29, when staging's
+     empty FLEETii was deleted. Production's FLEETii still isn't copied,
+     because Demo Fleet A/S mirrors it, see below.)
    - **Mirror customers** (live demo customer, 2026-12-28): a demo customer
      whose `mirror_of_costumer_id` names a production customer gets that
      customer's cars, with the same vehicle ids. Which cars are mirrored is

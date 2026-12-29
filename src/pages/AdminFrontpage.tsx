@@ -418,6 +418,11 @@ export function AdminFrontpage() {
                       )}
                     </Button>
 
+                    {/* The sysadm list has its own page, tied to no customer (user decision 2026-12-29). */}
+                    <Button variant="secondary" type="button" onClick={() => navigate("/sysadms")} className="w-full">
+                      SYSTEMADMINISTRATORER
+                    </Button>
+
                     {SHOW_TEST_CENTER_BUTTON && (
                       <Button
                         variant="secondary"
