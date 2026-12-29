@@ -1,14 +1,14 @@
 // The "wide format" choice for mobile-first pages (2026-12-21).
 //
 // Every page (PageShell) is shown as on an iPhone: a phone-width column on
-// every screen. On a wide screen (768 px and up: iPad, PC) the
+// every screen. In a window of 480 px or wider (iPad, PC) the
 // header's top icon row offers a button that switches them back to the wide
 // layout they had before. The choice is one setting for all those pages,
 // remembered on this device (localStorage), and shared live between every
 // component that reads it: the header button and the page frame update
 // together, and other open tabs follow via the "storage" event.
 import { useCallback, useSyncExternalStore } from "react";
-import { useIsDesktop } from "./useMediaQuery";
+import { useFitsPhoneFrame } from "./useMediaQuery";
 
 const STORAGE_KEY = "fleetii-wide-layout";
 /** Components currently subscribed in this tab, told when the choice changes. */
@@ -48,9 +48,9 @@ export function useWidePreference(): [boolean, (wide: boolean) => void] {
   return [wide, setWide];
 }
 
-/** True when a mobile-first page should be shown wide right now: the user chose wide format AND the screen is 768 px or wider (on a phone it always stays the phone layout). */
+/** True when a mobile-first page should be shown wide right now: the user chose wide format AND the window is 480 px or wider (a phone held upright always keeps the phone layout). */
 export function useWideLayoutActive(): boolean {
   const [wide] = useWidePreference();
-  const isDesktop = useIsDesktop();
-  return wide && isDesktop;
+  const fitsPhoneFrame = useFitsPhoneFrame();
+  return wide && fitsPhoneFrame;
 }

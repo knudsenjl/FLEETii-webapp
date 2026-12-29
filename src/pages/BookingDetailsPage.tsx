@@ -80,7 +80,7 @@ const DENMARK_CENTER = { lat: 56.2639, lng: 9.5018 };
  *   start/progress/end), three value tiles (Drivmiddel and Rækkevidde side
  *   by side, Batteri full width below), then the
  *   Bruger row (admins, normal booking) or the Gæst panel (staff, drop-in).
- * Wide format (the header's button on 768 px+ screens, useWideLayout.ts):
+ * Wide format (the header's button on 480 px+ windows, useWideLayout.ts):
  *   admins get the map and the panel side by side, two wrapping columns, with
  *   the buttons at the bottom; other roles get the phone layout, wide.
  * - Footer: Send link igen / Tilbagekald link (staff, drop-in, while the
@@ -231,7 +231,7 @@ export function BookingDetailsView({ booking, title }: { booking: BookingDetails
   /** The current time, ticking every 30 s, so the time card and the before/active/ended state move on by themselves. */
   const nowIso = useNow();
   const isAdmin = isAnyAdmin(profile?.role);
-  /** Wide format (the header's button, 768 px+ screens): admins get the map and panel side by side, as before the mobile-first change (doc/reservationsdetaljer.md §2); everyone else gets the phone layout in a wide column. */
+  /** Wide format (the header's button, 480 px+ windows): admins get the map and panel side by side, as before the mobile-first change (doc/reservationsdetaljer.md §2); everyone else gets the phone layout in a wide column. */
   const wideLayout = useWideLayoutActive();
   const adminDesktop = isAdmin && wideLayout;
   /** Health issues of this booking's vehicle for the status icon band in the vehicle's title row (user request 2026-12-27: the same band as the fleet table and Køretøjsdetaljer, see VehicleStatusIcons). Admin/sysadm only, like on Køretøjsdetaljer. Reads `liveVehicle` (not the booking snapshot) so it follows live signals; empty until the vehicle is loaded. */

@@ -138,14 +138,14 @@ export function PageHeaderTopIconRow({ compact, profile, isFullyAuthenticated, s
             <path d="M3 21v-5h5" />
           </svg>
         </button>
-        {/* Wide format on/off: an app-wide display choice, so it sits with the other app controls. Wide screens (768 px+) only — on a phone the pages are always the phone layout (useWideLayout.ts). */}
+        {/* Wide format on/off: an app-wide display choice, so it sits with the other app controls. Windows of 480 px+ only, like the phone frame (useFitsPhoneFrame) — on a phone the pages are always the phone layout (useWideLayout.ts). */}
         {layoutToggle && (
           <button
             type="button"
             onClick={layoutToggle.onToggle}
             aria-label={layoutToggle.wide ? "Vis som på mobil" : "Vis i bred visning"}
             aria-pressed={layoutToggle.wide}
-            className="tap-target-44 hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100 md:flex"
+            className="tap-target-44 hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-200 bg-brand-50 text-brand-700 transition hover:bg-brand-100 min-[480px]:flex"
           >
             {layoutToggle.wide ? <NarrowIcon className="h-4.5 w-4.5" /> : <WidenIcon className="h-4.5 w-4.5" />}
           </button>

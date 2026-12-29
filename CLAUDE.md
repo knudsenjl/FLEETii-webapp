@@ -36,7 +36,7 @@ Read these before changing any screen. Older screens don't all follow them yet; 
 - **Every page passes its screen name to the header:** `<PageHeader title="…">`. Use the full header, not `compact`, so the Bruger/Afdeling line is always visible.
 - **Destructive actions confirm first** with `ConfirmDialog` (Slet, Annuller, Tilbagekald link …). Non-destructive actions don't.
 - **Lock state is unknown** (the car can be locked/unlocked outside the app). Lås and Lås op are always two identical buttons; never show a "Låst"/"Låst op" status.
-- **Reference phone: 393 × 790 px** (iPhone 16 as a home-screen app). Action screens must fit without the page scrolling; long lists scroll inside their own card. In a window of 480 px or wider the phone layout is drawn in a frame of exactly that size (see `PageShell.tsx`). Wide format (the header's wide-format button, 768 px+) uses the whole window.
+- **Reference phone: 393 × 790 px** (iPhone 16 as a home-screen app). Action screens must fit without the page scrolling; long lists scroll inside their own card. In a window of 480 px or wider the phone layout is drawn in a frame of exactly that size (see `PageShell.tsx`). Wide format (the header's wide-format button, also from 480 px) uses the whole window.
 - **Touch targets at least 44×44 px.** Primary actions sit at the bottom, within thumb reach. A smaller drawn control gets `tap-target-44`; keep 12 px to the next control.
 - **Red (#b91c1c) only for problems** (vehicle offline, startspærre without data, errors); otherwise neutral grey or accent teal.
 - **Show data age when it may be stale:** "kl. HH:MM" (the vehicle's last report) when the vehicle is offline, and always for administrators. Danish time via `src/lib/time.ts`.

@@ -21,7 +21,7 @@ export function usePageShellNarrow() {
 }
 
 /** Whether the enclosing PageShell offers the wide-format switch
- * (`allowWide`): PageHeader then shows its wide/narrow button (top icon row), on 768 px+
+ * (`allowWide`): PageHeader then shows its wide/narrow button (top icon row), in 480 px+
  * screens only (see useWideLayout.ts). */
 const WideToggleContext = createContext(false);
 export function usePageShellWideToggle() {
@@ -76,7 +76,7 @@ interface PageShellProps {
  * 2026-12-23 drawn inside a phone-sized frame on 480 px+ windows, see
  * PHONE_FRAME_CLASS), with the page
  * padding, PageSection's padding and PageHeader's title size kept at their
- * phone values on wide screens too (via usePageShellNarrow). On a 768 px+
+ * phone values on wide screens too (via usePageShellNarrow). On a 480 px+
  * screen the header's button switches to wide format (useWideLayout.ts):
  * the wider paddings the pages had before, across the whole window width
  * (since 2026-12-23; it was a max-w-7xl column), unless allowWide is false. */
