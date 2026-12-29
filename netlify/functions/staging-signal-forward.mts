@@ -1,7 +1,6 @@
 // Netlify Function, staging only: receives the 2hire signal readings that
-// production's 2hire-webhook.mts passes on for the cars of staging's mirror
-// customers (costumers.mirror_of_costumer_id; live demo customer,
-// 2026-12-28), and stores them exactly as production did, so maps on
+// production's 2hire-webhook.mts passes on for the cars mirrored on staging
+// (staging_mirrored_vehicles; live demo customer, 2026-12-28), and stores them exactly as production did, so maps on
 // dev.fleetii.dk move within a second instead of waiting for
 // staging-signal-sync.mts's per-minute pull (which stays as the safety net).
 //
@@ -10,9 +9,9 @@
 //    production's copy of this code accepts nothing.
 // 2. The request is signed with STAGING_FORWARD_SECRET and at most 5
 //    minutes old (_shared/signalForward.ts): 401 otherwise.
-// 3. The car belongs to a mirror customer: 403 otherwise. Copied non-demo
-//    cars come only through the pull; demo customers' own cars only through
-//    staging's own 2hire webhook.
+// 3. The car is mirrored: 403 otherwise (also for an unknown car). Copied
+//    non-demo cars come only through the pull; demo customers' own cars only
+//    through staging's own 2hire webhook.
 // Then the reading is written through recordSignalReading (duplicates
 // ignored, current state only if newer) and the same live-map message as
 // production's webhook is sent (_shared/fleetBroadcast.ts).
@@ -26,6 +25,7 @@ import { json } from "./_shared/http.js";
 import { broadcastToFleetTopics } from "./_shared/fleetBroadcast.js";
 import { recordSignalReading } from "./_shared/persistVehicleSignal.js";
 import { liveUpdateFor } from "./_shared/stagingSignalSync.js";
+import { loadMirroredVehicleIds } from "./_shared/twoHireCredentials.js";
 import {
   FORWARD_SECRET_MIN_LENGTH,
   FORWARD_SIGNATURE_HEADER,
@@ -76,22 +76,9 @@ const functionHandler = async (req: Request) => {
   if (!adminClientResult.ok) return json({ error: adminClientResult.error }, adminClientResult.status);
   const { admin } = adminClientResult;
 
-  // Only cars of a mirror customer.
-  const { data: vehicle, error: vehicleError } = await admin
-    .from("vehicle_profiles")
-    .select("costumer_id")
-    .eq("vehicle_id", reading.vehicleId)
-    .maybeSingle();
-  if (vehicleError) return json({ error: `vehicle_profiles: ${vehicleError.message}` }, 500);
-  if (!vehicle) return json({ error: "Ukendt køretøj." }, 404);
-  const { data: costumer, error: costumerError } = await admin
-    .from("costumers")
-    .select("mirror_of_costumer_id")
-    .eq("costumer_id", vehicle.costumer_id)
-    .maybeSingle();
-  if (costumerError) return json({ error: `costumers: ${costumerError.message}` }, 500);
-  if (!costumer?.mirror_of_costumer_id) {
-    console.warn(`[staging-signal-forward] vehicle ${reading.vehicleId} is not a mirror customer's car — refused.`);
+  // Only mirrored cars.
+  if (!(await loadMirroredVehicleIds(admin, reading.vehicleId)).has(reading.vehicleId)) {
+    console.warn(`[staging-signal-forward] vehicle ${reading.vehicleId} is not a mirrored car — refused.`);
     return json({ error: "Køretøjet spejles ikke." }, 403);
   }
 

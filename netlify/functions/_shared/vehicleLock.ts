@@ -97,14 +97,14 @@ export async function sendAndRecordLock(
     locked: boolean;
     actor: Record<string, string>;
     logTag: string;
-    /** May this command reach a staging mirror customer's real cars (see twoHireCredentials.ts)? set-vehicle-lock (logged-in users) says yes; drop-in guest links don't, so a guest link on staging can't open a real sales car (user decision 2026-12-28). */
+    /** May this command reach a real car mirrored on staging (see twoHireCredentials.ts)? set-vehicle-lock (logged-in users) says yes; drop-in guest links don't, so a guest link on staging can't open a real sales car (user decision 2026-12-28). */
     allowMirror?: boolean;
   },
 ): Promise<LockCommandResult> {
   const { vehicleId, costumerId, command, locked, actor, logTag, allowMirror = false } = opts;
 
   try {
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId, allowMirror });
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId, vehicleId, allowMirror });
     await sendGenericCommand(vehicleId, command, credentials);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Ukendt fejl.";

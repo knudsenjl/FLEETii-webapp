@@ -55,6 +55,7 @@ import {
 } from "./_shared/twoHireClient.js";
 import { json } from "./_shared/http.js";
 import { isStagingEnvironment } from "./_shared/environment.js";
+import { loadMirrorLogins, sharesMirrorLogin } from "./_shared/twoHireCredentials.js";
 import { withErrorReporting } from "./_shared/errorReport.js";
 
 type SubscribeBody = { costumerId?: string };
@@ -96,23 +97,24 @@ const functionHandler = async (req: Request) => {
   const callbackUrl = `${new URL(req.url).origin}/.netlify/functions/2hire-webhook`;
 
   let subscriptions: { label: string; credentials: TwoHireCredentials }[];
+  // Staging: production's logins for the mirrored cars. A customer whose own
+  // columns hold one of them is never subscribed: subscribing (which
+  // unsubscribes first) would take production's webhook away. Checked on the
+  // login itself since 2026-12-29, when a mirror customer could get its own
+  // test login for its other cars.
+  const mirrorLogins = isStagingEnvironment() ? await loadMirrorLogins(admin) : [];
 
   if (targetCostumerId) {
     // Re-query rather than trust anything echoed from the client — confirms
     // exactly what's persisted, moments after the caller's own save.
     const { data: costumer, error: costumerError } = await admin
       .from("costumers")
-      .select(
-        isStagingEnvironment()
-          ? "costumer_id, name, demo, mirror_of_costumer_id, twohire_client_id, twohire_client_secret"
-          : "costumer_id, name, demo, twohire_client_id, twohire_client_secret",
-      )
+      .select("costumer_id, name, demo, twohire_client_id, twohire_client_secret")
       .eq("costumer_id", targetCostumerId)
       .maybeSingle<{
         costumer_id: string;
         name: string | null;
         demo: boolean | null;
-        mirror_of_costumer_id?: string | null;
         twohire_client_id: string | null;
         twohire_client_secret: string | null;
       }>();
@@ -126,11 +128,9 @@ const functionHandler = async (req: Request) => {
     if (isStagingEnvironment() && costumer.demo !== true) {
       return json({ error: "På staging bruges 2hire kun til demo-kunder." }, 409);
     }
-    // A mirror customer's credentials are production's own: subscribing (which
-    // unsubscribes first) would take production's webhook away (live demo
-    // customer, 2026-12-28). Its cars get their signals from production instead.
-    if (isStagingEnvironment() && costumer.mirror_of_costumer_id) {
-      return json({ error: "Kunden spejler produktionens køretøjer; dens webhook styres fra produktion." }, 409);
+    // See mirrorLogins above.
+    if (sharesMirrorLogin(costumer.twohire_client_id, mirrorLogins)) {
+      return json({ error: "Kunden bruger produktionens 2hire-adgang; dens webhook styres fra produktion." }, 409);
     }
     if (!costumer.twohire_client_id || !costumer.twohire_client_secret) {
       return json({ error: "Kunden har endnu ikke 2hire-oplysninger." }, 400);
@@ -148,8 +148,7 @@ const functionHandler = async (req: Request) => {
       .not("twohire_client_id", "is", null)
       .not("twohire_client_secret", "is", null);
     // Staging: only demo customers (see resolveTwoHireCredentials).
-    // Mirror customers are skipped: their credentials are production's (see above).
-    if (isStagingEnvironment()) costumerQuery = costumerQuery.eq("demo", true).is("mirror_of_costumer_id", null);
+    if (isStagingEnvironment()) costumerQuery = costumerQuery.eq("demo", true);
     const { data: costumers, error: costumersError } = await costumerQuery
       .returns<{ costumer_id: string; name: string | null; twohire_client_id: string; twohire_client_secret: string }[]>();
     if (costumersError) {
@@ -158,10 +157,13 @@ const functionHandler = async (req: Request) => {
 
     subscriptions = [
       { label: "sysadm (global)", credentials: getGlobalCredentials() },
-      ...(costumers ?? []).map((costumer) => ({
-        label: costumer.name ?? costumer.costumer_id,
-        credentials: { clientId: costumer.twohire_client_id, clientSecret: costumer.twohire_client_secret },
-      })),
+      ...(costumers ?? [])
+        // See mirrorLogins above.
+        .filter((costumer) => !sharesMirrorLogin(costumer.twohire_client_id, mirrorLogins))
+        .map((costumer) => ({
+          label: costumer.name ?? costumer.costumer_id,
+          credentials: { clientId: costumer.twohire_client_id, clientSecret: costumer.twohire_client_secret },
+        })),
     ];
   }
 

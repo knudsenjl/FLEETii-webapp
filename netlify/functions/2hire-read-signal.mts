@@ -76,8 +76,8 @@ const functionHandler = async (req: Request) => {
   let request = `GET ${getVehicleSignalUrl(vehicle.vehicle_id, kind, signal)}`;
 
   try {
-    // allowMirror: a read only, so a staging mirror customer's cars may be read on production's 2hire.
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, allowMirror: true });
+    // allowMirror: a read only, so the cars mirrored on staging may be read on production's 2hire.
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId: vehicle.costumer_id, vehicleId: vehicle.vehicle_id, allowMirror: true });
     request = `GET ${getVehicleSignalUrl(vehicle.vehicle_id, kind, signal, credentials)}`;
     const reading =
       kind === "generic"

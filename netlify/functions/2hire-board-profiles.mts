@@ -42,7 +42,7 @@ const functionHandler = async (req: Request) => {
   const { admin } = adminClientResult;
 
   try {
-    const credentials = await resolveTwoHireCredentials(admin, { costumerId });
+    const credentials = await resolveTwoHireCredentials(admin, { costumerId, vehicleId: null });
 
     const profiles = await getTwoHireBoardProfiles(credentials);
     return json({ profiles }, 200);

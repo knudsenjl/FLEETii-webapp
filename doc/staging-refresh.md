@@ -43,16 +43,22 @@ webhook), and are stored right after it commits:
      both) isn't copied; staging's demo version stays as it is.
    - **Mirror customers** (live demo customer, 2026-12-28): a demo customer
      whose `mirror_of_costumer_id` names a production customer gets that
-     customer's cars, with the same vehicle ids and production's 2hire
-     credentials. The production customer itself isn't copied. The demo
+     customer's cars, with the same vehicle ids. Which cars are mirrored is
+     kept per car since 2026-12-29 (staging-only table
+     `staging_mirrored_vehicles`), with production's 2hire login in
+     `staging_mirror_credentials`
+     ([SQL](../supabase/staging_mirrored_vehicles.sql)). The demo customer
+     can therefore also hold cars from 2hire's test system: the refresh
+     never touches those, and they use the customer's own (test) 2hire login. The production customer itself isn't copied. The demo
      customer keeps its own departments, users, bookings and settings:
      a car already there keeps its department, a new car goes into the
-     customer's first department (by name), and a car that has left
+     department with the most mirrored cars, and a mirrored car that has left
      production is removed together with its staging bookings. Car details
      (plate, model …) always come from production, so change them there.
-     Commands and reads for these cars go to 2hire's **production** host;
-     registering/removing them in 2hire, board profiles, webhook
-     subscriptions and drop-in guest links are refused on staging
+     Commands and reads for the mirrored cars go to 2hire's **production**
+     host; removing them in 2hire and drop-in guest links are refused on
+     staging, and so are registering cars, board profiles and webhook
+     subscriptions if the customer's own 2hire login is production's
      (`_shared/twoHireCredentials.ts`). This replaced the view-only
      "FLEETii (kopi fra produktion)" copy of 2026-12-22.
    - A production login with the same email as a staging login (the
@@ -122,7 +128,7 @@ a scheduled function on staging. Added 2026-12-22.
 
 - **Every minute** it reads production's last 30 minutes of signal history
   and current state for the cars that come from production (vehicles of
-  non-demo customers and of mirror customers),
+  non-demo customers, and the mirrored cars),
   adds what staging is missing, and applies newer current state through
   `upsert_vehicle_signal_if_newer`, so staging ends up with what production
   applied. Positions and trips also go to the live map, as on production.
@@ -171,7 +177,7 @@ once. The pull stays as the safety net.
 - Unset on production = nothing is forwarded. A staging outage never
   changes production's answer to 2hire; it is only logged.
 - Staging accepts only signed requests at most 5 minutes old, and only for
-  cars of a mirror customer.
+  mirrored cars.
 
 ## How much signal history staging keeps
 
