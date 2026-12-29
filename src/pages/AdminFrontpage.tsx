@@ -369,10 +369,11 @@ export function AdminFrontpage() {
 
             {isSysadm(profile?.role) && (
               <>
-                {/* Kunder card (user request 2026-12-23, same look as the cards above): the customer list, at most 5 rows visible, scrolling for the rest. "+" opens Opret kunde. A row opens Kundedetaljer with the row's data in router state, as before. */}
-                <>
+                {/* Kunder card (user request 2026-12-23, same look as the cards above): the customer list. It fills all remaining height of the white box (user request 2026-12-29) and scrolls inside the card; min-h-56 keeps about 5 rows visible on a short screen, where the box scrolls instead. "+" opens Opret kunde. A row opens Kundedetaljer with the row's data in router state, as before. */}
+                <div className="flex min-h-56 flex-1 flex-col">
                   <ListCard
                     title="Kunder"
+                    visibleRows="fill"
                     headerAction={<ListCardAddButton label="Opret kunde" onClick={() => navigate("/costumer-new")} />}
                   >
                     {costumersLoading && <ListCardMessage>Indlæser kunder…</ListCardMessage>}
@@ -398,7 +399,7 @@ export function AdminFrontpage() {
                         />
                       ))}
                   </ListCard>
-                </>
+                </div>
 
                 <>
                   <div className="flex flex-col gap-3">
