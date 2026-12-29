@@ -1,7 +1,7 @@
 // The only deliberately public page ("/about" — reachable both from
 // LoginPage before signing in and from every other page's "i" header
-// button). Static company/product info plus links to the three role manuals
-// (Bruger, Administrator, Sysadm), contact details and the app's version;
+// button). Static company/product info plus links to the four role manuals
+// (Bruger, Administrator, Sysadm, Receptionist), contact details and the app's version;
 // PageHeader itself handles showing/hiding "Log ud" and the role/afdeling
 // row based on whether the visitor is actually logged in.
 import { useState } from "react";
@@ -20,10 +20,10 @@ import { APP_VERSION_INFO } from "../lib/appVersion";
 
 /**
  * Static "About FLEETii" page: product description, Brugermanual/
- * Administratormanual/Sysadm-manual links, and contact info.
+ * Administratormanual/Sysadm-manual/Receptionistmanual links, and contact info.
  * Content is static Danish copy — no data fetching. Each manual link comes
  * from its own env var (VITE_BRUGERMANUAL_URL/VITE_ADMINMANUAL_URL/
- * VITE_FLEETIIMANUAL_URL, same VITE_ convention as VITE_SUPABASE_URL — see
+ * VITE_FLEETIIMANUAL_URL/VITE_RECEPTIONISTMANUAL_URL, same VITE_ convention as VITE_SUPABASE_URL — see
  * .env.example) rather than being hardcoded, so a button is simply omitted
  * when its var is unset instead of linking to a placeholder.
  *
@@ -47,7 +47,9 @@ import { APP_VERSION_INFO } from "../lib/appVersion";
  * administers departments day-to-day); Sysadm-manual shows only for
  * "sysadm". Brugermanual has no gate, except that a "receptionist" sees only
  * their own Receptionistmanual (VITE_RECEPTIONISTMANUAL_URL, 2026-12-08) —
- * the same single manual their welcome email links to.
+ * the same single manual their welcome email links to. "admin" and "sysadm"
+ * see the Receptionistmanual too (user decision 2026-12-29), so they can help
+ * their receptionists; their welcome emails don't link to it.
  *
  * fleetiiAdministratormanualUrl/VITE_FLEETIIMANUAL_URL keep their original
  * names (matching the untouched public/manualer/ filename) even though the
@@ -68,7 +70,7 @@ export function AboutPage() {
     { label: "Brugermanual", url: !viewerIsReceptionist ? brugerguideUrl : undefined },
     { label: "Administratormanual", url: isAnyAdmin(profile?.role) ? administratormanualUrl : undefined },
     { label: "Sysadm-manual", url: isSysadm(profile?.role) ? fleetiiAdministratormanualUrl : undefined },
-    { label: "Receptionistmanual", url: viewerIsReceptionist ? receptionistmanualUrl : undefined },
+    { label: "Receptionistmanual", url: viewerIsReceptionist || isAnyAdmin(profile?.role) ? receptionistmanualUrl : undefined },
   ].filter((link): link is { label: string; url: string } => Boolean(link.url));
 
   return (

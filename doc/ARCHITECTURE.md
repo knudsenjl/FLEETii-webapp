@@ -313,5 +313,5 @@ section for the details:
   a given table/policy evolved).
 - **`netlify/functions/_shared/`** — the shared server-side building blocks
   most Functions are composed from.
-- **`public/manualer/`** — the three user manuals (Bruger, Administrator,
-  Systemadministrator), served from the app itself.
+- **`public/manualer/`** — the four user manuals (Bruger, Administrator,
+  Systemadministrator, Receptionist), served from the app itself.
