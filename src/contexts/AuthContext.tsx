@@ -186,6 +186,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** True for the AuthProvider's actual mount lifetime (only flips false on real unmount, near the app root — practically never). Distinct from the idle-timeout effect's own per-run `cancelled` local below: forceSignOutForIdle's setIsFullyAuthenticated(false) call causes THAT effect to tear itself down and re-run (isFullyAuthenticated is one of its deps), which would set its `cancelled` local to true before its own in-flight signOut() resolves — silently swallowing the setLoading(false) that's supposed to clear the blank-logo loading screen, leaving it stuck forever until a manual refresh. This ref sidesteps that self-cancellation by tracking real unmount instead of "this particular effect run got superseded." */
   const isMountedRef = useRef(true);
   useEffect(() => {
+    // Set back to true here, not only as the initial value: React StrictMode
+    // (dev only) mounts, unmounts and re-mounts every effect once, and the
+    // ref then stayed false, so an idle logout on localhost never cleared
+    // `loading` and the logo screen stayed until a refresh (2026-12-30).
+    isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
     };
