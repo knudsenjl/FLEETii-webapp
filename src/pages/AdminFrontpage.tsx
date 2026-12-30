@@ -23,6 +23,9 @@ import { useCostumerQuickJumpOptions } from "../hooks/useCostumerQuickJumpOption
 import { useOpenInScope } from "../hooks/useOpenInScope";
 import { showsMissingTwoHireBadge } from "../lib/environment";
 import { nowUtcIso } from "../lib/time";
+import { withPageScope } from "../lib/pageScope";
+import { useOwnDepartmentIds } from "../hooks/useEffectiveAfdelingId";
+import { use2hireVehicle, useVehiclesLoading } from "../contexts/VehicleContext";
 
 /**
  * The sysadm "TEST CENTER" button is hidden for now (2026-12-14, per user).
@@ -98,10 +101,16 @@ export function AdminFrontpage() {
   const [costumersError, setCostumersError] = useState<string | null>(null);
   /** Whether the RAPPORTER button's "not implemented yet" InlinePopup is open — a plain click-to-toggle rather than a `title` tooltip, since hover has no equivalent on iOS/touch (see this project's own outline-button/InlinePopup conventions elsewhere, e.g. NewVehiclePage.tsx's "?" info popovers). */
   const [showRapporterInfo, setShowRapporterInfo] = useState(false);
-  /** Row counts for the Organisation card's Brugere and the Køretøjer card's Køretøjer button — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). Counted in the admin's Hjemmeafdeling (afdelingId on this page), which is where those pages open (simple department selection, 2026-12-27). null until loaded (no badge yet); admins only. */
-  const [vehiclesCount, setVehiclesCount] = useState<number | null>(null);
+  /** Row counts for the Organisation card's Brugere and the Køretøjer card's Køretøjer button — shown as a teal CountBadge after each button's label (moved there from the old count tiles, user request 2026-12-23). Counted over ALL the admin's own departments (user request 2026-12-30; was the Hjemmeafdeling only, which looked wrong next to "Afdelinger 6"), which is also how those pages open from here (openOwnList). Vehicles come from the already loaded fleet with /fleet-table's own rule, so a vehicle in two departments counts once. null until loaded (no badge yet); admins only. */
+  const ownDepartmentIds = useOwnDepartmentIds();
+  const fleet = use2hireVehicle();
+  const fleetLoading = useVehiclesLoading();
+  const vehiclesCount =
+    !isDepartmentAdmin(profile?.role) || !ownDepartmentIds || fleetLoading
+      ? null
+      : fleet.filter((v) => v.departmentIds.some((id) => ownDepartmentIds.has(id))).length;
   const [usersCount, setUsersCount] = useState<number | null>(null);
-  /** Active reservations (not yet ended, or open-ended) in the admin's Hjemmeafdeling: the count on the Reservationer card's "Vis alle", which opens /allbookings on that department. Counted by the booking's own department_id; /allbookings matches by the vehicle's departments, which is the same in practice. null until loaded. */
+  /** Active reservations (not yet ended, or open-ended) in all the admin's own departments: the count on the Køretøjer card's Reservationer, which opens /allbookings on "Alle mine afdelinger". Counted by the booking's own department_id, like /allbookings. null until loaded. */
   const [bookingsCount, setBookingsCount] = useState<number | null>(null);
   /** Whether afdelingId's (this admin's own CURRENT department's) department_settings shows Køretøj-ID/Bruger-ID — used only for the title-bar filter's quick-jump labels below, same fail-closed-to-plain-plate/email approximation DepartmentPage.tsx's own UNLOCKED mode uses when listing across more than one department at once (there's no single department's setting to apply costumer-wide here either). */
   const { useUserIdent, useVehicleIdent } = useIdentSettings(afdelingId);
@@ -118,22 +127,13 @@ export function AdminFrontpage() {
   const [departmentMenuOpen, setDepartmentMenuOpen] = useState(false);
 
   useEffect(() => {
-    if (!isDepartmentAdmin(profile?.role) || !afdelingId) return;
+    if (!isDepartmentAdmin(profile?.role) || !ownDepartmentIds?.size) return;
 
     let cancelled = false;
-    // A vehicle's departments are its vehicle_departments rows (the same
-    // membership /fleet-table filters on).
-    void supabase
-      .from("vehicle_departments")
-      .select("vehicle_id", { count: "exact", head: true })
-      .eq("department_id", afdelingId)
-      .then(({ count }) => {
-        if (!cancelled) setVehiclesCount(count ?? 0);
-      });
     void supabase
       .from("user_profiles")
       .select("user_id", { count: "exact", head: true })
-      .eq("department_id", afdelingId)
+      .in("department_id", [...ownDepartmentIds])
       // Excludes sysadm — that role's own costumer_id is at most a leftover Data Filter
       // scope pointer left over from having switched Kunde at some point,
       // not real membership (same exclusion DepartmentPage.tsx's own
@@ -149,16 +149,16 @@ export function AdminFrontpage() {
     return () => {
       cancelled = true;
     };
-  }, [profile?.role, afdelingId]);
+  }, [profile?.role, ownDepartmentIds]);
 
   useEffect(() => {
-    if (!isDepartmentAdmin(profile?.role) || !afdelingId) return;
+    if (!isDepartmentAdmin(profile?.role) || !ownDepartmentIds?.size) return;
 
     let cancelled = false;
     void supabase
       .from("bookings")
       .select("booking_id", { count: "exact", head: true })
-      .eq("department_id", afdelingId)
+      .in("department_id", [...ownDepartmentIds])
       // "end >= now" OR "end is null" (open-ended), the same rule as AllBookingsPage.tsx's own query.
       .or(`end.gte.${nowUtcIso()},end.is.null`)
       .then(({ count }) => {
@@ -168,7 +168,7 @@ export function AdminFrontpage() {
     return () => {
       cancelled = true;
     };
-  }, [profile?.role, afdelingId]);
+  }, [profile?.role, ownDepartmentIds]);
 
   useEffect(() => {
     if (!isSysadm(profile?.role)) return;
@@ -230,10 +230,14 @@ export function AdminFrontpage() {
     openInScope(departmentId, costumerId, "/department-details");
   };
 
-  /** The Brugere button's handler (and formerly Køretøjer's): opens the list page fresh, so it starts on the admin's Hjemmeafdeling (simple department selection, 2026-12-27; this page has no department choice of its own); the list's own title-bar Afdeling dropdown, with "Alle mine afdelinger", reaches the admin's other departments. */
-  const goToVehiclesOrUsers = (destination: "/fleet-table" | "/department") => {
-    if (!costumerId) return;
-    navigate(destination);
+  /** Opens a list page (Flådekort, Køretøjer, Reservationer, Brugere). An admin's opens on "Alle mine afdelinger" (user request 2026-12-30), matching the counts on this page; the list's own title-bar Afdeling dropdown narrows it to one department. With a single department AuthContext ignores allGrants, so nothing changes there. A sysadm's opens unscoped, on "Alle". */
+  const openOwnList = (path: "/fleet-map" | "/fleet-table" | "/allbookings" | "/department") => {
+    navigate(
+      path,
+      isDepartmentAdmin(profile?.role)
+        ? { state: withPageScope(null, { departmentId: null, costumerId: null, allGrants: true }) }
+        : undefined,
+    );
   };
 
   return (
@@ -288,24 +292,24 @@ export function AdminFrontpage() {
               </ActionCard>
             </>
 
-            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Flådekort = Kort over køretøjer (/fleet-map), Køretøjer = the Køretøjer list (/fleet-table); renamed from Kort/Liste 2026-12-24. Reservationer = all the department's reservations (/allbookings; moved here from the card above, where it was "Vis alle", user request 2026-12-29). fitLabels: three equal buttons are too narrow for "Reservationer" with its count. */}
+            {/* Køretøjer card (user request 2026-12-23, same look as Reservationer above): Flådekort = Kort over køretøjer (/fleet-map), Køretøjer = the Køretøjer list (/fleet-table); renamed from Kort/Liste 2026-12-24. Reservationer = the active reservations (/allbookings; moved here from the card above, where it was "Vis alle", user request 2026-12-29). fitLabels: three equal buttons are too narrow for "Reservationer" with its count. */}
             <>
               <ActionCard title="Køretøjer" icon={<CarIcon />} fitLabels>
-                <Button pill type="button" onClick={() => navigate("/fleet-map")}>
+                <Button pill type="button" onClick={() => openOwnList("/fleet-map")}>
                   Flådekort
                 </Button>
-                <Button pill type="button" onClick={() => navigate("/fleet-table")} className="flex items-center justify-center gap-1.5">
+                <Button pill type="button" onClick={() => openOwnList("/fleet-table")} className="flex items-center justify-center gap-1.5">
                   Køretøjer
                   <CountBadge inline count={vehiclesCount} />
                 </Button>
-                <Button pill type="button" onClick={() => navigate("/allbookings")} className="flex items-center justify-center gap-1.5">
+                <Button pill type="button" onClick={() => openOwnList("/allbookings")} className="flex items-center justify-center gap-1.5">
                   Reservationer
                   <CountBadge inline count={bookingsCount} />
                 </Button>
               </ActionCard>
             </>
 
-            {/* Organisation card (user request 2026-12-23, same look as the cards above): Afdelinger = the department page (handleOpenDepartments), Brugere = the whole customer's user list (/department, via goToVehiclesOrUsers). Admins only: both need the admin's own costumerId, which a sysadm doesn't have. */}
+            {/* Organisation card (user request 2026-12-23, same look as the cards above): Afdelinger = the department page (handleOpenDepartments), Brugere = the users of all the admin's departments (/department). Admins only: both need the admin's own costumerId, which a sysadm doesn't have. */}
             {isDepartmentAdmin(profile?.role) && (
               <>
                 <ActionCard title="Organisation" icon={<UsersIcon />}>
@@ -341,7 +345,7 @@ export function AdminFrontpage() {
                       </>
                     )}
                   </div>
-                  <Button pill type="button" onClick={() => goToVehiclesOrUsers("/department")} className="flex items-center justify-center gap-1.5">
+                  <Button pill type="button" onClick={() => openOwnList("/department")} className="flex items-center justify-center gap-1.5">
                     Brugere
                     <CountBadge inline count={usersCount} />
                   </Button>
