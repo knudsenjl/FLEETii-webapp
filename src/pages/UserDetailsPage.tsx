@@ -25,6 +25,7 @@ import { supabase } from "../lib/supabase";
 import { fetchDepartmentOptions, type DepartmentOption } from "../lib/departments";
 import { EMAIL_PATTERN, PHONE_PATTERN } from "../lib/validation";
 import { callFunction } from "../lib/callFunction";
+import { findDepartmentsWithoutOtherAdmin, lastAdminMessage } from "../lib/adminCoverage";
 
 /** A row from the `user_profiles` table. When reached with one pre-filled via router state (clicking a row on DepartmentPage), the form edits it (see UserDetailsPage's own doc comment below for how). */
 type ProfileRow = {
@@ -35,7 +36,7 @@ type ProfileRow = {
   /** Company-wide "Bruger-ID" identifier (see supabase/applied/user_profiles_add_user_ident.sql) — optional, shown/edited separately from E-mail. */
   user_ident: string | null;
   department_name: string | null;
-  /** This user's own home department/costumer (user_profiles.department_id/costumer_id) — used to scope the departments-loading effect and the isLastAdmin pre-check to the EDITED user's own costumer/department rather than the viewing admin's, so a sysadm (no costumer of their own) can still edit a user belonging to any costumer. */
+  /** This user's own home department/costumer (user_profiles.department_id/costumer_id) — used to scope the departments-loading effect and the last-admin pre-check to the EDITED user's own costumer/department rather than the viewing admin's, so a sysadm (no costumer of their own) can still edit a user belonging to any costumer. */
   department_id: string | null;
   costumer_id: string | null;
   role: string;
@@ -260,8 +261,10 @@ export function UserDetailsPage() {
   /** canEditOwnProfile only: the "saved" confirmation under the own-profile Opdater button (self-edits stay on this page instead of returning to the user list). */
   const [ownProfileSavedMessage, setOwnProfileSavedMessage] = useState<string | null>(null);
   const [departmentOptions, setDepartmentOptions] = useState<DepartmentOption[]>([]);
-  const [isLastAdmin, setIsLastAdmin] = useState(false);
-  const { activeKey: warningKey, trigger: triggerWarning } = useTimedFlag();
+  /** Why this user can't be blocked (they're the last administrator), shown when Bloker adgang is tapped; null = they can. */
+  const [lastAdminWarning, setLastAdminWarning] = useState<string | null>(null);
+  /** 6 s rather than the default 3: the last-admin message names departments and takes longer to read. */
+  const { activeKey: warningKey, trigger: triggerWarning } = useTimedFlag(6000);
   /** The Tilladelser card's draft (admin editing or creating a Bruger): saved by Opdater/Opret via its save(). */
   const rettighederRef = useRef<RettighederSettingsHandle>(null);
   /** Whether the Hjemmeafdeling "?" pop-up is open (stays open until toggled or a tap outside). */
@@ -466,17 +469,16 @@ export function UserDetailsPage() {
     setUserDepartmentIds((prev) => (prev.has(homeId) ? prev : new Set(prev).add(homeId)));
   }, [department, departmentOptions]);
 
-  // Pre-checks whether this user is the last remaining admin in THEIR OWN
-  // department (user.department_id, not the viewing admin's own afdelingId —
-  // a sysadm viewing/archiving a user outside their own former
-  // department has afdelingId === null, which would otherwise always read
-  // as "not the last admin" regardless of the target's real situation), so
-  // clicking "Arkiver bruger" can show a warning popup instead of "Er du
-  // sikker...?" for an archive delete-user.mts will reject anyway. Mirrors
-  // that function's own guard — this is a UX pre-check only, not the
-  // authorization boundary (the server re-checks it regardless). For a
+  // Pre-checks whether blocking this user would leave one of THEIR
+  // departments without an administrator (home + grants, see
+  // lib/adminCoverage.ts), so tapping "Bloker adgang" can explain it in a
+  // popup instead of asking "Er du sikker...?" for something delete-user.mts
+  // will reject anyway. The server uses the same rule and re-checks it, so
+  // this is only for the explanation: on a failed read it stays null. For a
   // sysadm the rule is platform-wide: the last active one can't be blocked.
   useEffect(() => {
+    let cancelled = false;
+    setLastAdminWarning(null);
     if (user && isSysadmRole(user.role)) {
       void supabase
         .from("user_profiles")
@@ -484,21 +486,17 @@ export function UserDetailsPage() {
         .eq("role", "sysadm")
         .is("deleted_at", null)
         .neq("user_id", user.user_id)
-        .then(({ count, error }) => setIsLastAdmin(!error && count === 0));
-      return;
+        .then(({ count, error }) => {
+          if (!cancelled && !error && count === 0) setLastAdminWarning("Kan ikke blokere den sidste systemadministrator.");
+        });
+    } else if (user && isDepartmentAdmin(user.role)) {
+      void findDepartmentsWithoutOtherAdmin(supabase, { userId: user.user_id, homeDepartmentId: user.department_id }).then((coverage) => {
+        if (!cancelled && coverage.ok && coverage.uncovered.length > 0) setLastAdminWarning(lastAdminMessage("blokere", coverage.uncovered));
+      });
     }
-    if (!user || !isDepartmentAdmin(user.role) || !user.department_id) {
-      setIsLastAdmin(false);
-      return;
-    }
-    void supabase
-      .from("user_profiles")
-      .select("user_id", { count: "exact", head: true })
-      .eq("department_id", user.department_id)
-      .eq("role", "admin")
-      .is("deleted_at", null)
-      .neq("user_id", user.user_id)
-      .then(({ count }) => setIsLastAdmin((count ?? 0) === 0));
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
   useEffect(() => {
@@ -1080,7 +1078,7 @@ export function UserDetailsPage() {
               variant="danger"
               type="button"
               onClick={() => {
-                if (isLastAdmin) {
+                if (lastAdminWarning) {
                   triggerWarning("last-admin");
                   return;
                 }
@@ -1091,11 +1089,8 @@ export function UserDetailsPage() {
             >
               Bloker adgang
             </Button>
-            <InlinePopup
-              visible={warningKey === "last-admin"}
-              message={isSysadmForm ? "Kan ikke blokere den sidste systemadministrator." : "Kan ikke arkivere den sidste administrator i afdelingen."}
-              variant="warning"
-            />
+            {/* Above the button: the footer is at the bottom of the page, so below it the pop-up was mostly outside (user report 2026-12-30). */}
+            <InlinePopup visible={warningKey === "last-admin" && lastAdminWarning !== null} message={lastAdminWarning} position="top" variant="warning" />
           </div>
         )}
         {/* A blocked user can't be edited, only restored or deleted: Slet takes Opdater's place (user request 2026-12-28; the flow is Bloker adgang first, then Slet). */}

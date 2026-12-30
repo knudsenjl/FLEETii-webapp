@@ -394,6 +394,28 @@ describe("delete-user permissions", () => {
     expect((await deleteUser(post(SYSADM, { userId: ADMIN_D }))).status).toBe(200);
   });
 
+  it("counts an admin with a grant for the department, unless that admin is blocked", async () => {
+    // ADMIN_B is B's only home admin, but ADMIN_A has a grant for B.
+    rowOf("user_profiles", "user_id", ADMIN_A).deleted_at = "2026-12-01T00:00:00Z";
+    const refused = await deleteUser(post(SYSADM, { userId: ADMIN_B }));
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe("Kan ikke blokere den sidste administrator i B.");
+    rowOf("user_profiles", "user_id", ADMIN_A).deleted_at = null;
+    expect((await deleteUser(post(ADMIN_A, { userId: ADMIN_B }))).status).toBe(200);
+  });
+
+  it("doesn't count a granted user who isn't an admin", async () => {
+    currentDb().tables.user_departments.push({ user_id: USER_A, department_id: DEPT_D });
+    expect((await deleteUser(post(SYSADM, { userId: ADMIN_D }))).status).toBe(409);
+  });
+
+  it("also protects a department the admin only covers by grant", async () => {
+    // A has a second home admin, but only ADMIN_A (by grant) administers B once ADMIN_B is blocked.
+    currentDb().tables.user_profiles.push(profile(id(109), "admin", DEPT_A, COSTUMER_1));
+    rowOf("user_profiles", "user_id", ADMIN_B).deleted_at = "2026-12-01T00:00:00Z";
+    expect((await deleteUser(post(SYSADM, { userId: ADMIN_A }))).status).toBe(409);
+  });
+
   it("refuses to archive the last sysadm", async () => {
     // Archive the other two sysadm rows first, so SYSADM is the only one left.
     rowOf("user_profiles", "user_id", SECOND_SYSADM).deleted_at = "2026-12-01T00:00:00Z";
@@ -459,6 +481,12 @@ describe("update-user permissions", () => {
     expect(res.status).toBe(409);
     expect(currentDb().authUpdates).toEqual([]);
     expect(rowOf("user_profiles", "user_id", ADMIN_D).role).toBe("admin");
+  });
+
+  it("demotes a department's only home admin when another admin has a grant for it", async () => {
+    const res = await updateUser(post(ADMIN_A, { ...rename(ADMIN_B), role: "user" }));
+    expect(res.status).toBe(200);
+    expect(rowOf("user_profiles", "user_id", ADMIN_B).role).toBe("user");
   });
 
   it("changes the login email only when allowed, and undoes it if the profile write fails", async () => {

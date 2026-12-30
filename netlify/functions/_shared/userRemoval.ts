@@ -8,12 +8,13 @@
 //   RLS's can_access_department()). A sysadm may remove anyone.
 // - A regular admin may never remove a sysadm (a leftover scope pointer
 //   could otherwise make a sysadm look like part of their department).
-// - Optionally, the last active admin of a department (or the last active
-//   sysadm) can't be removed: nobody could then manage that department's
+// - Optionally, the last active admin of a department (home or grant, see
+//   src/lib/adminCoverage.ts), or the last active sysadm, can't be removed: nobody could then manage that department's
 //   users, and a sysadm can't be recreated through the app at all.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { findOwnDepartmentIds } from "./departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole } from "./serverAuth.js";
+import { findDepartmentsWithoutOtherAdmin, lastAdminMessage } from "../../../src/lib/adminCoverage.js";
 
 /** The parts of the user being removed that the checks (and callers) need. */
 export type RemovalTarget = { department_id: string | null; role: string; deleted_at: string | null };
@@ -49,25 +50,21 @@ export async function checkUserRemoval(
   }
 
   if (opts.protectLastAdmin && isAnyAdminRole(target.role)) {
-    // Other ACTIVE users with the same admin role: per department for an
-    // admin, platform-wide for a sysadm. A blocked admin doesn't count.
-    let otherAdmins = admin
-      .from("user_profiles")
-      .select("user_id", { count: "exact", head: true })
-      .eq("role", target.role)
-      .is("deleted_at", null)
-      .neq("user_id", targetUserId);
-    if (!isSysadmRole(target.role)) {
-      otherAdmins = target.department_id === null ? otherAdmins.is("department_id", null) : otherAdmins.eq("department_id", target.department_id);
-    }
-    const { count, error } = await otherAdmins;
-    if (error) return { ok: false, status: 500, error: error.message };
-    if (!count) {
-      return {
-        ok: false,
-        status: 409,
-        error: isSysadmRole(target.role) ? "Kan ikke slette den sidste sysadm." : "Kan ikke slette den sidste administrator i afdelingen.",
-      };
+    // Only ACTIVE colleagues count: per department for an admin,
+    // platform-wide for a sysadm.
+    if (isSysadmRole(target.role)) {
+      const { count, error } = await admin
+        .from("user_profiles")
+        .select("user_id", { count: "exact", head: true })
+        .eq("role", target.role)
+        .is("deleted_at", null)
+        .neq("user_id", targetUserId);
+      if (error) return { ok: false, status: 500, error: error.message };
+      if (!count) return { ok: false, status: 409, error: "Kan ikke blokere den sidste systemadministrator." };
+    } else {
+      const coverage = await findDepartmentsWithoutOtherAdmin(admin, { userId: targetUserId, homeDepartmentId: target.department_id });
+      if (!coverage.ok) return { ok: false, status: 500, error: coverage.error };
+      if (coverage.uncovered.length > 0) return { ok: false, status: 409, error: lastAdminMessage("blokere", coverage.uncovered) };
     }
   }
 

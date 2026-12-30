@@ -8,6 +8,7 @@
 // of doing all writes server-side — so requireAdmin() plus the costumer
 // check below is this function's actual authorization boundary.
 import { asNormalizedNumberString, asTrimmedString, asUuid } from "../../src/lib/requestValidation.js";
+import { findDepartmentsWithoutOtherAdmin, lastAdminMessage } from "../../src/lib/adminCoverage.js";
 import { getAdminClient } from "./_shared/adminClient.js";
 import { OUTSIDE_OWN_DEPARTMENTS_ERROR, findOwnDepartmentIds, findRequestedDepartment } from "./_shared/departmentLookup.js";
 import { isAnyAdminRole, isSysadmRole, requireAdmin } from "./_shared/serverAuth.js";
@@ -173,28 +174,28 @@ const functionHandler = async (req: Request) => {
   // used to arrive after auth.users already had the new email, leaving it
   // out of sync with user_profiles.email.
   if (isAnyAdminRole(target.role) && target.role !== role) {
-    let adminCountQuery = admin
-      .from("user_profiles")
-      .select("user_id", { count: "exact", head: true })
-      .eq("role", target.role)
-      .is("deleted_at", null)
-      .neq("user_id", targetUserId);
-    if (!isSysadmRole(target.role)) {
-      adminCountQuery =
-        target.department_id === null
-          ? adminCountQuery.is("department_id", null)
-          : adminCountQuery.eq("department_id", target.department_id);
-    }
-    const { count: otherAdminCount, error: countError } = await adminCountQuery;
-
-    if (countError) {
-      return json({ error: countError.message }, 500);
-    }
-    if (!otherAdminCount) {
-      const message = isSysadmRole(target.role)
-        ? "Kan ikke ændre rollen for den sidste sysadm."
-        : "Kan ikke ændre rollen for den sidste administrator i afdelingen.";
-      return json({ error: message }, 409);
+    if (isSysadmRole(target.role)) {
+      const { count: otherAdminCount, error: countError } = await admin
+        .from("user_profiles")
+        .select("user_id", { count: "exact", head: true })
+        .eq("role", target.role)
+        .is("deleted_at", null)
+        .neq("user_id", targetUserId);
+      if (countError) {
+        return json({ error: countError.message }, 500);
+      }
+      if (!otherAdminCount) {
+        return json({ error: "Kan ikke ændre rollen for den sidste systemadministrator." }, 409);
+      }
+    } else {
+      // An admin counts for their home department and their grants (src/lib/adminCoverage.ts).
+      const coverage = await findDepartmentsWithoutOtherAdmin(admin, { userId: targetUserId, homeDepartmentId: target.department_id });
+      if (!coverage.ok) {
+        return json({ error: coverage.error }, 500);
+      }
+      if (coverage.uncovered.length > 0) {
+        return json({ error: lastAdminMessage("ændre rollen for", coverage.uncovered) }, 409);
+      }
     }
   }
 
