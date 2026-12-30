@@ -26,6 +26,7 @@ describe("buildAuthEmails", () => {
     expect(mails[0].subject).toBe("Skift adgangskode til FLEETii");
     expect(mails[0].html).toContain("token=h1");
     expect(mails[0].html).toContain("type=recovery");
+    expect(mails[0].html).toContain("<strong>Brugernavn / e-mail:</strong> a@mh3.dk");
   });
 
   it("email change: token_hash to the new address, token_hash_new to the current one", () => {

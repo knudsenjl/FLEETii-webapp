@@ -71,15 +71,16 @@ function body(lead: string, extra: string): string {
   </div>`;
 }
 
-/** A link mail. */
+/** A link mail. The password-reset mail also names the account it is for (user request 2026-12-30), labelled as on the login page and in the welcome mail. */
 function linkMail(to: string, type: string, link: string): AuthEmail {
   const texts = LINK_MAILS[type];
+  const username = type === "recovery" ? `<p><strong>Brugernavn / e-mail:</strong> ${escapeHtml(to)}</p>` : "";
   return {
     to,
     subject: texts.subject,
     html: body(
       texts.lead,
-      `<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1e847a;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${escapeHtml(texts.button)}</a></p>`,
+      `${username}<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#1e847a;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">${escapeHtml(texts.button)}</a></p>`,
     ),
   };
 }
