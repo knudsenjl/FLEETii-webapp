@@ -24,10 +24,11 @@ const MIN_PASSWORD_LENGTH = 8;
  * e.g. for a password-recovery session) in one step, then refreshes the session so ProtectedRoute/RootRoute see the change
  * immediately — no manual log-out/in required. Also clears
  * isPasswordRecovery so a recovery session doesn't get bounced right back
- * here after navigating away.
+ * here after navigating away. The account's username (its e-mail) is shown
+ * above the password fields, read-only (user request 2026-12-30).
  */
 export function SetPasswordPage() {
-  const { refreshProfile, clearPasswordRecovery, isPasswordRecovery } = useAuth();
+  const { session, refreshProfile, clearPasswordRecovery, isPasswordRecovery } = useAuth();
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -97,6 +98,12 @@ export function SetPasswordPage() {
               ? "Vælg en ny adgangskode for at fortsætte."
               : "Din konto blev oprettet med en midlertidig adgangskode. Vælg din egen adgangskode for at fortsætte."}
           </p>
+
+          {/* The username being given a password: read-only, same label as on LoginPage. A real field with autoComplete="username" (not plain text), so the browser's password manager saves the new password under the right account. */}
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-brand-500">Brugernavn / e-mail</span>
+            <input type="text" readOnly autoComplete="username" value={session?.user.email ?? ""} className={STACKED_INPUT_CLASS} />
+          </label>
 
           <label className="flex flex-col gap-1">
             <span className="text-xs text-brand-500">Ny adgangskode</span>

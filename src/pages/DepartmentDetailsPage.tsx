@@ -522,9 +522,9 @@ export function DepartmentDetailsPage() {
             ) : undefined
           }
         >
-          {/* The selected department's vehicles on a map, at the top (user request 2026-12-23); it fills all the height the cards below leave free (flex-1), at least 224 px. Fits all markers when it opens (key remounts it per department); a marker tap opens the vehicle, switching the header's Afdeling first like the buttons below. */}
+          {/* The selected department's vehicles on a map, at the top (user request 2026-12-23); it fills exactly the height the cards below leave free (flex-1), so the page itself doesn't scroll on the phone (user request 2026-12-30). The floor min-h-32 (was min-h-56, which was more than the free height with 4 departments in the list) only matters on very short screens; the lists and settings that swap with the map use the same one, so the buttons below stay put. Fits all markers when it opens (key remounts it per department); a marker tap opens the vehicle, switching the header's Afdeling first like the buttons below. */}
           {selectedDepartment && showVehicleList && (
-            <div className="relative flex min-h-56 flex-1 flex-col">
+            <div className="relative flex min-h-32 flex-1 flex-col">
               <ListCard twoLine visibleRows="fill">
                 {departmentVehicles.length === 0 && <ListCardMessage>Ingen køretøjer i afdelingen.</ListCardMessage>}
                 {departmentVehicles.map((vehicle, index) => (
@@ -545,7 +545,7 @@ export function DepartmentDetailsPage() {
             </div>
           )}
           {selectedDepartment && topView === "users" && (
-            <div className="relative flex min-h-56 flex-1 flex-col">
+            <div className="relative flex min-h-32 flex-1 flex-col">
               {/* "+" opens Opret bruger with this department preset (user request 2026-12-28: the list had no way to create a user). */}
               <ListCard title="Brugere" twoLine visibleRows="fill" headerAction={<ListCardAddButton label="Opret bruger" onClick={createUser} />}>
                 {departmentUsersError && <ListCardMessage error>{departmentUsersError}</ListCardMessage>}
@@ -563,9 +563,9 @@ export function DepartmentDetailsPage() {
               </ListCard>
             </div>
           )}
-          {/* The settings scroll inside their own box (min 224 px, otherwise all free height), so the department card with its buttons below always stays in view — without this the tall settings pushed the buttons off-screen and there was no way back to the map (user report 2026-12-23). */}
+          {/* The settings scroll inside their own box (all the free height, like the map), so the department card with its buttons below always stays in view — without this the tall settings pushed the buttons off-screen and there was no way back to the map (user report 2026-12-23). */}
           {selectedDepartment && topView === "settings" && costumerId && (
-            <ScrollArea outerClassName="-mx-1 min-h-56 flex-1 basis-0" className="flex flex-col gap-[10px] px-1">
+            <ScrollArea outerClassName="-mx-1 min-h-32 flex-1 basis-0" className="flex flex-col gap-[10px] px-1">
               <DepartmentSettingsPanel
                 key={selectedDepartment.department_id}
                 departmentId={selectedDepartment.department_id}
@@ -577,7 +577,7 @@ export function DepartmentDetailsPage() {
           {/* The settings' Fortryd · Opdater pair is portalled here: right under the settings and above the department card, so the department buttons stay lowest (user request 2026-12-23), not in the sheet footer. */}
           {selectedDepartment && topView === "settings" && <div ref={setSettingsFooterElement} className="shrink-0" />}
           {selectedDepartment && topView === "map" && (
-            <div className="relative isolate min-h-56 flex-1 overflow-hidden rounded-xl border border-brand-100">
+            <div className="relative isolate min-h-32 flex-1 overflow-hidden rounded-xl border border-brand-100">
               <LeafletMap
                 key={selectedDepartment.department_id}
                 lat={primaryPosition?.lat ?? DENMARK_CENTER.lat}
@@ -610,8 +610,8 @@ export function DepartmentDetailsPage() {
             <ListCard
               title="Afdelinger"
               twoLine
-              // 4 rows (was 5): makes room for the department card's second button row (2026-12-29); the rest scroll inside the list.
-              visibleRows={4}
+              // 3 rows (user request 2026-12-30; was 5, then 4): leaves the height to the map above; the rest scroll inside the list.
+              visibleRows={3}
               headerAction={
                 isSysadm ? (
                   <ListCardAddButton

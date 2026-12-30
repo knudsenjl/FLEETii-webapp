@@ -794,8 +794,8 @@ export function CostumerDetailsPage() {
                 {scopePill("brugere", "Brugere", "/department", usersCount)}
               </ActionCard>
 
-              {/* Reservationer (all the customer's not-ended reservations, user request 2026-12-29) shares a row with Rapporter so the page still fits the phone without scrolling. Rapporter: dimmed, a tap shows "Ikke implementeret endnu" (as on /admin). */}
-              <div className="grid grid-cols-2 gap-[10px]">
+              {/* Reservationer (all the customer's not-ended reservations, user request 2026-12-29) shares a row with Rapporter so the page still fits the phone without scrolling. px-[15px] = the cards' 14 px padding + 1 px border, so the two line up with the buttons inside the cards above. Rapporter: dimmed, a tap shows "Ikke implementeret endnu" (as on /admin). */}
+              <div className="grid grid-cols-2 gap-[10px] px-[15px]">
                 {scopePill("reservationer", "Reservationer", "/allbookings", bookingsCount)}
                 <div className="relative">
                   <Button pill type="button" onClick={() => setShowRapporterInfo((prev) => !prev)} className="w-full opacity-50">
