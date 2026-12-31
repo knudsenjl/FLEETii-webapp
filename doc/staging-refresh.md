@@ -58,6 +58,8 @@ webhook), and are stored right after it commits:
      department with the most mirrored cars, and a mirrored car that has left
      production is removed together with its staging bookings. Car details
      (plate, model …) always come from production, so change them there.
+     Cars listed in `NOT_MIRRORED_VEHICLE_IDS` in the script are never
+     mirrored (EW86943 since 2026-12-31).
      Commands and reads for the mirrored cars go to 2hire's **production**
      host; removing them in 2hire and drop-in guest links are refused on
      staging, and so are registering cars, board profiles and webhook

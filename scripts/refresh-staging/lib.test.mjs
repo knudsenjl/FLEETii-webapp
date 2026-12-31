@@ -12,6 +12,7 @@ import {
   quoteIdent,
   uuidArrayLiteral,
 } from "./lib.mjs";
+import { NOT_MIRRORED_VEHICLE_IDS, prepareSteps } from "./refresh-staging.mjs";
 
 const stagingPooler = `postgresql://postgres.${STAGING_REF}:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres`;
 const prodPooler = `postgresql://staging_refresh_reader.${PRODUCTION_REF}:pw@aws-0-eu-north-1.pooler.supabase.com:5432/postgres`;
@@ -109,5 +110,13 @@ describe("uuidArrayLiteral", () => {
 
   it("refuses anything that isn't a uuid", () => {
     expect(() => uuidArrayLiteral(["x'}'; drop table t; --"])).toThrow(/Not a uuid/);
+  });
+});
+
+describe("NOT_MIRRORED_VEHICLE_IDS", () => {
+  it("leaves the listed cars out of the mirrored cars", () => {
+    const [, sql] = prepareSteps().find(([name]) => name === "mirrored cars");
+    expect(NOT_MIRRORED_VEHICLE_IDS).toContain("0ed4a71c-58ee-4127-994c-3559c75d375a"); // EW86943
+    expect(sql).toContain(`v.vehicle_id <> all(${uuidArrayLiteral(NOT_MIRRORED_VEHICLE_IDS)})`);
   });
 });
