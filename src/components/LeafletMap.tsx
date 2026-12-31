@@ -429,6 +429,11 @@ export function LeafletMap({
       // non-view prop change, so that rebuild doesn't lose the user's pan/zoom.
       savedViewRef.current = { center: [map.getCenter().lat, map.getCenter().lng], zoom: map.getZoom() };
       map.remove();
+      // Leaflet waits 200 ms after a browser-window resize before firing
+      // "moveend", and map.remove() does not cancel that timer. Leaving the
+      // page within those 200 ms made handleMoveEnd call getCenter() on the
+      // removed map, which throws ("_leaflet_pos" of undefined).
+      map.off("moveend", handleMoveEnd);
       mapRef.current = null;
       liveButtonRef.current = null;
       primaryMarkerRef.current = null;
