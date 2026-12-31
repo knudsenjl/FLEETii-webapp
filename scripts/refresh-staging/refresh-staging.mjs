@@ -31,6 +31,7 @@
 //   (staging_mirrored_vehicles, with production's 2hire login in
 //   staging_mirror_credentials; supabase/staging_mirrored_vehicles.sql), so
 //   the demo customer's other cars, and its own 2hire login, are left alone.
+//   Cars in NOT_MIRRORED_VEHICLE_IDS are never mirrored.
 // Nothing personal is printed: only counts and table names.
 import pg from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
@@ -76,6 +77,16 @@ const HISTORY_TABLE = ["public", "vehicle_signal_history"];
 
 /** Production tables deliberately not copied: staging keeps its own. A new production table that is in none of these lists stops the run until someone decides. */
 const NOT_COPIED_TABLES = new Set(["error_alerts", "costumer_purge_log"]);
+
+/**
+ * Production cars that are never mirrored on staging, although their customer
+ * is: nobody should be able to operate them from the demo. One that is on
+ * staging already is removed by the next refresh, like a car that has left
+ * production (mirrorRemovalSteps).
+ */
+export const NOT_MIRRORED_VEHICLE_IDS = [
+  "0ed4a71c-58ee-4127-994c-3559c75d375a", // EW86943, Volvo EX 30 (user decision 2026-12-31)
+];
 
 /**
  * Where production's rows are read from, when not straight from the table:
@@ -387,10 +398,13 @@ export function prepareSteps() {
        on conflict (costumer_id) do update set client_id = excluded.client_id, client_secret = excluded.client_secret`,
     ],
     [
+      // The cars left out here are not copied as plain cars either: their
+      // customer isn't copied, so "vehicles of skipped customers" drops them.
       "mirrored cars",
       `create temp table src_mirror_vehicles on commit drop as
          select v.*, m.staging_id as mirror_costumer_id
-           from src_public_vehicle_profiles v join mirror_map m on m.prod_id = v.costumer_id`,
+           from src_public_vehicle_profiles v join mirror_map m on m.prod_id = v.costumer_id
+          where v.vehicle_id <> all(${uuidArrayLiteral(NOT_MIRRORED_VEHICLE_IDS)})`,
     ],
     [
       // A car already in the demo customer keeps its staging department; a
