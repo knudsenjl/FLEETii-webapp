@@ -7,6 +7,7 @@
 // behaviour. Reporting is off in local dev (import.meta.env.DEV), where the
 // developer sees errors in the console anyway.
 import { callFunction } from "./callFunction";
+import { reportablePageUrl } from "./reportUrl";
 
 /** Recently sent messages, so the same error repeating in a loop (e.g. a re-render) is only sent once per page load. */
 const alreadySent = new Set<string>();
@@ -24,7 +25,8 @@ export function reportClientError(source: string, message: string, context?: Rec
   alreadySent.add(key);
 
   void callFunction("report-client-error", {
-    body: { source, message, context, url: window.location.href, userAgent: navigator.userAgent },
+    // Never the full href: its #fragment can be a guest's link token (see reportablePageUrl).
+    body: { source, message, context, url: reportablePageUrl(window.location.href), userAgent: navigator.userAgent },
   }).catch(() => {
     /* offline or similar: nothing sensible to do */
   });

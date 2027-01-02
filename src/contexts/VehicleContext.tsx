@@ -10,6 +10,7 @@ import { getVehicleDataSource } from "../lib/vehicleDataSource";
 import type { Vehicle2Hire, VehicleGPS2Hire } from "../lib/vehicleDataSource";
 import { supabase } from "../lib/supabase";
 import { isSysadm as isSysadmRole } from "../lib/roles";
+import { reportClientError } from "../lib/reportClientError";
 
 export type { Vehicle2Hire, VehicleGPS2Hire } from "../lib/vehicleDataSource";
 
@@ -68,13 +69,30 @@ export function VehicleProvider({ children }: { children: ReactNode }) {
 
     void (async () => {
       const dataSource = getVehicleDataSource();
-      const [vehicleList, gpsList] = await Promise.all([
-        dataSource.getVehicles(),
-        dataSource.getGpsPositions(),
-      ]);
+      try {
+        const [vehicleList, gpsList] = await Promise.all([
+          dataSource.getVehicles(),
+          dataSource.getGpsPositions(),
+        ]);
+        if (cancelled) return;
+        setVehicles(vehicleList);
+        setGpsPositions(gpsList);
+      } catch (err) {
+        // Until 2026-12-22 a failure here was an unhandled rejection that
+        // alerted support. It happened on /set-password: the session was
+        // briefly gone, so the query ran as anon, which may read the
+        // vehicle_signals view but not execute vehicle_trip_window. With no
+        // session the empty lists are right anyway, so stay quiet; a real
+        // failure for a logged-in user is still reported.
+        if (cancelled) return;
+        setVehicles([]);
+        setGpsPositions([]);
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          reportClientError("vehicle-load", err instanceof Error ? err.message : String(err));
+        }
+      }
       if (cancelled) return;
-      setVehicles(vehicleList);
-      setGpsPositions(gpsList);
       setLoading(false);
     })();
 
